@@ -17,11 +17,13 @@ O [PR #4](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/4) i
 a 4.5.1 e a 4.5.2 à `main` em `01783f8`. A publicação das duas imagens no
 GHCR foi validada. A **4.5.3 — Deployment remoto** foi deliberadamente
 postergada para o final do projeto, sem implantação ou contratação de infraestrutura.
+
 A [Entrega 5.1 — Elegibilidade de duplicatas](elegibilidade-duplicatas.md) foi
-aprovada tecnicamente em revisão consolidada. O CI do
-[PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)
-passou na [execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
-A branch `feat/5.1-elegibilidade-core` aguarda merge na `main`.
+integrada à `main` pelo [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)
+em `3fe10c9`. A Entrega 5.1.5 foi integrada pelo
+[PR #6](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/6) em `5e46882`.
+A [Entrega 5.2 — Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
+está em revisão consolidada na branch local `feat/5.2-concentracao-sacado`.
 
 | Entrega | Descrição                                 | Situação                          |
 | ------- | ----------------------------------------- | --------------------------------- |
@@ -37,7 +39,9 @@ A branch `feat/5.1-elegibilidade-core` aguarda merge na `main`.
 | 4.3     | CI com GitHub Actions                     | Aprovada técnica e operacionalmente em 13/11/2026; integrada em `482b7f5` |
 | 4.4     | Monitoramento                            | Integrada pelo PR #3 em `42be1338`; CI pós-merge: 324 testes Gradle e seis PromQL aprovados |
 | 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas à `main` pelo PR #4 em `01783f8`. Publicação no GHCR validada. 4.5.3 postergada para o final do projeto |
-| 5.1     | Motor de Elegibilidade de Duplicatas      | Revisão consolidada e CI do PR #5 aprovados. Aguarda merge na `main` |
+| 5.1     | Motor de Elegibilidade de Duplicatas      | Integrada à `main` pelo PR #5 em `3fe10c9`. CI pós-merge aprovado |
+| 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
+| 5.2     | Concentração nominal por sacado           | Implementada na branch local e em revisão consolidada |
 
 ---
 
@@ -611,10 +615,39 @@ sem falhas ou testes ignorados. Os seis testes PromQL também passaram.
 A revisão consolidada aprovou tecnicamente a implementação da 5.1. O check
 **Build e testes** do PR #5 passou na
 [execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
-A entrega aguarda merge na `main`.
+A entrega foi integrada à `main` em `3fe10c90ab3b18fcd66cae1a35f99b2e0d1265bc`,
+com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46418400130).
 
 As regras, a linguagem ubíqua e os limites da avaliação estão no
 [documento de elegibilidade](elegibilidade-duplicatas.md).
+
+### 5.1.5 — Otimização das instruções de engenharia
+
+O [PR #6](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/6)
+integrou a revisão do `AGENTS.md` em `5e46882accdbfb31881bd9d2adfdcee3ff2746d8`,
+com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46425577243).
+
+## Entrega 5.2 — Concentração nominal por sacado
+
+**Aplicação:** `duplicata-escritural-financiamento-api`. A capacidade é interna
+ao perfil `local` e permanece em revisão consolidada na branch de trabalho.
+
+- **5.2.1:** contratos e cálculo nominal determinístico, aprovados e versionados localmente em `f50866f`.
+- **5.2.2:** histórico de agendas em memória e reconciliação de cobertura por
+  cliente e agenda, aprovados e versionados localmente em `1e0c816`.
+- **5.2.3:** composição do histórico, da elegibilidade e da concentração,
+  aprovada e versionada localmente em `d4eaf04`.
+- **5.2.4:** fluxo vertical pelo contexto real do Banco DUP, posição calculável
+  no simulador e documentação. Ajuste pontual restringe o diagnóstico de
+  nominal irrepresentável a falhas aritméticas.
+
+O build completo local aprovou 458 testes Gradle, incluindo seis novos testes
+verticais de concentração, sem falhas, erros ou testes ignorados. Os seis
+testes PromQL também passaram.
+
+O cálculo descreve candidatas a financiamento em um universo histórico
+declarado. A análise de exposição de crédito contratada é uma capacidade
+distinta e futura. [Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
 
 ## Evoluções previstas
 
@@ -622,7 +655,11 @@ As próximas capacidades ainda não possuem numeração definitiva de entrega. S
 
 ### Domínio de financiamento
 
-- Análise de exposição por sacado.
+- Análise de exposição de crédito contratada por sacado.
+- Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
+- Histórico de liquidações para análise da qualidade dos recebimentos por sacador
+  e pontualidade de pagamento por sacado.
+- Consulta online de duplicatas livres para garantia, com contrato próprio da Signatária.
 - Seleção de carteira.
 - Simulação financeira.
 - Precificação e limites.

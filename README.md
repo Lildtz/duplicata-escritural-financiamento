@@ -57,11 +57,16 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-**Fase atual — Entrega 5.1.** A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md)
-está implementada no Banco DUP para uso interno no perfil `local` e foi aprovada
-tecnicamente em revisão consolidada. A [execução 46415870741 do CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741)
-do [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5) foi
-aprovada. A entrega aguarda merge na `main`.
+**Fase atual — Entrega 5.2.** A [concentração nominal por sacado](docs/concentracao-nominal-por-sacado.md)
+analisa candidatas a financiamento em uma posição histórica simulada. A
+implementação está na branch local `feat/5.2-concentracao-sacado`, em revisão
+consolidada e ainda fora da `main`.
+
+A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md) da Entrega 5.1
+foi integrada à `main` pelo [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)
+em `3fe10c9`. A Entrega 5.1.5, que simplificou as instruções de engenharia,
+foi integrada pelo [PR #6](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/6)
+em `5e46882`.
 
 A Entrega 4.4 foi integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`. O [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489) aprovou 324 testes Gradle e seis testes PromQL. A 4.3 foi integrada em `482b7f5`, a 4.2 em `54357e8`, a 4.1 em `03290c8`, a 3.4 em `27e950e` e a 3.3 em `04081ca`.
 

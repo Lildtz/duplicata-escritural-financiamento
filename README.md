@@ -57,7 +57,13 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-**Fase de referência: Entrega 4.4 integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`, com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489): 324 testes Gradle e seis testes PromQL.** A 4.3 permanece integrada em `482b7f5`; a 4.2 em `54357e8`, a 4.1 em `03290c8`, a 3.4 em `27e950e` e a 3.3 em `04081ca`.
+**Fase atual — Entrega 5.1.** A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md)
+está implementada no Banco DUP para uso interno no perfil `local` e foi aprovada
+tecnicamente em revisão consolidada. A [execução 46415870741 do CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741)
+do [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5) foi
+aprovada. A entrega aguarda merge na `main`.
+
+A Entrega 4.4 foi integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`. O [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489) aprovou 324 testes Gradle e seis testes PromQL. A 4.3 foi integrada em `482b7f5`, a 4.2 em `54357e8`, a 4.1 em `03290c8`, a 3.4 em `27e950e` e a 3.3 em `04081ca`.
 
 Os três incrementos da 4.4 foram aprovados em revisão consolidada; a validação
 visual dos dashboards foi realizada manualmente pelo responsável. A branch
@@ -67,10 +73,6 @@ O PR #4 integrou o empacotamento Docker e o workflow de publicação da 4.5 à
 remota registrada no [guia de CD](docs/continuous-delivery.md). O deployment
 remoto da 4.5.3 foi postergado para o final do projeto, sem implantação ou
 contratação de infraestrutura.
-
-A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md) da Entrega 5.1
-está implementada no Banco DUP para uso interno no perfil `local` e aguarda
-revisão consolidada.
 
 As Entregas 1, 2, 3.1 e 3.2 estão implementadas. A 3.2 recebeu aprovação técnica retrospectiva em 13/11/2026, sem evidência de aceite histórico anterior, conforme o [roadmap](docs/roadmap.md). A 3.4 exercita o fluxo completo do simulador, preservando as fronteiras entre as aplicações.
 

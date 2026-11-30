@@ -17,8 +17,11 @@ O [PR #4](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/4) i
 a 4.5.1 e a 4.5.2 à `main` em `01783f8`. A publicação das duas imagens no
 GHCR foi validada. A **4.5.3 — Deployment remoto** foi deliberadamente
 postergada para o final do projeto, sem implantação ou contratação de infraestrutura.
-A [Entrega 5.1 — Elegibilidade de duplicatas](elegibilidade-duplicatas.md) está
-implementada na branch `feat/5.1-elegibilidade-core` e aguarda revisão consolidada.
+A [Entrega 5.1 — Elegibilidade de duplicatas](elegibilidade-duplicatas.md) foi
+aprovada tecnicamente em revisão consolidada. O CI do
+[PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)
+passou na [execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
+A branch `feat/5.1-elegibilidade-core` aguarda merge na `main`.
 
 | Entrega | Descrição                                 | Situação                          |
 | ------- | ----------------------------------------- | --------------------------------- |
@@ -34,7 +37,7 @@ implementada na branch `feat/5.1-elegibilidade-core` e aguarda revisão consolid
 | 4.3     | CI com GitHub Actions                     | Aprovada técnica e operacionalmente em 13/11/2026; integrada em `482b7f5` |
 | 4.4     | Monitoramento                            | Integrada pelo PR #3 em `42be1338`; CI pós-merge: 324 testes Gradle e seis PromQL aprovados |
 | 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas à `main` pelo PR #4 em `01783f8`. Publicação no GHCR validada. 4.5.3 postergada para o final do projeto |
-| 5.1     | Motor de Elegibilidade de Duplicatas      | Implementada na branch de trabalho, em revisão consolidada |
+| 5.1     | Motor de Elegibilidade de Duplicatas      | Revisão consolidada e CI do PR #5 aprovados. Aguarda merge na `main` |
 
 ---
 
@@ -600,11 +603,15 @@ das duas imagens no GHCR foi validada e os digests OCI estão no
 - **5.1.1:** motor determinístico e resultados estruturados, versionados em `7dd6060`.
 - **5.1.2:** serviço de aplicação que avalia uma página por chamada, versionado em `3b022d8`.
 - **5.1.3:** beans no perfil `local`, relógio UTC injetável e cobertura vertical
-  com a Signatária real e PostgreSQL descartável. A alteração local aguarda
-  Code Review consolidado. A capacidade é experimental, interna e transitória.
+  com a Signatária real e PostgreSQL descartável. A capacidade é experimental,
+  interna e transitória.
 
 O build completo local aprovou 359 testes Gradle, incluindo 11 testes verticais,
 sem falhas ou testes ignorados. Os seis testes PromQL também passaram.
+A revisão consolidada aprovou tecnicamente a implementação da 5.1. O check
+**Build e testes** do PR #5 passou na
+[execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
+A entrega aguarda merge na `main`.
 
 As regras, a linguagem ubíqua e os limites da avaliação estão no
 [documento de elegibilidade](elegibilidade-duplicatas.md).

@@ -1,6 +1,9 @@
 # Entrega 5.1 — Elegibilidade de duplicatas
 
-Capacidade experimental implementada no Banco DUP, em revisão consolidada da Entrega 5.1.
+Capacidade experimental implementada no Banco DUP e aprovada tecnicamente em
+revisão consolidada da Entrega 5.1. A [execução 46415870741 do CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741)
+do [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5) foi
+aprovada. A entrega aguarda merge na `main`.
 
 ## Linguagem ubíqua
 

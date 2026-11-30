@@ -6,6 +6,8 @@ import java.time.Duration;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRegistradora;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidade;
+import br.com.duplicataescritural.financiamento.elegibilidade.dominio.MotorElegibilidade;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +18,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.web.servlet.function.support.RouterFunctionMapping;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +64,24 @@ class ConfiguracaoSignatariaTests {
                 .profiles("teste-sem-integracao").properties("spring.main.banner-mode=off", "logging.level.root=ERROR").run()) {
             assertThat(ctx.getBeansOfType(GatewayRegistradora.class)).isEmpty();
             assertThat(ctx.getBeansOfType(ServicoConsultaRecebiveis.class)).isEmpty();
+            assertThat(ctx.getBeansOfType(ServicoElegibilidade.class)).isEmpty();
+            assertThat(ctx.getBeansOfType(MotorElegibilidade.class)).isEmpty();
+        }
+    }
+
+    @Test
+    void disponibilizaElegibilidadeLocalSemCriarRotaDeNegocio() {
+        try (var ctx = new SpringApplicationBuilder(FinanciamentoApplication.class)
+                .web(WebApplicationType.SERVLET).profiles("local")
+                .properties("server.port=0", "spring.main.banner-mode=off", "logging.level.root=ERROR",
+                        "management.opentelemetry.tracing.export.otlp.enabled=false",
+                        "SIGNATARIA_TOKEN=" + token).run()) {
+            assertThat(ctx.getBeansOfType(ServicoElegibilidade.class)).hasSize(1);
+            assertThat(ctx.getBeansOfType(MotorElegibilidade.class)).hasSize(1);
+            var mapeamentos = ctx.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
+            assertThat(mapeamentos.getHandlerMethods().keySet()).flatExtracting(m -> m.getPatternValues())
+                    .containsOnly("/error");
+            assertThat(ctx.getBean(RouterFunctionMapping.class).getRouterFunction()).isNull();
         }
     }
 

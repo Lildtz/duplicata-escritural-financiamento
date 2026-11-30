@@ -1,0 +1,43 @@
+# Entrega 5.1 — Elegibilidade de duplicatas
+
+Capacidade experimental implementada no Banco DUP, em revisão consolidada da Entrega 5.1.
+
+## Linguagem ubíqua
+
+- **Duplicata:** recebível escritural consultado na Signatária e avaliado pelo Banco DUP.
+- **Recebível:** conceito mais amplo, utilizado quando adequado ao contexto.
+- **Operação de crédito:** financiamento efetivamente formalizado pelo Banco DUP.
+- **Título:** termo reservado ao contexto de operações ou instrumentos de crédito.
+
+## Escopo
+
+Elegibilidade experimental de duplicatas segundo os critérios deste documento. O resultado não afirma disponibilidade financeira, regularidade jurídica ou aprovação de crédito. As regras são critérios do projeto, sem atribuição de obrigatoriedade legal.
+
+## Regras
+
+1. O valor nominal deve ser positivo e representável em centavos, sem arredondamento.
+2. O vencimento deve ser estritamente posterior à data comercial de referência. Duplicatas vencidas ou com vencimento nessa data não atendem à regra.
+
+## Resultados e precedência
+
+| Resultado | Condição |
+|---|---|
+| `ELEGIVEL` | Todas as regras atendidas. |
+| `INELEGIVEL` | Dados consistentes e vencimento que não atende à regra. |
+| `INDETERMINADO` | Valor nominal inconsistente: zero, negativo ou com fração de centavo. |
+
+A inconsistência de dados prevalece sobre a inelegibilidade. O motor preserva todos os motivos identificados em ordem determinística: `VALOR_NOMINAL_NAO_POSITIVO`, `VALOR_NOMINAL_COM_FRACAO_DE_CENTAVO` e, quando aplicável, `VENCIMENTO_ANTERIOR_A_REFERENCIA` ou `VENCIMENTO_NA_DATA_REFERENCIA`.
+
+## Datas
+
+Após a consulta, o serviço captura um único instante de avaliação em UTC. Usa `America/Sao_Paulo` para derivar a data comercial de referência, comum a todas as duplicatas da página. Os timestamps técnicos são representados por `Instant`.
+
+## Execução
+
+No perfil `local`, o Banco DUP disponibiliza `MotorElegibilidade` e `ServicoElegibilidade` como beans explícitos. O serviço reutiliza `ServicoConsultaRecebiveis` para obter uma única página por chamada, preserva a consulta original com seus metadados e devolve as avaliações na ordem recebida. A Signatária revalida a autorização a cada consulta. Revogação confirmada ou expiração bloqueia novas páginas. Falhas de integração são propagadas ao chamador.
+
+A avaliação é transitória e fica disponível somente para uso interno, sem persistência ou endpoint HTTP. O motor é determinístico e recebe a data de referência do serviço.
+
+## Limitações
+
+Valor nominal não equivale a saldo disponível. O motor não verifica liquidação, ônus ou disponibilidade jurídica. A avaliação não constitui aprovação de crédito e não calcula limites, exposição ou preço, nem formaliza uma operação de crédito. Cada página reflete sua própria consulta, sem snapshot entre páginas.

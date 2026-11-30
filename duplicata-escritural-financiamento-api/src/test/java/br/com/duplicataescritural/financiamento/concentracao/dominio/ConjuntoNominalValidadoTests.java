@@ -46,7 +46,8 @@ class ConjuntoNominalValidadoTests {
     void rejeitaFracaoDeCentavoSemArredondar(String valor) {
         assertThatThrownBy(() -> duplicata(valor))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Valor nominal deve ser representável em centavos");
+                .hasMessage("Valor nominal deve ser representável em centavos")
+                .hasCauseInstanceOf(ArithmeticException.class);
     }
 
     @ParameterizedTest
@@ -61,7 +62,8 @@ class ConjuntoNominalValidadoTests {
     void rejeitaCnpjForaDoFormatoCanonico(String cnpj) {
         assertThatThrownBy(() -> new DuplicataNominal(ID_DUPLICATA, SACADOR, cnpj, BigDecimal.ONE))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("CNPJ do sacado deve estar no formato completo e canônico");
+                .hasMessage("CNPJ do sacado deve estar no formato completo e canônico")
+                .hasNoCause();
         assertThatThrownBy(() -> new DuplicataNominal(ID_DUPLICATA, cnpj, SACADO, BigDecimal.ONE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("CNPJ do sacador deve estar no formato completo e canônico");

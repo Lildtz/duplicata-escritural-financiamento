@@ -34,6 +34,7 @@ public class HistoricoAgendasSimulado {
     public static final UUID POSICAO_VAZIA = new UUID(0, 2);
     public static final UUID POSICAO_INCOMPLETA = new UUID(0, 3);
     public static final UUID POSICAO_INCONSISTENTE = new UUID(0, 4);
+    public static final UUID POSICAO_CALCULAVEL = new UUID(0, 5);
 
     private static final String ORIGEM = "SIGNATARIA_SIMULADA";
     private static final Instant ESCRITURADA_EM = Instant.parse("2030-01-01T12:00:00Z");
@@ -52,12 +53,18 @@ public class HistoricoAgendasSimulado {
                 duplicata(2, AGENDA_A, OUTRO_SACADO, VENCIMENTO_FUTURO, ATIVA, LIQUIDADA, SEM_COMPROMETIMENTO),
                 duplicata(3, AGENDA_A, SACADO_COMUM, VENCIMENTO_FUTURO, ATIVA, PARCIALMENTE_LIQUIDADA, SEM_COMPROMETIMENTO),
                 duplicata(4, AGENDA_A, OUTRO_SACADO, VENCIMENTO_FUTURO, CANCELADA, EM_ABERTO, SEM_COMPROMETIMENTO)));
-        var agendaB = new AgendaNaPosicao(AGENDA_B, List.of(
-                duplicata(5, AGENDA_B, SACADO_COMUM, VENCIMENTO_FUTURO, ATIVA, EM_ABERTO, SEM_COMPROMETIMENTO),
-                duplicata(6, AGENDA_B, SACADO_COMUM, VENCIMENTO_FUTURO, ATIVA, EM_ABERTO, COMPROMETIDA),
-                duplicata(7, AGENDA_B, OUTRO_SACADO, LocalDate.of(2030, 1, 9), ATIVA, EM_ABERTO, SEM_COMPROMETIMENTO),
+        var candidataDaAgendaB = duplicata(5, AGENDA_B, SACADO_COMUM, VENCIMENTO_FUTURO, ATIVA, EM_ABERTO,
+                SEM_COMPROMETIMENTO);
+        var comprometida = duplicata(6, AGENDA_B, SACADO_COMUM, VENCIMENTO_FUTURO, ATIVA, EM_ABERTO, COMPROMETIDA);
+        var vencida = duplicata(7, AGENDA_B, OUTRO_SACADO, LocalDate.of(2030, 1, 9), ATIVA, EM_ABERTO,
+                SEM_COMPROMETIMENTO);
+        var agendaB = new AgendaNaPosicao(AGENDA_B, List.of(candidataDaAgendaB, comprometida, vencida,
                 duplicata(8, AGENDA_B, OUTRO_SACADO, VENCIMENTO_FUTURO,
                         SituacaoRegistro.DESCONHECIDA, SituacaoPagamento.DESCONHECIDA, Comprometimento.DESCONHECIDO)));
+        var agendaBCalculavel = new AgendaNaPosicao(AGENDA_B, List.of(candidataDaAgendaB, comprometida,
+                new DuplicataNaPosicao(AGENDA_B.cnpjSacador(), vencida.dados(), ATIVA, SituacaoPagamento.DESCONHECIDA,
+                        SEM_COMPROMETIMENTO),
+                duplicata(9, AGENDA_B, OUTRO_SACADO, LocalDate.of(2030, 1, 14), ATIVA, EM_ABERTO, SEM_COMPROMETIMENTO)));
         var universo = new UniversoAgendas(Set.of("cliente-a", "cliente-b"), Set.of(), Map.of(AGENDA_A, 4, AGENDA_B, 4));
         var universoVazio = new UniversoAgendas(Set.of("cliente-a"), Set.of(), Map.of(AGENDA_A, 0));
         var universoComUmaDuplicata = new UniversoAgendas(Set.of("cliente-a"), Set.of(), Map.of(AGENDA_A, 1));
@@ -67,7 +74,9 @@ public class HistoricoAgendasSimulado {
                         new AgendaNaPosicao(AGENDA_A, List.of())),
                 POSICAO_INCOMPLETA, posicao(POSICAO_INCOMPLETA, "2030-01-12T02:30:00Z", universo, agendaA),
                 POSICAO_INCONSISTENTE, posicao(POSICAO_INCONSISTENTE, "2030-01-13T02:30:00Z", universoComUmaDuplicata,
-                        new AgendaNaPosicao(AGENDA_A, List.of(primeira, primeira))));
+                        new AgendaNaPosicao(AGENDA_A, List.of(primeira, primeira))),
+                POSICAO_CALCULAVEL, posicao(POSICAO_CALCULAVEL, "2030-01-14T02:30:00Z", universo, agendaA,
+                        agendaBCalculavel));
     }
 
     public Optional<PosicaoHistoricaAgendas> buscar(UUID idPosicao) {

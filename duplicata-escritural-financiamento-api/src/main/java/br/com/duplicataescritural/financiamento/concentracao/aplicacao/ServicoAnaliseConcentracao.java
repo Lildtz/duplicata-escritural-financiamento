@@ -87,7 +87,7 @@ public class ServicoAnaliseConcentracao {
         boolean liquidada = duplicata.pagamento() == SituacaoPagamento.LIQUIDADA;
         boolean comprometida = duplicata.comprometimento() == Comprometimento.COMPROMETIDA;
 
-        // Um comprometimento ativo na mesma posição contradiz cancelamento ou quitação total.
+        // Por política conservadora desta análise, a combinação exige esclarecimento.
         if (comprometida && (cancelada || liquidada)) {
             motivos.add(MotivoDuplicata.COMPROMETIMENTO_CONTRADITORIO);
         }
@@ -119,7 +119,9 @@ public class ServicoAnaliseConcentracao {
                 candidatas.add(new DuplicataNominal(dados.idDuplicata(), duplicata.cnpjSacador(), dados.cnpjSacado(),
                         dados.valorNominal()));
             } catch (IllegalArgumentException falha) {
-                // A validação histórica já conferiu os identificadores do item.
+                if (!(falha.getCause() instanceof ArithmeticException)) {
+                    throw falha;
+                }
                 impedimentos.add(new ImpedimentoDuplicata(dados.idDuplicata(),
                         List.of(MotivoDuplicata.VALOR_NOMINAL_IRREPRESENTAVEL), List.of()));
             }

@@ -134,6 +134,18 @@ class ServicoAnaliseConcentracaoTests {
     }
 
     @Test
+    void diagnosticaCnpjInvalidoComoVinculoDaPosicaoEmVezDeFalhaMonetaria() {
+        var candidata = candidata(1, AGENDA_A, SACADO, "100.00");
+        var item = new DuplicataNaPosicao("11222333", candidata.dados(), ATIVA, EM_ABERTO, SEM_COMPROMETIMENTO);
+
+        var resultado = indeterminada(analisar(posicaoA(1, item)));
+
+        assertThat(resultado.estadoPosicao()).isEqualTo(Estado.INCONSISTENTE);
+        assertThat(resultado.motivosPosicao()).containsExactly(Motivo.VINCULO_DUPLICATA_INVALIDO);
+        assertThat(resultado.impedimentos()).isEmpty();
+    }
+
+    @Test
     void preservaInstanteMesmoQuandoEleNaoPodeSerConvertidoEmDataComercial() {
         var vazia = posicaoA(0);
         var posicao = new PosicaoHistoricaAgendas(ID_POSICAO, ORIGEM, Instant.MAX, vazia.universo(),

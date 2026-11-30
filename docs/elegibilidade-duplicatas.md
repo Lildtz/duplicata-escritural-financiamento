@@ -3,7 +3,9 @@
 Capacidade experimental implementada no Banco DUP e aprovada tecnicamente em
 revisão consolidada da Entrega 5.1. A [execução 46415870741 do CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741)
 do [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5) foi
-aprovada. A entrega aguarda merge na `main`.
+aprovada. A entrega foi integrada à `main` em
+`3fe10c90ab3b18fcd66cae1a35f99b2e0d1265bc`, com
+[CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46418400130).
 
 ## Linguagem ubíqua
 

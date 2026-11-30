@@ -20,7 +20,7 @@ public record DuplicataNominal(UUID idDuplicata, String cnpjSacador, String cnpj
         try {
             valorNominal = valorNominal.setScale(2, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException falha) {
-            throw new IllegalArgumentException("Valor nominal deve ser representável em centavos");
+            throw new IllegalArgumentException("Valor nominal deve ser representável em centavos", falha);
         }
     }
 

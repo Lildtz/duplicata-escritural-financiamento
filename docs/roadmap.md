@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 18/11/2026.
+**Última atualização de referência:** 30/11/2026.
 
 ## Estado atual
 
@@ -13,14 +13,15 @@ O progresso é registrado com base nas implementações conhecidas. Uma funciona
 Os três incrementos da 4.4 foram aprovados em revisão consolidada, com inspeção
 visual manual dos dashboards pelo responsável. O histórico da branch
 `feat/4.4-monitoramento` e das validações locais está preservado abaixo.
-A **4.5 está em andamento como entrega independente na branch `feat/4.5-cd`**,
-criada da `origin/main` em `42be1338`. A **4.5.1 está aprovada tecnicamente em
-Code Review, sem achados bloqueantes**, e versionada localmente em `49c4c51`;
-as imagens permanecem exclusivamente locais. A **4.5.2 está aprovada tecnicamente
-em Code Review**, incluindo a remediação com Boot 4.1.2, com único commit local
-autorizado, sem publicação ou execução remota aprovada.
-A 4.5.3 permanece planejada. A 4.5 ainda
-não está concluída nem integrada à `main`.
+O [PR #4](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/4) integrou
+a 4.5.1 e a 4.5.2 à `main` em `01783f8`. A publicação das duas imagens no
+GHCR foi validada. A **4.5.3 — Deployment remoto** foi deliberadamente
+postergada para o final do projeto, sem implantação ou contratação de infraestrutura.
+A [Entrega 5.1 — Elegibilidade de duplicatas](elegibilidade-duplicatas.md) foi
+aprovada tecnicamente em revisão consolidada. O CI do
+[PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)
+passou na [execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
+A branch `feat/5.1-elegibilidade-core` aguarda merge na `main`.
 
 | Entrega | Descrição                                 | Situação                          |
 | ------- | ----------------------------------------- | --------------------------------- |
@@ -35,7 +36,8 @@ não está concluída nem integrada à `main`.
 | 4.2     | Observabilidade                          | Aprovação técnica final em 13/11/2026; versionada em `54357e8` |
 | 4.3     | CI com GitHub Actions                     | Aprovada técnica e operacionalmente em 13/11/2026; integrada em `482b7f5` |
 | 4.4     | Monitoramento                            | Integrada pelo PR #3 em `42be1338`; CI pós-merge: 324 testes Gradle e seis PromQL aprovados |
-| 4.5     | Continuous Delivery                      | Em andamento independente; 4.5.1 aprovada e versionada em `49c4c51`; 4.5.2 aprovada tecnicamente em Code Review, com commit local autorizado e sem publicação; 4.5.3 planejada; não integrada à `main` |
+| 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas à `main` pelo PR #4 em `01783f8`. Publicação no GHCR validada. 4.5.3 postergada para o final do projeto |
+| 5.1     | Motor de Elegibilidade de Duplicatas      | Revisão consolidada e CI do PR #5 aprovados. Aguarda merge na `main` |
 
 ---
 
@@ -546,13 +548,12 @@ Esse encerramento sucede os registros de revisão local acima.
 
 ### 4.5 — Continuous Delivery
 
-**Em andamento, independente da branch 4.4.** Branch `feat/4.5-cd`, base
+**Histórico da revisão local.** Branch `feat/4.5-cd`, base
 `42be1338dce4cf305318779ce7ccf54b5bbd1796` da `origin/main` atualizada por fetch.
 O registro da aprovação técnica e o único commit local da 4.5.1 foram realizados
 em `49c4c51cb9dfc12f50830d01167a77678ead53c7`. A 4.5.2 foi aprovada tecnicamente
 em Code Review, incluindo a remediação, com autorização para um único commit
-local. Push, PR, merge, publicação e deploy não foram autorizados. A 4.5
-não está concluída nem integrada à `main`.
+local. Push, PR, merge, publicação e deploy permaneciam fora do aceite daquela revisão.
 
 - **4.5.1 — Empacotamento Docker: aprovada tecnicamente em Code Review, sem
   achados bloqueantes, versionada localmente em `49c4c51`.** Uma imagem por
@@ -580,14 +581,40 @@ não está concluída nem integrada à `main`.
   registrados, incluindo OpenTelemetry CVE-2026-118259. Health, segurança e
   graceful shutdown novamente verificados. O Code Review final aprovou o patch
   completo e a remediação; os 23 testes Python também passaram em execução
-  independente do responsável. Publicação remota e funcionamento real do
-  workflow/GHCR não foram validados. OpenTelemetry permanece pendente de
-  avaliação para eventual implantação. Nenhuma aprovação remota foi declarada.
+  independente do responsável. Naquele momento, a publicação e o funcionamento
+  do workflow no GitHub e no GHCR ainda aguardavam validação. OpenTelemetry
+  permanece pendente de avaliação para eventual implantação.
   Estratégia, testes, achados e limites no [guia de CD](continuous-delivery.md).
-- **4.5.3 — Implantação:** definir destino e custos antes de provisionar;
-  consumir imagens por digest sem recompilar, configurar secrets por ambiente,
-  validar health/smoke tests e ensaiar rollback compatível com migrations.
-  Não implementada.
+- **4.5.3 — Deployment remoto:** postergado deliberadamente para o final do
+  projeto, sem contratação de infraestrutura. O escopo previsto inclui definir
+  destino e custos antes de provisionar, consumir imagens por digest sem
+  recompilar, configurar secrets por ambiente, validar health/smoke tests e
+  ensaiar rollback compatível com migrations.
+
+**Integração à `main`.** O PR #4 integrou o empacotamento Docker e o workflow de
+publicação em `01783f8dc86f1abd100cecbb2f07a6cda443282b`. A publicação remota
+das duas imagens no GHCR foi validada e os digests OCI estão no
+[guia de CD](continuous-delivery.md#estratégia-e-limites).
+
+## Entrega 5.1 — Motor de Elegibilidade de Duplicatas
+
+**Aplicação:** `duplicata-escritural-financiamento-api`.
+
+- **5.1.1:** motor determinístico e resultados estruturados, versionados em `7dd6060`.
+- **5.1.2:** serviço de aplicação que avalia uma página por chamada, versionado em `3b022d8`.
+- **5.1.3:** beans no perfil `local`, relógio UTC injetável e cobertura vertical
+  com a Signatária real e PostgreSQL descartável. A capacidade é experimental,
+  interna e transitória.
+
+O build completo local aprovou 359 testes Gradle, incluindo 11 testes verticais,
+sem falhas ou testes ignorados. Os seis testes PromQL também passaram.
+A revisão consolidada aprovou tecnicamente a implementação da 5.1. O check
+**Build e testes** do PR #5 passou na
+[execução 46415870741](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741).
+A entrega aguarda merge na `main`.
+
+As regras, a linguagem ubíqua e os limites da avaliação estão no
+[documento de elegibilidade](elegibilidade-duplicatas.md).
 
 ## Evoluções previstas
 
@@ -595,7 +622,6 @@ As próximas capacidades ainda não possuem numeração definitiva de entrega. S
 
 ### Domínio de financiamento
 
-- Elegibilidade determinística.
 - Análise de exposição por sacado.
 - Seleção de carteira.
 - Simulação financeira.

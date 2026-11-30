@@ -2,9 +2,11 @@ package br.com.duplicataescritural.financiamento.consultarecebiveis.integracao;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -21,6 +23,9 @@ import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.Falha
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.PaginaDuplicatas;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.infraestrutura.integracao.signataria.GatewayRegistradoraHttp;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRegistradora;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidade;
+import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade;
+import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Resultado;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -40,6 +45,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -58,6 +64,9 @@ class FluxoConsultaAutorizadaVerticalTests {
     @TempDir(cleanup = CleanupMode.ON_SUCCESS)
     static Path temporario;
     private static final String BASE = "/api/v1/autorizacoes-consulta";
+    private static final Instant INSTANTE_AVALIACAO = Instant.parse("2030-02-10T02:30:00Z");
+    private static final LocalDate DATA_COMERCIAL = LocalDate.of(2030, 2, 9);
+    private static final LocalDate VENCIMENTO_FUTURO = DATA_COMERCIAL.plusDays(1);
     private static ReceptorOtlp otlp;
     private static SignatariaReal signataria;
     private static ConfigurableApplicationContext banco;
@@ -72,10 +81,10 @@ class FluxoConsultaAutorizadaVerticalTests {
         banco = banco(TOKEN_FINANCIADOR);
         consultas = banco.getBean(ServicoConsultaRecebiveis.class);
         assertThat(banco.getBean(GatewayRegistradora.class)).isInstanceOf(GatewayRegistradoraHttp.class);
-        for (String valor : List.of("100.01", "999999999999.99", "0.01")) {
-            ESCRITURADAS.add(escriturar(TOKEN_SACADOR, "DUP-" + ESCRITURADAS.size(), valor));
-        }
-        escriturar(TOKEN_OUTRO_SACADOR, "DUP-OUTRO", "50.00");
+        ESCRITURADAS.add(escriturar(TOKEN_SACADOR, "DUP-0", "100.01", VENCIMENTO_FUTURO));
+        ESCRITURADAS.add(escriturar(TOKEN_SACADOR, "DUP-1", "999999999999.99", DATA_COMERCIAL));
+        ESCRITURADAS.add(escriturar(TOKEN_SACADOR, "DUP-2", "0.01", VENCIMENTO_FUTURO));
+        escriturar(TOKEN_OUTRO_SACADOR, "DUP-OUTRO", "50.00", VENCIMENTO_FUTURO);
         ESCRITURADAS.sort(Comparator.comparing(DuplicataConsultada::escrituradaEm)
                 .thenComparing(d -> d.idDuplicata().toString()));
     }
@@ -257,6 +266,42 @@ class FluxoConsultaAutorizadaVerticalTests {
     }
 
     @Test
+    void avaliaPaginasAutorizadasERevalidaAposRevogacao() throws Exception {
+        var elegibilidade = banco.getBean(ServicoElegibilidade.class);
+        var autorizacao = solicitar(CNPJ, "elegibilidade");
+        decidir(autorizacao, TOKEN_SACADOR, "APROVAR");
+
+        var primeira = elegibilidade.avaliar(autorizacao.idAutorizacao(), 0, 2);
+        assertThat(primeira.idAutorizacao()).isEqualTo(autorizacao.idAutorizacao());
+        assertThat(primeira.avaliadaEm()).isEqualTo(INSTANTE_AVALIACAO);
+        assertThat(primeira.dataReferencia()).isEqualTo(DATA_COMERCIAL);
+        assertThat(primeira.consulta().resultado()).isEqualTo(new PaginaDuplicatas(CNPJ,
+                PaginaDuplicatas.Escopo.LOCAL_SIMULADO, ESCRITURADAS.subList(0, 2), 0, 2, true));
+        assertThat(primeira.avaliacoes()).extracting(AvaliacaoElegibilidade::duplicata)
+                .containsExactlyElementsOf(ESCRITURADAS.subList(0, 2));
+        assertThat(primeira.avaliacoes()).allSatisfy(avaliacao ->
+                assertThat(avaliacao.dataReferencia()).isEqualTo(DATA_COMERCIAL));
+        assertThat(primeira.avaliacoes()).extracting(AvaliacaoElegibilidade::resultado)
+                .containsExactlyInAnyOrder(Resultado.ELEGIVEL, Resultado.INELEGIVEL);
+        assertThat(primeira.avaliacoes()).filteredOn(a -> a.duplicata().numeroDuplicata().equals("DUP-1"))
+                .singleElement().satisfies(avaliacao -> {
+                    assertThat(avaliacao.resultado()).isEqualTo(Resultado.INELEGIVEL);
+                    assertThat(avaliacao.motivos()).containsExactly(
+                            AvaliacaoElegibilidade.Motivo.VENCIMENTO_NA_DATA_REFERENCIA);
+                });
+
+        var segunda = elegibilidade.avaliar(autorizacao.idAutorizacao(), 1, 2);
+        var ultimaDuplicata = ESCRITURADAS.getLast();
+        assertThat(segunda.consulta().resultado()).isEqualTo(new PaginaDuplicatas(CNPJ,
+                PaginaDuplicatas.Escopo.LOCAL_SIMULADO, List.of(ultimaDuplicata), 1, 2, false));
+        assertThat(segunda.avaliacoes()).containsExactly(
+                new AvaliacaoElegibilidade(ultimaDuplicata, DATA_COMERCIAL, Resultado.ELEGIVEL, List.of()));
+
+        assertThat(signataria.enviar(TOKEN_SACADOR, "DELETE", caminho(autorizacao), null, null).statusCode()).isEqualTo(204);
+        falha(() -> elegibilidade.avaliar(autorizacao.idAutorizacao(), 1, 2), Motivo.ACESSO_NEGADO);
+    }
+
+    @Test
     void isolaFinanciadoresEPapeisSemEnumerarAutorizacoes() throws Exception {
         var propria = solicitar(CNPJ, "isolamento");
         assertThat(signataria.enviar(TOKEN_OUTRO_SACADOR, "PUT", caminho(propria) + "/decisao",
@@ -285,6 +330,8 @@ class FluxoConsultaAutorizadaVerticalTests {
         assertThat(signataria.enviar(TOKEN_SACADOR, "GET", caminho(propria) + "/duplicatas", null, null).statusCode()).isEqualTo(403);
         try (var invalido = banco(TOKEN_INVALIDO)) {
             falha(() -> invalido.getBean(ServicoConsultaRecebiveis.class).consultarDuplicatas(propria.idAutorizacao()),
+                    Motivo.AUTENTICACAO_REJEITADA);
+            falha(() -> invalido.getBean(ServicoElegibilidade.class).avaliar(propria.idAutorizacao(), 0, 2),
                     Motivo.AUTENTICACAO_REJEITADA);
         }
     }
@@ -362,6 +409,8 @@ class FluxoConsultaAutorizadaVerticalTests {
 
     private static ConfigurableApplicationContext banco(String token) {
         return new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE).profiles("local")
+                .initializers(ctx -> ((GenericApplicationContext) ctx).registerBean("relogioFixo", Clock.class,
+                        () -> Clock.fixed(INSTANTE_AVALIACAO, ZoneOffset.UTC), bd -> bd.setPrimary(true)))
                 .initializers(ctx -> ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical",
                         Map.of("SIGNATARIA_URL_BASE", signataria.url, "SIGNATARIA_TOKEN", token,
                                 "SIGNATARIA_TIMEOUT_CONEXAO", "2s", "SIGNATARIA_TIMEOUT_LEITURA", "5s",
@@ -395,15 +444,16 @@ class FluxoConsultaAutorizadaVerticalTests {
                 falha -> assertThat(falha.motivo()).isEqualTo(motivo));
     }
 
-    private static DuplicataConsultada escriturar(String token, String numero, String valor) throws Exception {
+    private static DuplicataConsultada escriturar(String token, String numero, String valor, LocalDate vencimento)
+            throws Exception {
         var entrada = signataria.json.readTree("""
                 {"sacado":{"cnpj":"12ABC34501DE35","nome":"Sacado fictício",
                   "domicilio":{"logradouro":"Rua Teste","numero":"1","bairro":"Centro","cep":"01001000",
                     "municipioIbge":"3550308","uf":"SP"}},
                  "tipoDuplicata":"MERCANTIL","numeroDuplicata":"%s","numeroFatura":"FAT-%s","numeroParcela":1,
-                 "dataFaturamento":"2024-01-10","dataVencimento":"2030-02-10",
+                 "dataFaturamento":"2024-01-10","dataVencimento":"%s",
                  "valorFatura":%s,"valorDuplicata":%s,"documentoFiscal":{"tipo":"NFE","numero":"123","serie":"1"}}
-                """.formatted(numero, numero, valor, valor));
+                """.formatted(numero, numero, vencimento, valor, valor));
         var recebido = signataria.enviar(token, "POST", "/api/v1/escrituracoes/manuais", entrada, "emissao-" + numero);
         assertThat(recebido.statusCode()).isEqualTo(202);
         assertThat(signataria.json.readTree(recebido.body()).get("status").asString()).isEqualTo("PENDENTE");
@@ -416,6 +466,6 @@ class FluxoConsultaAutorizadaVerticalTests {
                 });
         var persistida = signataria.json.readTree(signataria.enviar(token, "GET", location, null, null).body());
         return new DuplicataConsultada(UUID.fromString(persistida.get("idDuplicata").asString()), numero, CNPJ,
-                LocalDate.parse("2030-02-10"), new BigDecimal(valor), Instant.parse(persistida.get("escrituradaEm").asString()));
+                vencimento, new BigDecimal(valor), Instant.parse(persistida.get("escrituradaEm").asString()));
     }
 }

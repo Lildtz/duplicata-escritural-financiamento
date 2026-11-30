@@ -8,7 +8,7 @@ O projeto utiliza Java e Spring Boot para explorar sistemas transacionais e inte
 
 ## Objetivo
 
-Construir uma plataforma que permita simular operações de financiamento de duplicatas escriturais, desde a consulta de títulos e avaliação de elegibilidade até a seleção de carteiras, simulação financeira e recomendação de financiamento.
+Construir uma plataforma que permita simular operações de financiamento de duplicatas escriturais, desde a consulta de duplicatas e avaliação de elegibilidade até a seleção de carteiras, simulação financeira e recomendação de financiamento.
 
 Além do domínio financeiro, o projeto busca demonstrar decisões arquiteturais fundamentadas, tratamento de falhas, consistência de dados, resiliência e integração de agentes de IA com serviços transacionais.
 
@@ -18,7 +18,7 @@ A plataforma adota uma abordagem híbrida, combinando modularidade interna com c
 
 | Componente | Responsabilidade |
 |---|---|
-| `duplicata-escritural-financiamento-api` | Banco DUP: solicitação/consulta de autorização e consulta paginada de Duplicatas por HTTP; crédito, elegibilidade e simulação planejados |
+| `duplicata-escritural-financiamento-api` | Banco DUP: solicitação/consulta de autorização e consulta paginada de Duplicatas por HTTP, com elegibilidade experimental de uso interno. Crédito e simulação planejados |
 | `duplicata-escritural-signataria-api` | Simulador externo: Escrituração local, autorização e consulta protegida; Registro regulatório planejado |
 | `duplicata-escritural-financiamento-mcp` | Planejado: disponibilização de capacidades de negócio via MCP |
 | `duplicata-escritural-agente-financiamento` | Planejado: interpretação de solicitações e orquestração de ferramentas por IA |
@@ -57,18 +57,22 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-**Fase de referência: Entrega 4.4 integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`, com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489): 324 testes Gradle e seis testes PromQL.** A 4.3 permanece integrada em `482b7f5`; a 4.2 em `54357e8`, a 4.1 em `03290c8`, a 3.4 em `27e950e` e a 3.3 em `04081ca`.
+**Fase atual — Entrega 5.1.** A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md)
+está implementada no Banco DUP para uso interno no perfil `local` e foi aprovada
+tecnicamente em revisão consolidada. A [execução 46415870741 do CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46415870741)
+do [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5) foi
+aprovada. A entrega aguarda merge na `main`.
+
+A Entrega 4.4 foi integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`. O [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489) aprovou 324 testes Gradle e seis testes PromQL. A 4.3 foi integrada em `482b7f5`, a 4.2 em `54357e8`, a 4.1 em `03290c8`, a 3.4 em `27e950e` e a 3.3 em `04081ca`.
 
 Os três incrementos da 4.4 foram aprovados em revisão consolidada; a validação
 visual dos dashboards foi realizada manualmente pelo responsável. A branch
 histórica foi `feat/4.4-monitoramento`, com a 4.4.1 versionada em `a2dde54`.
-A **4.5 é uma entrega independente, em andamento na branch `feat/4.5-cd`**:
-o empacotamento Docker da **4.5.1 está aprovado tecnicamente em Code Review,
-sem achados bloqueantes**, e foi versionado no commit local `49c4c51`. As duas
-imagens foram construídas e validadas localmente. A **4.5.2 está aprovada
-tecnicamente em Code Review**, incluindo a remediação com Boot 4.1.2,
-com único commit local autorizado e sem publicação; a 4.5.3 permanece planejada.
-A 4.5 ainda não está concluída nem integrada à `main`.
+O PR #4 integrou o empacotamento Docker e o workflow de publicação da 4.5 à
+`main` em `01783f8`. As duas imagens foram publicadas no GHCR, com validação
+remota registrada no [guia de CD](docs/continuous-delivery.md). O deployment
+remoto da 4.5.3 foi postergado para o final do projeto, sem implantação ou
+contratação de infraestrutura.
 
 As Entregas 1, 2, 3.1 e 3.2 estão implementadas. A 3.2 recebeu aprovação técnica retrospectiva em 13/11/2026, sem evidência de aceite histórico anterior, conforme o [roadmap](docs/roadmap.md). A 3.4 exercita o fluxo completo do simulador, preservando as fronteiras entre as aplicações.
 
@@ -95,7 +99,7 @@ A execução e o provisionamento da Signatária estão no [guia local](infra/loc
 
 A integração exige o perfil `local` em ambas as aplicações e um Bearer cujo hash esteja provisionado na Signatária com o `financiador-id` do Banco DUP. O token permanece somente no ambiente do Financiamento; não existe credencial padrão ou identidade por CNPJ em header.
 
-O provisionamento define a identidade utilizada: um token válido de outro Financiador fará a aplicação atuar como aquele participante. Antes de consultar títulos, confira a associação do hash e o `financiadorId` retornado pela solicitação/consulta de autorização, conforme o [guia de provisionamento](docs/autorizacao-consulta.md#conexão-e-identidade-local). Essa conferência não substitui a autorização remota em cada página.
+O provisionamento define a identidade utilizada: um token válido de outro Financiador fará a aplicação atuar como aquele participante. Antes de consultar duplicatas, confira a associação do hash e o `financiadorId` retornado pela solicitação/consulta de autorização, conforme o [guia de provisionamento](docs/autorizacao-consulta.md#conexão-e-identidade-local). Essa conferência não substitui a autorização remota em cada página.
 
 | Variável do Financiamento | Padrão / requisito |
 |---|---|
@@ -156,8 +160,7 @@ Validação final da 4.2: 277 testes aprovados, incluindo dez verticais, sem fal
 ou ignorados. Três execuções independentes adicionais do teste OTLP passaram. Foram
 aprovados os ajustes de robustez do diagnóstico JDBC e da espera de spans no
 Awaitility. Na 4.2, nenhum backend externo de monitoramento foi validado. A entrega
-4.4 está integrada à `main` pelo PR #3, com CI pós-merge aprovado. A 4.5 foi
-iniciada separadamente; publicação e implantação continuam planejadas.
+4.4 está integrada à `main` pelo PR #3, com CI pós-merge aprovado.
 
 ## Exposição Prometheus local — Entrega 4.4.1
 
@@ -265,20 +268,18 @@ docker build -f duplicata-escritural-signataria-api/Dockerfile -t duplicata-escr
 
 Veja [decisões, configuração externa, execução em loopback e validação](docs/continuous-delivery.md).
 O guia também registra a restrição de HTTP em loopback na integração, a dependência
-PostgreSQL, o fluxo de publicação da 4.5.2 e o planejamento da 4.5.3. A 4.5 não está concluída; não há
-publicação no GHCR ou deploy nesta etapa.
+PostgreSQL, o fluxo de publicação da 4.5.2 e o planejamento da 4.5.3.
 
 A **4.5.1 foi aprovada tecnicamente em Code Review**, sem achados bloqueantes.
 Foram aprovados 324 testes Gradle e seis PromQL; health, segurança básica e
 graceful shutdown foram verificados. Os JARs recompilados tiveram SHA-256
-idêntico aos das imagens, que permanecem exclusivamente locais. As ressalvas
+idêntico aos das imagens daquela validação local. As ressalvas
 sobre CVEs, ARM64, autenticação local e ausência de teste completo do fluxo
 financeiro pelos containers permanecem no guia de CD. O registro da aprovação
 e o único commit local resultaram em `49c4c51`. O workflow separado da 4.5.2
-publicará somente após CI de push aprovado para SHA pertencente à `main`, com
+publica somente após CI de push aprovado para SHA pertencente à `main`, com
 tag por SHA completo, digest registrado e bloqueio de vulnerabilidades críticas.
-A 4.5.2 está aprovada tecnicamente em Code Review: nenhuma imagem foi publicada,
-o workflow remoto ainda não foi validado e a 4.5.3 continua planejada. Detalhes de
+A revisão técnica local da 4.5.2 ocorreu antes da integração à `main`. Detalhes de
 permissões, reexecução, scan e limitações estão no guia de CD. O primeiro scan
 detectou quatro CRITICAL em Tomcat 11.0.24 por imagem, além de HIGH em Jackson.
 A remediação coordenada com **Spring Boot 4.1.2** confirmou Tomcat 11.0.27 e
@@ -288,10 +289,9 @@ imagens. Permanecem 47 MEDIUM/13 LOW por imagem, incluindo OpenTelemetry
 CVE-2026-118259; isso não equivale a ausência de vulnerabilidades ou aceite de
 produção. O aceite técnico inclui 324 testes Gradle, seis PromQL, 23 testes
 Python (também aprovados em execução independente pelo responsável), dois builds
-Docker e smoke tests aprovados. Um único commit local foi autorizado; publicação
-remota e funcionamento real do workflow/GHCR continuam não validados. A avaliação
+Docker e smoke tests aprovados. A validação daquela revisão foi local. A avaliação
 de OpenTelemetry para eventual implantação permanece pendente. O histórico e os
-riscos estão no guia de CD; a Entrega 4.5 não está concluída nem integrada à `main`.
+riscos estão no guia de CD.
 
 ## Integração contínua e contribuições
 
@@ -317,7 +317,7 @@ foram publicados na execução, com retenção de sete dias.
 
 Foi validada uma execução pós-merge; a estabilidade futura será acompanhada pelas
 execuções recorrentes do CI. O PR #3 integrou posteriormente a 4.4 e seu CI
-pós-merge aprovou 324 testes Gradle e seis testes PromQL. A 4.5 segue em andamento.
+pós-merge aprovou 324 testes Gradle e seis testes PromQL.
 
 ## Evolução do projeto
 O desenvolvimento segue entregas incrementais, priorizando funcionalidades verificáveis, testes automatizados e decisões arquiteturais justificadas.

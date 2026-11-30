@@ -1,28 +1,37 @@
 # Entrega 4.5 — Continuous Delivery
 
-Entrega independente na branch `feat/4.5-cd`, criada da `origin/main` em
+O [PR #4](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/4)
+integrou a **4.5.1** e a **4.5.2** à `main` no merge
+`01783f8dc86f1abd100cecbb2f07a6cda443282b`. As duas imagens foram publicadas no
+GHCR e a publicação remota foi validada. A **4.5.3 — Deployment remoto** foi
+deliberadamente postergada para o final do projeto. Nenhum deployment remoto foi
+realizado.
+
+A entrega começou na branch `feat/4.5-cd`, criada da `origin/main` em
 `42be1338dce4cf305318779ce7ccf54b5bbd1796`. A 4.4 foi integrada pelo
 [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3);
 o [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489)
 foi aprovado. O baseline informado no encerramento é de 324 testes Gradle e
-seis testes PromQL. A **4.5.1 está aprovada tecnicamente em Code Review, sem
-achados bloqueantes**, e versionada no commit local `49c4c51cb9dfc12f50830d01167a77678ead53c7`.
-As duas imagens foram construídas e validadas localmente; permanecem exclusivamente
-locais. A 4.5 continua em andamento, não concluída nem integrada à `main`;
-A **4.5.2 está aprovada tecnicamente em Code Review**, incluindo a remediação,
-com único commit local autorizado, sem execução remota ou
-publicação efetiva. Após remediação com Boot 4.1.2, as duas imagens passaram na
-guarda de vulnerabilidades, sem CRITICAL/HIGH detectadas nos novos scans;
-MEDIUM/LOW permanecem registradas. A 4.5.3 permanece planejada. Não há autorização
-para push, PR, merge, publicação ou deploy.
+seis testes PromQL. A **4.5.1 foi aprovada tecnicamente em Code Review, sem
+achados bloqueantes**, e versionada em `49c4c51cb9dfc12f50830d01167a77678ead53c7`.
+O **Code Review da 4.5.2** aprovou a remediação com Boot 4.1.2. Os novos scans
+locais passaram na guarda de vulnerabilidades, sem CRITICAL/HIGH detectadas.
+Os achados MEDIUM/LOW permanecem registrados.
 
 ## Estratégia e limites
 
 | Incremento | Decisão | Estado |
 |---|---|---|
-| 4.5.1 — Empacotamento | Uma imagem por aplicação, build multi-stage com Wrapper, JRE 21 e usuário não root | Aprovada e versionada localmente em `49c4c51` |
-| 4.5.2 — Publicação | GitHub Actions → GHCR, após CI de push aprovado na `main` | Aprovada tecnicamente em Code Review; commit local autorizado; sem publicação |
-| 4.5.3 — Implantação | Definir destino, custos e operação antes de provisionar | Somente planejamento |
+| 4.5.1 — Empacotamento | Uma imagem por aplicação, build multi-stage com Wrapper, JRE 21 e usuário não root | Integrada à `main` pelo PR #4 em `01783f8` |
+| 4.5.2 — Publicação | GitHub Actions → GHCR, após CI de push aprovado na `main` | Integrada à `main` pelo PR #4 em `01783f8`. Publicação remota validada para as duas imagens |
+| 4.5.3 — Deployment remoto | Definir destino, custos e operação antes de provisionar | Postergado para o final do projeto, sem deployment remoto realizado |
+
+Digests OCI comprovados no GHCR para o merge `01783f8`.
+
+| Aplicação | Digest OCI |
+|---|---|
+| Banco DUP | `sha256:9d4f7c4ab7f293e3b6a6c95c73aab01e4c47143dc39619f81fbaa3892a80c069` |
+| Signatária | `sha256:1e3d389b6fb4df67fc5a795553aa08932a603cdfa8e8101ed476dababb823b5c` |
 
 O problema atual é executar as duas aplicações sem depender do JDK ou de um JAR
 preexistente na máquina do operador. Foram consideradas três alternativas:
@@ -609,7 +618,7 @@ Evidências desta execução, ignoradas pelo Git: `.gradle/cd452-remediacao/`, c
 Os resultados anteriores permanecem em `.gradle/cd452/`. Sem publicação no GHCR,
 sem execução remota aprovada e sem início da 4.5.3. O patch está pronto para
 novo Code Review naquele encerramento; o aceite técnico posterior está registrado
-abaixo. A publicação continua sem autorização.
+abaixo. Naquele encerramento, a publicação ainda aguardava autorização.
 
 ### Aceite técnico após a remediação
 
@@ -622,21 +631,20 @@ shutdown verificados. Os dois scans Trivy não detectaram CRITICAL/HIGH após a
 remediação; **47 MEDIUM e 13 LOW por imagem permanecem reportadas**.
 
 **CVE-2026-118259 em OpenTelemetry continua pendente de avaliação para eventual
-implantação**, sem aceite automático de risco de produção. A aprovação autoriza
-somente o registro documental e um único commit local da 4.5.2. Publicação remota,
-funcionamento real do workflow no GitHub e autenticação/push no GHCR ainda não
-foram validados. Os resultados da primeira análise e da remediação permanecem
-históricos acima; esta atualização de aceite muda somente documentação, sem
-repetir builds ou testes. A Entrega 4.5 continua em andamento, não concluída nem
-integrada à `main`; a 4.5.3 permanece planejada.
+implantação**, sem aceite automático de risco de produção. A aprovação daquela
+revisão autorizou somente o registro documental e um único commit local da
+4.5.2. Naquele momento, a publicação e o funcionamento do workflow no GitHub
+e no GHCR ainda aguardavam validação. O aceite foi registrado sem repetir
+builds ou testes. A validação remota ocorreu depois da integração à `main`,
+conforme registrado no resumo.
 
-## 4.5.3 — Implantação planejada
+## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,
 storage, registry/egress, logs e backups), ambiente, TLS, acesso e responsável
-operacional. Nenhuma nuvem, servidor, Kubernetes ou credencial remota é criado
-nesta execução. A autenticação atual é exclusivamente local/simulada e não
-constitui solução pronta de produção.
+operacional. O deployment remoto foi postergado para o final do projeto, sem
+contratação de infraestrutura. A autenticação atual é exclusivamente
+local/simulada e não constitui solução pronta de produção.
 
 Implantar as duas imagens **publicadas por digest**, sem recompilar no destino.
 Configuração e secrets variam por ambiente e ficam fora da imagem. Antes de

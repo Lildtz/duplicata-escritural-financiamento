@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 30/11/2026.
+**Última atualização de referência:** 02/12/2026.
 
 ## Estado atual
 
@@ -23,7 +23,10 @@ integrada à `main` pelo [PR #5](https://github.com/Lildtz/duplicata-escritural-
 em `3fe10c9`. A Entrega 5.1.5 foi integrada pelo
 [PR #6](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/6) em `5e46882`.
 A [Entrega 5.2 — Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
-está em revisão consolidada na branch local `feat/5.2-concentracao-sacado`.
+foi integrada à `main` pelo [PR #7](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/7)
+em `f0135ca`. O [Histórico de Liquidações](historico-liquidacoes.md) está
+implementado localmente na branch `feat/historico-liquidacoes-core` e segue
+para revisão consolidada.
 
 | Entrega | Descrição                                 | Situação                          |
 | ------- | ----------------------------------------- | --------------------------------- |
@@ -41,7 +44,7 @@ está em revisão consolidada na branch local `feat/5.2-concentracao-sacado`.
 | 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas à `main` pelo PR #4 em `01783f8`. Publicação no GHCR validada. 4.5.3 postergada para o final do projeto |
 | 5.1     | Motor de Elegibilidade de Duplicatas      | Integrada à `main` pelo PR #5 em `3fe10c9`. CI pós-merge aprovado |
 | 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
-| 5.2     | Concentração nominal por sacado           | Implementada na branch local e em revisão consolidada |
+| 5.2     | Concentração nominal por sacado           | Integrada à `main` pelo PR #7 em `f0135ca`. CI pós-merge aprovado |
 
 ---
 
@@ -630,7 +633,8 @@ com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-fina
 ## Entrega 5.2 — Concentração nominal por sacado
 
 **Aplicação:** `duplicata-escritural-financiamento-api`. A capacidade é interna
-ao perfil `local` e permanece em revisão consolidada na branch de trabalho.
+ao perfil `local` e foi integrada à `main` em `f0135ca`, com
+[CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46485618167).
 
 - **5.2.1:** contratos e cálculo nominal determinístico, aprovados e versionados localmente em `f50866f`.
 - **5.2.2:** histórico de agendas em memória e reconciliação de cobertura por
@@ -649,6 +653,21 @@ O cálculo descreve candidatas a financiamento em um universo histórico
 declarado. A análise de exposição de crédito contratada é uma capacidade
 distinta e futura. [Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
 
+## Histórico de Liquidações
+
+A capacidade interna do Banco DUP usa posições simuladas no perfil `local`.
+Está em revisão consolidada na branch `feat/historico-liquidacoes-core`.
+
+- Motor de reconstrução por duplicata, com liquidações e estornos, em `df8a664`.
+- Histórico simulado e validação de completude, em `8c67c39`.
+- Indicadores por sacador e sacado e composição do serviço interno, em `a5d47b9`.
+- Validação vertical no contexto real do Banco DUP e documentação técnica.
+
+O build limpo local aprovou 377 testes do Banco DUP, incluindo seis novos
+verticais, e 199 testes da Signatária. Os seis testes PromQL também passaram.
+
+[Histórico de Liquidações](historico-liquidacoes.md)
+
 ## Evoluções previstas
 
 As próximas capacidades ainda não possuem numeração definitiva de entrega. Sua prioridade será revisada conforme o estado da plataforma.
@@ -657,8 +676,8 @@ As próximas capacidades ainda não possuem numeração definitiva de entrega. S
 
 - Análise de exposição de crédito contratada por sacado.
 - Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
-- Histórico de liquidações para análise da qualidade dos recebimentos por sacador
-  e pontualidade de pagamento por sacado.
+- Integração do histórico de liquidações com a Signatária, condicionada a
+  autoridade da origem, autorização de acesso e cobertura comprovada.
 - Consulta online de duplicatas livres para garantia, com contrato próprio da Signatária.
 - Seleção de carteira.
 - Simulação financeira.

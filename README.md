@@ -57,10 +57,14 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-**Fase atual — Entrega 5.2.** A [concentração nominal por sacado](docs/concentracao-nominal-por-sacado.md)
-analisa candidatas a financiamento em uma posição histórica simulada. A
-implementação está na branch local `feat/5.2-concentracao-sacado`, em revisão
-consolidada e ainda fora da `main`.
+O [Histórico de Liquidações](docs/historico-liquidacoes.md) está implementado
+localmente na branch `feat/historico-liquidacoes-core` e segue para revisão
+consolidada.
+
+A [concentração nominal por sacado](docs/concentracao-nominal-por-sacado.md)
+da Entrega 5.2 foi integrada à `main` pelo
+[PR #7](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/7)
+em `f0135ca`.
 
 A [elegibilidade de duplicatas](docs/elegibilidade-duplicatas.md) da Entrega 5.1
 foi integrada à `main` pelo [PR #5](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/5)

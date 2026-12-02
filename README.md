@@ -57,9 +57,11 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-O [Histórico de Liquidações](docs/historico-liquidacoes.md) está implementado
-localmente na branch `feat/historico-liquidacoes-core` e segue para revisão
-consolidada.
+O [Histórico de Liquidações](docs/historico-liquidacoes.md) foi integrado à
+`main` pelo [PR #8](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/8)
+em `e0f3704`. O [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46906139377)
+foi aprovado, e a [publicação das duas imagens no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46906851680)
+foi concluída.
 
 A [concentração nominal por sacado](docs/concentracao-nominal-por-sacado.md)
 da Entrega 5.2 foi integrada à `main` pelo

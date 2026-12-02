@@ -24,9 +24,9 @@ em `3fe10c9`. A Entrega 5.1.5 foi integrada pelo
 [PR #6](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/6) em `5e46882`.
 A [Entrega 5.2 — Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
 foi integrada à `main` pelo [PR #7](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/7)
-em `f0135ca`. O [Histórico de Liquidações](historico-liquidacoes.md) está
-implementado localmente na branch `feat/historico-liquidacoes-core` e segue
-para revisão consolidada.
+em `f0135ca`. O [Histórico de Liquidações](historico-liquidacoes.md) foi
+integrado à `main` pelo PR #8 em `e0f3704`, com CI pós-merge aprovado
+e publicação das duas imagens no GHCR concluída.
 
 | Entrega | Descrição                                 | Situação                          |
 | ------- | ----------------------------------------- | --------------------------------- |
@@ -656,7 +656,12 @@ distinta e futura. [Concentração nominal por sacado](concentracao-nominal-por-
 ## Histórico de Liquidações
 
 A capacidade interna do Banco DUP usa posições simuladas no perfil `local`.
-Está em revisão consolidada na branch `feat/historico-liquidacoes-core`.
+Foi integrada à `main` pelo
+[PR #8](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/8)
+em `e0f3704`. O [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46906139377)
+aprovou o build Gradle completo e os seis testes PromQL. A
+[publicação automática](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/46906851680)
+das imagens do Banco DUP e da Signatária no GHCR foi concluída.
 
 - Motor de reconstrução por duplicata, com liquidações e estornos, em `df8a664`.
 - Histórico simulado e validação de completude, em `8c67c39`.

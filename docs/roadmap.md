@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 02/12/2026.
+**Última atualização de referência:** 07/12/2026.
 
 ## Estado atual
 
@@ -45,6 +45,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.1     | Motor de Elegibilidade de Duplicatas      | Integrada à `main` pelo PR #5 em `3fe10c9`. CI pós-merge aprovado |
 | 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
 | 5.2     | Concentração nominal por sacado           | Integrada à `main` pelo PR #7 em `f0135ca`. CI pós-merge aprovado |
+| 5.3     | Exposição de crédito contratada por sacado | Implementada na branch `feat/exposicao-credito-contratada`, em revisão local |
 
 ---
 
@@ -650,8 +651,7 @@ verticais de concentração, sem falhas, erros ou testes ignorados. Os seis
 testes PromQL também passaram.
 
 O cálculo descreve candidatas a financiamento em um universo histórico
-declarado. A análise de exposição de crédito contratada é uma capacidade
-distinta e futura. [Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
+declarado. [Concentração nominal por sacado](concentracao-nominal-por-sacado.md)
 
 ## Histórico de Liquidações
 
@@ -673,13 +673,38 @@ verticais, e 199 testes da Signatária. Os seis testes PromQL também passaram.
 
 [Histórico de Liquidações](historico-liquidacoes.md)
 
+## Entrega 5.3 — Exposição de crédito contratada por sacado
+
+A capacidade interna do Banco DUP analisa o saldo devedor de principal de
+operações simuladas no perfil `local`. Está implementada na branch
+`feat/exposicao-credito-contratada`, com revisão consolidada pendente.
+
+- **5.3.1 — Domínio e motor determinístico**, aprovados e versionados em
+  `23f535094e822c4962e2c0fabeb917f4af7120e9`.
+- **5.3.2 — Histórico simulado e validação de cobertura**, aprovados e
+  versionados em `9f4fc2bf2a30173b9c59744a45bf164704c3031c`.
+- **5.3.3 — Serviço de aplicação**, aprovado e versionado em
+  `541d39753a0253ccaed5698290e1d2389cbede3c`.
+- **5.3.4 — Validação vertical e documentação**, implementadas na árvore de
+  trabalho e aguardando Code Review.
+
+O build limpo local aprovou 497 testes do Banco DUP e 199 da Signatária,
+sem falhas, erros ou ignorados. Dos 120 testes da capacidade de exposição,
+oito são os novos cenários verticais no contexto real do Banco DUP. O
+teste de contexto compartilhado com o histórico de liquidações confirmou
+a ausência dos componentes fora do perfil `local`. Os seis casos PromQL
+versionados também passaram localmente.
+
+[Exposição de crédito contratada por sacado](exposicao-credito-contratada.md)
+
 ## Evoluções previstas
 
 As próximas capacidades ainda não possuem numeração definitiva de entrega. Sua prioridade será revisada conforme o estado da plataforma.
 
 ### Domínio de financiamento
 
-- Análise de exposição de crédito contratada por sacado.
+- Integração da análise de exposição contratada com dados de operações reais
+  do Banco DUP e evidência de cobertura do universo analisado.
 - Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.

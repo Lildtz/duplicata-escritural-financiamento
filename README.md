@@ -18,7 +18,7 @@ A plataforma adota uma abordagem híbrida, combinando modularidade interna com c
 
 | Componente | Responsabilidade |
 |---|---|
-| `duplicata-escritural-financiamento-api` | Banco DUP: solicitação/consulta de autorização e consulta paginada de Duplicatas por HTTP, com elegibilidade experimental de uso interno. Crédito e simulação planejados |
+| `duplicata-escritural-financiamento-api` | Banco DUP. Solicitação e consulta de autorização, consulta paginada de duplicatas por HTTP e elegibilidade experimental. A 5.3 acrescenta a análise interna de exposição sobre operações simuladas. Ciclo de vida do crédito e simulação financeira planejados. |
 | `duplicata-escritural-signataria-api` | Simulador externo: Escrituração local, autorização e consulta protegida; Registro regulatório planejado |
 | `duplicata-escritural-financiamento-mcp` | Planejado: disponibilização de capacidades de negócio via MCP |
 | `duplicata-escritural-agente-financiamento` | Planejado: interpretação de solicitações e orquestração de ferramentas por IA |
@@ -56,6 +56,11 @@ Elegibilidade, cálculos financeiros, limites, validações, consistência trans
 A presença de uma tecnologia nesta lista não significa que ela já esteja implementada.
 
 ## Estado do projeto
+
+A [Entrega 5.3 — Exposição de crédito contratada por sacado](docs/exposicao-credito-contratada.md)
+está implementada na branch `feat/exposicao-credito-contratada`, em revisão
+local. O Banco DUP analisa o saldo devedor de principal em posições simuladas
+com cobertura validada no perfil `local`.
 
 O [Histórico de Liquidações](docs/historico-liquidacoes.md) foi integrado à
 `main` pelo [PR #8](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/8)

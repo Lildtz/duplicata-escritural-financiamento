@@ -9,6 +9,11 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
+import br.com.duplicataescritural.financiamento.exposicaocredito.aplicacao.ServicoAnaliseExposicaoCredito;
+import br.com.duplicataescritural.financiamento.exposicaocredito.dominio.AnalisadorExposicaoCredito;
+import br.com.duplicataescritural.financiamento.exposicaocredito.dominio.ValidadorPosicaoHistoricaExposicao;
+import br.com.duplicataescritural.financiamento.exposicaocredito.infraestrutura.ConfiguracaoAnaliseExposicaoCredito;
+import br.com.duplicataescritural.financiamento.exposicaocredito.infraestrutura.HistoricoExposicaoCreditoSimulado;
 import br.com.duplicataescritural.financiamento.historicoliquidacoes.aplicacao.AnaliseIndicadoresLiquidacoes.Calculada;
 import br.com.duplicataescritural.financiamento.historicoliquidacoes.aplicacao.AnaliseIndicadoresLiquidacoes.Indeterminada;
 import br.com.duplicataescritural.financiamento.historicoliquidacoes.aplicacao.AnaliseIndicadoresLiquidacoes.ReferenciaAnalise;
@@ -124,11 +129,16 @@ class FluxoHistoricoLiquidacoesVerticalTests {
     }
 
     @Test
-    void naoDisponibilizaComponentesDoHistoricoForaDoPerfilLocal() {
+    void naoDisponibilizaComponentesDasAnalisesHistoricasForaDoPerfilLocal() {
         try (var semPerfilLocal = iniciar("teste-sem-integracao", Map.of())) {
             assertThat(semPerfilLocal.getBeansOfType(HistoricoLiquidacoesSimulado.class)).isEmpty();
             assertThat(semPerfilLocal.getBeansOfType(ConfiguracaoAnaliseIndicadoresLiquidacoes.class)).isEmpty();
             assertThat(semPerfilLocal.getBeansOfType(ServicoAnaliseIndicadoresLiquidacoes.class)).isEmpty();
+            assertThat(semPerfilLocal.getBeansOfType(HistoricoExposicaoCreditoSimulado.class)).isEmpty();
+            assertThat(semPerfilLocal.getBeansOfType(ConfiguracaoAnaliseExposicaoCredito.class)).isEmpty();
+            assertThat(semPerfilLocal.getBeansOfType(ValidadorPosicaoHistoricaExposicao.class)).isEmpty();
+            assertThat(semPerfilLocal.getBeansOfType(AnalisadorExposicaoCredito.class)).isEmpty();
+            assertThat(semPerfilLocal.getBeansOfType(ServicoAnaliseExposicaoCredito.class)).isEmpty();
         }
     }
 

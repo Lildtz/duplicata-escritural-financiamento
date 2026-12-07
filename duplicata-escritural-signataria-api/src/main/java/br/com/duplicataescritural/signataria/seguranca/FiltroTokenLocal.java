@@ -60,7 +60,7 @@ final class FiltroTokenLocal extends OncePerRequestFilter {
             for (var credencial : configuracao.tokens()) {
                 if (MessageDigest.isEqual(impressao, HexFormat.of().parseHex(credencial.sha256()))) {
                     if (credencial.financiadorId() != null) {
-                        financiador = new FinanciadorAutenticado(credencial.financiadorId());
+                        financiador = credencial.autenticarFinanciador();
                     } else {
                         sacador = sacadores.findById(credencial.sacadorId()).orElse(null);
                     }

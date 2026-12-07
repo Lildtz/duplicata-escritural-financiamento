@@ -27,21 +27,11 @@ public final class OptIn {
     private Cancelamento cancelamento;
 
     private OptIn(UUID id, DadosOptIn dados, AnuenciaOptIn anuencia, Instant informadoEm, Instant limiteManifestacao) {
-        this.id = id;
-        this.dados = dados;
-        this.anuencia = anuencia;
-        this.informadoEm = informadoEm;
-        this.limiteManifestacao = limiteManifestacao;
-    }
-
-    public static OptIn informar(UUID id, Financiador financiadorAutenticado, DadosOptIn dados,
-            Optional<AnuenciaOptIn> evidencia, Instant informadoEm, Instant limiteManifestacao) {
-        Objects.requireNonNull(id, "Identidade interna do Opt-in obrigatória");
-        Objects.requireNonNull(dados, "Dados do informe obrigatórios");
-        Objects.requireNonNull(informadoEm, "Instante do informe obrigatório");
-        Objects.requireNonNull(limiteManifestacao, "Limite de manifestação obrigatório");
-        exigirFinanciador(financiadorAutenticado, dados.financiador());
-        var anuencia = evidencia.orElseThrow(() -> new IllegalArgumentException("Evidência de anuência obrigatória"));
+        this.id = Objects.requireNonNull(id, "Identidade interna do Opt-in obrigatória");
+        this.dados = Objects.requireNonNull(dados, "Dados do informe obrigatórios");
+        this.anuencia = Objects.requireNonNull(anuencia, "Evidência de anuência obrigatória");
+        this.informadoEm = Objects.requireNonNull(informadoEm, "Instante do informe obrigatório");
+        this.limiteManifestacao = Objects.requireNonNull(limiteManifestacao, "Limite de manifestação obrigatório");
         if (!anuencia.correspondeA(dados)) {
             throw new IllegalArgumentException("Evidência de anuência incompatível com o informe");
         }
@@ -54,17 +44,45 @@ public final class OptIn {
         if (!limiteManifestacao.isAfter(informadoEm) || !dados.parametros().fimVigencia().isAfter(informadoEm)) {
             throw new IllegalArgumentException("Limite de manifestação e fim da vigência devem ser posteriores ao informe");
         }
+    }
+
+    public static OptIn informar(UUID id, Financiador financiadorAutenticado, DadosOptIn dados,
+            Optional<AnuenciaOptIn> evidencia, Instant informadoEm, Instant limiteManifestacao) {
+        Objects.requireNonNull(dados, "Dados do informe obrigatórios");
+        exigirFinanciador(financiadorAutenticado, dados.financiador());
+        var anuencia = evidencia.orElseThrow(() -> new IllegalArgumentException("Evidência de anuência obrigatória"));
         return new OptIn(id, dados, anuencia, informadoEm, limiteManifestacao);
     }
 
+    public static OptIn reconstituir(UUID id, DadosOptIn dados, AnuenciaOptIn anuencia,
+            Instant informadoEm, Instant limiteManifestacao, Optional<String> identificadorExterno,
+            Optional<Manifestacao> manifestacao, Optional<Cancelamento> cancelamento) {
+        var optIn = new OptIn(id, dados, anuencia, informadoEm, limiteManifestacao);
+        optIn.identificadorExterno = identificadorExterno.map(OptIn::validarIdentificadorExterno).orElse(null);
+        manifestacao.ifPresent(fato -> {
+            optIn.validarCronologiaManifestacao(fato);
+            optIn.manifestacao = fato;
+        });
+        cancelamento.ifPresent(fato -> {
+            optIn.validarCancelamento(fato.efetivadoEm());
+            optIn.cancelamento = fato;
+        });
+        return optIn;
+    }
+
     public void vincularIdentificadorExterno(String identificador) {
-        if (identificador == null || identificador.isBlank()) {
-            throw new IllegalArgumentException("Identificador externo obrigatório");
-        }
+        validarIdentificadorExterno(identificador);
         if (identificadorExterno != null && !identificadorExterno.equals(identificador)) {
             throw new IllegalStateException("Identificador externo do Opt-in já vinculado");
         }
         identificadorExterno = identificador;
+    }
+
+    private static String validarIdentificadorExterno(String identificador) {
+        if (identificador == null || identificador.isBlank()) {
+            throw new IllegalArgumentException("Identificador externo obrigatório");
+        }
+        return identificador;
     }
 
     public void aprovar(Sacador sacadorAutenticado, Instant manifestadaEm, Instant efetivadaEm) {
@@ -82,15 +100,18 @@ public final class OptIn {
         if (estado() != Estado.PENDENTE) {
             throw new IllegalStateException("Decisão exige Opt-in pendente");
         }
-        Objects.requireNonNull(manifestadaEm, "Instante da manifestação obrigatório");
-        Objects.requireNonNull(efetivadaEm, "Instante de efetivação obrigatório");
-        if (manifestadaEm.isBefore(informadoEm) || !manifestadaEm.isBefore(limiteManifestacao)) {
+        var fato = new Manifestacao(resultado, motivo, manifestadaEm, efetivadaEm);
+        validarCronologiaManifestacao(fato);
+        manifestacao = fato;
+    }
+
+    private void validarCronologiaManifestacao(Manifestacao fato) {
+        if (fato.manifestadaEm().isBefore(informadoEm) || !fato.manifestadaEm().isBefore(limiteManifestacao)) {
             throw new IllegalArgumentException("Manifestação fora da janela autorizada");
         }
-        if (efetivadaEm.isBefore(manifestadaEm) || !efetivadaEm.isBefore(dados.parametros().fimVigencia())) {
+        if (fato.efetivadaEm().isBefore(fato.manifestadaEm()) || !fato.efetivadaEm().isBefore(dados.parametros().fimVigencia())) {
             throw new IllegalArgumentException("Instante de efetivação da decisão inválido");
         }
-        manifestacao = new Manifestacao(resultado, motivo, manifestadaEm, efetivadaEm);
     }
 
     public void cancelarPeloSacador(Sacador sacadorAutenticado, Optional<ImpedimentoOptOut> evidencia, Instant efetivadoEm) {
@@ -158,7 +179,23 @@ public final class OptIn {
     public Optional<Manifestacao> manifestacao() { return Optional.ofNullable(manifestacao); }
     public Optional<Cancelamento> cancelamento() { return Optional.ofNullable(cancelamento); }
 
-    public record Manifestacao(Estado resultado, Optional<MotivoRecusa> motivo, Instant manifestadaEm, Instant efetivadaEm) { }
+    public record Manifestacao(Estado resultado, Optional<MotivoRecusa> motivo, Instant manifestadaEm, Instant efetivadaEm) {
+        public Manifestacao {
+            Objects.requireNonNull(motivo, "Motivo da manifestação obrigatório como opção");
+            Objects.requireNonNull(manifestadaEm, "Instante da manifestação obrigatório");
+            Objects.requireNonNull(efetivadaEm, "Instante de efetivação obrigatório");
+            boolean aprovada = resultado == Estado.APROVADO && motivo.isEmpty();
+            boolean recusada = resultado == Estado.RECUSADO && motivo.isPresent();
+            if (!aprovada && !recusada) {
+                throw new IllegalArgumentException("Resultado e motivo da manifestação incompatíveis");
+            }
+        }
+    }
 
-    public record Cancelamento(AutorCancelamento autor, Instant efetivadoEm) { }
+    public record Cancelamento(AutorCancelamento autor, Instant efetivadoEm) {
+        public Cancelamento {
+            Objects.requireNonNull(autor, "Autor do cancelamento obrigatório");
+            Objects.requireNonNull(efetivadoEm, "Instante de efetivação do cancelamento obrigatório");
+        }
+    }
 }

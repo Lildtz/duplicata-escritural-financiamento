@@ -2,6 +2,7 @@ package br.com.duplicataescritural.signataria.consultarecebiveis.infraestrutura;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.SignatariaApplication;
@@ -31,7 +32,7 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void aplicaV3SemAlterarV1V2EDadosEConservaAutorizacoesAposReinicio() {
+    void aplicaV3EV4PreservandoMigracoesDadosEAutorizacoesAposReinicio() {
         var v2 = Flyway.configure().dataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword())
                 .schemas("escrituradora").target("2").load();
         v2.migrate();
@@ -65,11 +66,13 @@ class ReinicioAutorizacaoTests {
         Instant fim = Instant.now().plusSeconds(3600);
         UUID id;
         Instant decidida;
-        try (var primeira = iniciar(financiador.id())) {
+        List<Integer> checksumsV3;
+        try (var primeira = iniciar(financiador.id(), 3)) {
             var flyway = primeira.getBean(Flyway.class);
             assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
-            assertThat(Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
-                    .limit(2).map(m -> m.getChecksum()).toList()).isEqualTo(checksums);
+            checksumsV3 = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
+                    .map(m -> m.getChecksum()).toList();
+            assertThat(checksumsV3.subList(0, 2)).isEqualTo(checksums);
             flyway.validate();
             assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
             assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
@@ -78,7 +81,15 @@ class ReinicioAutorizacaoTests {
             id = autorizacao.id();
             decidida = servico.decidir(new SacadorAutenticado(sacador.fotografia()), id, AutorizacaoConsulta.Decisao.APROVAR).decididaEm();
         }
-        try (var segunda = iniciar(financiador.id())) {
+        try (var segunda = iniciar(financiador.id(), 4)) {
+            var flyway = segunda.getBean(Flyway.class);
+            assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
+            assertThat(Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
+                    .limit(3).map(m -> m.getChecksum()).toList()).isEqualTo(checksumsV3);
+            flyway.validate();
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.opt_in_rde").query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
+            assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
             var servico = segunda.getBean(ServicoAutorizacaoConsulta.class);
             var persistida = servico.consultar(financiador, id);
             assertThat(persistida.estado()).isEqualTo(AutorizacaoConsulta.Estado.ATIVA);
@@ -87,18 +98,19 @@ class ReinicioAutorizacaoTests {
             assertThat(servico.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id()).isEqualTo(id);
             servico.revogar(financiador, id);
         }
-        try (var terceira = iniciar(financiador.id())) {
+        try (var terceira = iniciar(financiador.id(), 4)) {
             assertThat(terceira.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, id).estado())
                     .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
         }
     }
 
-    private ConfigurableApplicationContext iniciar(UUID financiador) {
+    private ConfigurableApplicationContext iniciar(UUID financiador, int versaoFlyway) {
         return new SpringApplicationBuilder(SignatariaApplication.class).run(
                 "--server.port=0", "--spring.profiles.active=local",
                 "--spring.datasource.url=" + POSTGRESQL.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRESQL.getUsername(),
                 "--spring.datasource.password=" + POSTGRESQL.getPassword(),
+                "--spring.flyway.target=" + versaoFlyway,
                 "--signataria.escrituracao.processamento.habilitado=false",
                 "--signataria.autenticacao-local.tokens[0].sha256=" + "a".repeat(64),
                 "--signataria.autenticacao-local.tokens[0].financiador-id=" + financiador);

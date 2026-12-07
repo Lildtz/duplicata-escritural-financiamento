@@ -51,6 +51,38 @@ class OptInTests {
     private static final AnuenciaOptIn ANUENCIA = new AnuenciaOptIn(FINANCIADOR, SACADOR, CODIGO, DATA_ANUENCIA, PARAMETROS);
 
     @Test
+    void reconstituicaoRejeitaAnuenciaPersistidaDivergente() {
+        var divergente = new AnuenciaOptIn(FINANCIADOR, FILIAL, CODIGO, DATA_ANUENCIA, PARAMETROS);
+        assertThatIllegalArgumentException().isThrownBy(() -> OptIn.reconstituir(ID, INFORME, divergente,
+                INFORMADO, LIMITE_MANIFESTACAO, Optional.empty(), Optional.empty(), Optional.empty()));
+    }
+
+    @Test
+    void reconstituicaoRejeitaManifestacaoForaDaJanela() {
+        var fato = new OptIn.Manifestacao(APROVADO, Optional.empty(), LIMITE_MANIFESTACAO, LIMITE_MANIFESTACAO);
+        assertThatIllegalArgumentException().isThrownBy(() -> OptIn.reconstituir(ID, INFORME, ANUENCIA,
+                INFORMADO, LIMITE_MANIFESTACAO, Optional.empty(), Optional.of(fato), Optional.empty()));
+    }
+
+    @Test
+    void fatosPersistidosExigemMotivoApenasEmCasoDeRecusa() {
+        assertThatIllegalArgumentException().isThrownBy(() -> new OptIn.Manifestacao(
+                APROVADO, Optional.of(OptIn.MotivoRecusa.NAO_AUTORIZADO), MANIFESTADO, EFETIVADO));
+        assertThatIllegalArgumentException().isThrownBy(() -> new OptIn.Manifestacao(
+                RECUSADO, Optional.empty(), MANIFESTADO, EFETIVADO));
+    }
+
+    @Test
+    void reconstituicaoRejeitaCancelamentoSemAprovacaoOuAnteriorAEla() {
+        var cancelamento = new OptIn.Cancelamento(OptIn.AutorCancelamento.SACADOR, MANIFESTADO);
+        var aprovacao = new OptIn.Manifestacao(APROVADO, Optional.empty(), MANIFESTADO, EFETIVADO);
+        assertThatIllegalStateException().isThrownBy(() -> OptIn.reconstituir(ID, INFORME, ANUENCIA,
+                INFORMADO, LIMITE_MANIFESTACAO, Optional.empty(), Optional.empty(), Optional.of(cancelamento)));
+        assertThatIllegalArgumentException().isThrownBy(() -> OptIn.reconstituir(ID, INFORME, ANUENCIA,
+                INFORMADO, LIMITE_MANIFESTACAO, Optional.empty(), Optional.of(aprovacao), Optional.of(cancelamento)));
+    }
+
+    @Test
     void informaPedidoPendenteComAnuenciaEIdentidadesSeparadas() {
         var optIn = pendente();
 

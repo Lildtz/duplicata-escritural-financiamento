@@ -44,7 +44,7 @@ public record AlocacaoPrincipal(UUID idAlocacao, ReferenciaDuplicata duplicata, 
         }
     }
 
-    private static void validarCnpj(String cnpj, String campo) {
+    static void validarCnpj(String cnpj, String campo) {
         if (cnpj == null || !CNPJ_COMPLETO.matcher(cnpj).matches()) {
             throw new IllegalArgumentException(campo + " deve estar no formato completo e canônico");
         }

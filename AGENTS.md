@@ -25,6 +25,14 @@ O merge na `main` pode acionar o CI e, após sucesso do CI de push, a publicaç�
 
 ## Fronteiras arquiteturais e fontes de verdade
 
+### Aderência aos contratos externos
+
+- Use a B3 como referência prioritária para os contratos externos da Signatária simulada. Preserve, no subconjunto implementado, os papéis, métodos HTTP, rotas, parâmetros, payloads, identificadores, estados, erros e a semântica síncrona ou assíncrona documentados. O contrato da infraestrutura prevalece sobre preferências técnicas do projeto.
+- Registre a fonte oficial, a versão, a data, a seção e o schema verificado quando disponível. Distinga o que foi confirmado por schema, documentado em manual, interpretado, assumido no simulador ou deixado fora do escopo. Identifique as lacunas e limite as alegações de compatibilidade à evidência obtida.
+- Preserve os contratos existentes durante a migração e identifique as operações próprias do simulador. Valide os contratos novos no transporte, incluindo cenários de sucesso, rejeições, autorização e transições observáveis.
+- Mantenha os modelos e as decisões financeiras do Banco DUP independentes dos DTOs de integração. Simplifique a implementação interna da Signatária desde que o comportamento externo do subconjunto adotado seja preservado.
+- Trate a Núclea e outras infraestruturas como integrações potencialmente distintas da B3. Verifique seus contratos, endpoints, campos e comportamentos. Introduza outro adapter somente para um caso de uso aprovado.
+
 ### Banco DUP e Signatária
 
 A integração implementada segue o fluxo:

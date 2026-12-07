@@ -57,10 +57,15 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
-A [Entrega 5.3 — Exposição de crédito contratada por sacado](docs/exposicao-credito-contratada.md)
-está implementada na branch `feat/exposicao-credito-contratada`, em revisão
-local. O Banco DUP analisa o saldo devedor de principal em posições simuladas
-com cobertura validada no perfil `local`.
+A Entrega 5.3 foi integrada à `main` pelo PR #10 em 07/12/2026, no merge
+`b077360d4ec243ac972c6feba6669941ae84edb0`. O Banco DUP analisa o saldo
+devedor de principal em posições com cobertura validada. A capacidade é
+interna, experimental e simulada no perfil `local`.
+[Exposição de crédito contratada por sacado](docs/exposicao-credito-contratada.md) · [PR #10](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/10)
+
+O CI pós-merge passou com 696 testes Java e seis casos PromQL. O workflow
+de publicação das duas imagens no GHCR também passou.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/47838858354) · [Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/47839513691)
 
 O [Histórico de Liquidações](docs/historico-liquidacoes.md) foi integrado à
 `main` pelo [PR #8](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/8)

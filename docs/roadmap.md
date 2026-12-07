@@ -45,7 +45,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.1     | Motor de Elegibilidade de Duplicatas      | Integrada à `main` pelo PR #5 em `3fe10c9`. CI pós-merge aprovado |
 | 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
 | 5.2     | Concentração nominal por sacado           | Integrada à `main` pelo PR #7 em `f0135ca`. CI pós-merge aprovado |
-| 5.3     | Exposição de crédito contratada por sacado | Implementada na branch `feat/exposicao-credito-contratada`, em revisão local |
+| 5.3     | Exposição de crédito contratada por sacado | Integrada à `main` pelo PR #10 em `b077360`. CI pós-merge e publicação no GHCR aprovados |
 
 ---
 
@@ -675,9 +675,11 @@ verticais, e 199 testes da Signatária. Os seis testes PromQL também passaram.
 
 ## Entrega 5.3 — Exposição de crédito contratada por sacado
 
-A capacidade interna do Banco DUP analisa o saldo devedor de principal de
-operações simuladas no perfil `local`. Está implementada na branch
-`feat/exposicao-credito-contratada`, com revisão consolidada pendente.
+A capacidade interna e experimental do Banco DUP analisa o saldo devedor de
+principal de operações simuladas no perfil `local`. A entrega foi integrada
+à `main` em 07/12/2026 pelo PR #10, no merge
+`b077360d4ec243ac972c6feba6669941ae84edb0`.
+[PR #10](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/10)
 
 - **5.3.1 — Domínio e motor determinístico**, aprovados e versionados em
   `23f535094e822c4962e2c0fabeb917f4af7120e9`.
@@ -685,15 +687,20 @@ operações simuladas no perfil `local`. Está implementada na branch
   versionados em `9f4fc2bf2a30173b9c59744a45bf164704c3031c`.
 - **5.3.3 — Serviço de aplicação**, aprovado e versionado em
   `541d39753a0253ccaed5698290e1d2389cbede3c`.
-- **5.3.4 — Validação vertical e documentação**, implementadas na árvore de
-  trabalho e aguardando Code Review.
+- **5.3.4 — Validação vertical e documentação**, aprovadas e versionadas em
+  `c7458fd6b2fff4cc918409594d332984556bacec`.
 
-O build limpo local aprovou 497 testes do Banco DUP e 199 da Signatária,
-sem falhas, erros ou ignorados. Dos 120 testes da capacidade de exposição,
-oito são os novos cenários verticais no contexto real do Banco DUP. O
-teste de contexto compartilhado com o histórico de liquidações confirmou
-a ausência dos componentes fora do perfil `local`. Os seis casos PromQL
-versionados também passaram localmente.
+O CI pós-merge aprovou os 696 testes Java registrados nos relatórios JUnit
+publicados, com 497 do Banco DUP e 199 da Signatária, sem falhas, erros ou
+ignorados. Dos 120 testes de exposição, oito são os novos cenários verticais
+no contexto real do Banco DUP. O teste de contexto compartilhado com o
+histórico de liquidações confirmou a ausência dos componentes fora do perfil
+`local`. Os seis casos PromQL também passaram.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/47838858354)
+
+O workflow pós-merge publicou no GHCR as imagens do Banco DUP e da
+Signatária sob a tag `sha-b077360d4ec243ac972c6feba6669941ae84edb0`.
+[Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/47839513691)
 
 [Exposição de crédito contratada por sacado](exposicao-credito-contratada.md)
 

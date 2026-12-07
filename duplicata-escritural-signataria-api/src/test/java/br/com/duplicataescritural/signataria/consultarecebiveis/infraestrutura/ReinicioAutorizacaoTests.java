@@ -1,8 +1,10 @@
 package br.com.duplicataescritural.signataria.consultarecebiveis.infraestrutura;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.SignatariaApplication;
@@ -11,6 +13,11 @@ import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.Autoriza
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.AnuenciaOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
 import org.flywaydb.core.Flyway;
@@ -32,7 +39,7 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void aplicaV3EV4PreservandoMigracoesDadosEAutorizacoesAposReinicio() {
+    void aplicaV3V4EV5PreservandoMigracoesDadosEAutorizacoesAposReinicio() {
         var v2 = Flyway.configure().dataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword())
                 .schemas("escrituradora").target("2").load();
         v2.migrate();
@@ -67,6 +74,8 @@ class ReinicioAutorizacaoTests {
         UUID id;
         Instant decidida;
         List<Integer> checksumsV3;
+        List<Integer> checksumsV4;
+        String optInV4;
         try (var primeira = iniciar(financiador.id(), 3)) {
             var flyway = primeira.getBean(Flyway.class);
             assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
@@ -84,8 +93,9 @@ class ReinicioAutorizacaoTests {
         try (var segunda = iniciar(financiador.id(), 4)) {
             var flyway = segunda.getBean(Flyway.class);
             assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
-            assertThat(Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
-                    .limit(3).map(m -> m.getChecksum()).toList()).isEqualTo(checksumsV3);
+            checksumsV4 = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
+                    .map(m -> m.getChecksum()).toList();
+            assertThat(checksumsV4.subList(0, 3)).isEqualTo(checksumsV3);
             flyway.validate();
             assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.opt_in_rde").query(Long.class).single()).isZero();
             assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
@@ -97,8 +107,29 @@ class ReinicioAutorizacaoTests {
             assertThat(persistida.vigente(Instant.now())).isTrue();
             assertThat(servico.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id()).isEqualTo(id);
             servico.revogar(financiador, id);
+
+            var beneficiario = new DadosOptIn.Financiador(financiador.id(), new Cnpj("12ABC34501DE35"));
+            var emitente = new DadosOptIn.Sacador(sacador.id(), sacador.cnpj());
+            var informado = Instant.parse("2026-11-12T09:00:00.123456Z");
+            var data = LocalDate.of(2026, 11, 11);
+            var parametros = new ParametrosOptIn(ParametrosOptIn.Abrangencia.AGENDA_ATIVA, informado, informado.plusSeconds(86400));
+            var informe = new DadosOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
+            var anuencia = new AnuenciaOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
+            var optIn = OptIn.informar(UUID.randomUUID(), beneficiario, informe, Optional.of(anuencia),
+                    informado, informado.plusSeconds(86400));
+            segunda.getBean(RepositorioOptIn.class).incluir(optIn);
+            optInV4 = jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o").query(String.class).single();
         }
-        try (var terceira = iniciar(financiador.id(), 4)) {
+        try (var terceira = iniciar(financiador.id(), 5)) {
+            var flyway = terceira.getBean(Flyway.class);
+            assertThat(flyway.info().current().getVersion().toString()).isEqualTo("5");
+            assertThat(Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
+                    .limit(4).map(m -> m.getChecksum()).toList()).isEqualTo(checksumsV4);
+            flyway.validate();
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.processamento_opt_in").query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o").query(String.class).single()).isEqualTo(optInV4);
+            assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
+            assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
             assertThat(terceira.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, id).estado())
                     .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
         }

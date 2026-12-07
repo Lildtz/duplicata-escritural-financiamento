@@ -19,7 +19,7 @@ public record AnuenciaOptIn(Financiador financiador, Sacador sacador, String cod
         Objects.requireNonNull(parametrosAutorizados, "Parâmetros da anuência obrigatórios");
     }
 
-    boolean correspondeA(DadosOptIn informe) {
+    public boolean correspondeA(DadosOptIn informe) {
         return financiador.equals(informe.financiador()) && sacador.equals(informe.sacador())
                 && codigoAutorizacao.equals(informe.codigoAutorizacao()) && dataAutorizacao.equals(informe.dataAutorizacao())
                 && parametrosAutorizados.equals(informe.parametros());

@@ -57,6 +57,22 @@ A presença de uma tecnologia nesta lista não significa que ela já esteja impl
 
 ## Estado do projeto
 
+Os fundamentos da Signatária RDE (5.4.1 a 5.4.4) foram concluídos e integrados à
+`main` em 08/12/2026, no merge `2ad3936317e0ce330819cc0451a7695c4c72c6d0`.
+A Signatária simulada ganhou avaliação interna de disponibilidade, diretrizes de
+aderência aos contratos públicos da B3, sete endpoints de Opt-in e Opt-out RDE
+no perfil `local` e IUD simulado de 20 caracteres. As migrations V4 a V8
+evoluem a persistência com os dados históricos e os UUIDs preservados. A
+integração mantém os contratos HTTP legados.
+[PR #12](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/12) · [Opt-in RDE](docs/opt-in-rde.md) · [Escrituração e IUD simulado](docs/escrituracao-manual.md#identificador-único-da-duplicata--entrega-5442)
+
+A CI pós-merge confirmou 950 testes Java e seis casos PromQL aprovados. O
+workflow de publicação enviou as duas imagens ao GHCR. A disponibilidade
+permanece uma avaliação interna. A Agenda Online, as Carteiras, as Unidades de
+Duplicatas, a consulta HTTP de duplicatas livres e o adapter RDE do Banco DUP
+fazem parte dos próximos incrementos.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112259212) · [Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112965934) · [Roadmap da Entrega 5.4](docs/roadmap.md#entrega-54--fundamentos-da-signatária-rde-e-consulta-de-duplicatas)
+
 A Entrega 5.3 foi integrada à `main` pelo PR #10 em 07/12/2026, no merge
 `b077360d4ec243ac972c6feba6669941ae84edb0`. O Banco DUP analisa o saldo
 devedor de principal em posições com cobertura validada. A capacidade é
@@ -102,7 +118,7 @@ As Entregas 1, 2, 3.1 e 3.2 estão implementadas. A 3.2 recebeu aprovação téc
 | Definição do domínio e objetivos | Concepção inicial estabelecida |
 | Desenho arquitetural | Fronteiras documentadas nos [ADRs](docs/adr/README.md) |
 | API de financiamento | Integração HTTP implementada; aprovação técnica final da 3.3 em 13/11/2026 |
-| Simulador de Signatária | Escrituração e consulta local autorizada implementadas |
+| Simulador de Signatária | Escrituração, consulta local autorizada e fundamentos RDE integrados |
 | MCP Server e agente de IA | Planejados |
 | Integração assíncrona com Kafka | Evolução prevista |
 

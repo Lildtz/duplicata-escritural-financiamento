@@ -10,7 +10,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.FonteImpedimentoOptOut.Evidencia;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Alteracao;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Diagnostico;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Estado;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Reserva;
@@ -18,6 +20,9 @@ import br.com.duplicataescritural.signataria.registro.optin.aplicacao.Processame
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Sacador;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ImpedimentoOptOut;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ImpedimentoOptOut.Situacao;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.MotivoRecusa;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -58,6 +63,20 @@ public class RepositorioProcessamentoOptIn {
                 .param("id", id).query(RepositorioProcessamentoOptIn::ler).optional();
     }
 
+    public void incluir(UUID id, Tipo tipo, Alteracao comando, Instant recebidoEm) {
+        jdbc.sql("""
+                INSERT INTO escrituradora.processamento_opt_in (
+                    id, tipo, opt_in_alvo_id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
+                    motivo_recusa, recebido_em, estado, tentativas, proxima_tentativa_em)
+                VALUES (:id, :tipo, :alvo, :financiadorId, :financiadorCnpj, :sacadorId, :sacadorCnpj,
+                    :motivo, :recebido, 'PENDENTE', 0, :recebido)
+                """).param("id", id).param("tipo", tipo.name()).param("alvo", comando.optInAlvoId())
+                .param("financiadorId", comando.financiador().id()).param("financiadorCnpj", comando.financiador().documento().valor())
+                .param("sacadorId", comando.sacador().id()).param("sacadorCnpj", comando.sacador().cnpj().valor())
+                .param("motivo", comando.motivoRecusa() == null ? null : comando.motivoRecusa().name())
+                .param("recebido", timestamp(recebidoEm)).update();
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<ProcessamentoOptIn> buscarExecutavel(Instant agora) {
         return jdbc.sql("""
@@ -90,14 +109,23 @@ public class RepositorioProcessamentoOptIn {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void concluir(Reserva reserva, Instant agora) {
+        concluir(reserva, agora, null, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void concluir(Reserva reserva, Instant agora, Instant efetivadoEm, Evidencia evidencia) {
         var linhas = jdbc.sql("""
                 UPDATE escrituradora.processamento_opt_in
                 SET estado = 'CONCLUIDO', reserva_expira_em = NULL, concluido_em = :agora,
-                    opt_in_criado_id = opt_in_previsto_id
+                    opt_in_criado_id = opt_in_previsto_id, efetivado_em = :efeito,
+                    impedimento_situacao = :situacao, impedimento_referencia_em = :referencia, impedimento_origem = :origem
                 WHERE id = :id AND estado = 'EM_EXECUCAO' AND tentativas = :tentativa
                     AND reservado_em <= :agora AND reserva_expira_em > :agora
                 """).param("id", reserva.processamentoId()).param("tentativa", reserva.tentativa())
-                .param("agora", timestamp(agora)).update();
+                .param("agora", timestamp(agora)).param("efeito", efetivadoEm == null ? null : timestamp(efetivadoEm))
+                .param("situacao", evidencia == null ? null : evidencia.impedimento().situacao().name())
+                .param("referencia", evidencia == null ? null : timestamp(evidencia.impedimento().referenciaEm()))
+                .param("origem", evidencia == null ? null : evidencia.origem()).update();
         exigirAtualizacao(linhas);
     }
 
@@ -121,16 +149,30 @@ public class RepositorioProcessamentoOptIn {
         var financiador = new Financiador(linha.getObject("financiador_id", UUID.class),
                 new Cnpj(linha.getString("financiador_cnpj")));
         var sacador = new Sacador(linha.getObject("sacador_id", UUID.class), new Cnpj(linha.getString("sacador_cnpj")));
-        var parametros = new ParametrosOptIn(Abrangencia.valueOf(linha.getString("abrangencia")),
-                instante(linha, "inicio_vigencia"), instante(linha, "fim_vigencia"));
-        var informe = new DadosOptIn(financiador, sacador, linha.getString("codigo_autorizacao"),
-                linha.getObject("data_autorizacao", LocalDate.class), parametros);
+        var tipo = Tipo.valueOf(linha.getString("tipo"));
+        DadosOptIn informe = null;
+        Alteracao alteracao = null;
+        if (tipo == Tipo.INFORME_OPT_IN) {
+            var parametros = new ParametrosOptIn(Abrangencia.valueOf(linha.getString("abrangencia")),
+                    instante(linha, "inicio_vigencia"), instante(linha, "fim_vigencia"));
+            informe = new DadosOptIn(financiador, sacador, linha.getString("codigo_autorizacao"),
+                    linha.getObject("data_autorizacao", LocalDate.class), parametros);
+        } else {
+            var motivo = linha.getString("motivo_recusa");
+            alteracao = new Alteracao(linha.getObject("opt_in_alvo_id", UUID.class), financiador, sacador,
+                    motivo == null ? null : MotivoRecusa.valueOf(motivo));
+        }
+        var situacao = linha.getString("impedimento_situacao");
+        var evidencia = situacao == null ? null : new Evidencia(new ImpedimentoOptOut(financiador,
+                sacador.cnpj().valor().substring(0, 8), instante(linha, "impedimento_referencia_em"), Situacao.valueOf(situacao)),
+                linha.getString("impedimento_origem"));
         var diagnostico = linha.getString("diagnostico");
-        return new ProcessamentoOptIn(linha.getObject("id", UUID.class), Tipo.valueOf(linha.getString("tipo")),
-                linha.getObject("opt_in_previsto_id", UUID.class), informe, instante(linha, "recebido_em"),
+        return new ProcessamentoOptIn(linha.getObject("id", UUID.class), tipo,
+                linha.getObject("opt_in_previsto_id", UUID.class), informe, alteracao, instante(linha, "recebido_em"),
                 Estado.valueOf(linha.getString("estado")), linha.getInt("tentativas"), instante(linha, "reservado_em"),
                 instante(linha, "reserva_expira_em"), instante(linha, "proxima_tentativa_em"), instante(linha, "concluido_em"),
-                linha.getObject("opt_in_criado_id", UUID.class), diagnostico == null ? null : Diagnostico.valueOf(diagnostico));
+                linha.getObject("opt_in_criado_id", UUID.class), instante(linha, "efetivado_em"), evidencia,
+                diagnostico == null ? null : Diagnostico.valueOf(diagnostico));
     }
 
     private static Instant instante(ResultSet linha, String coluna) throws SQLException {

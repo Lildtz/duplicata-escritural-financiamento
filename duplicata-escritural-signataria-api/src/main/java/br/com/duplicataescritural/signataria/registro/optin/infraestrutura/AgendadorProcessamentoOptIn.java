@@ -1,6 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.optin.infraestrutura;
 
-import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoInformeOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,11 +13,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 @Profile("local")
 @EnableScheduling
 @ConditionalOnProperty(prefix = "signataria.opt-in.processamento", name = "habilitado", havingValue = "true")
-public class AgendadorInformeOptIn {
-    private static final Logger LOG = LoggerFactory.getLogger(AgendadorInformeOptIn.class);
-    private final ServicoInformeOptIn servico;
+public class AgendadorProcessamentoOptIn {
+    private static final Logger LOG = LoggerFactory.getLogger(AgendadorProcessamentoOptIn.class);
+    private final ServicoProcessamentoOptIn servico;
 
-    public AgendadorInformeOptIn(ServicoInformeOptIn servico) {
+    public AgendadorProcessamentoOptIn(ServicoProcessamentoOptIn servico) {
         this.servico = servico;
     }
 
@@ -26,7 +26,7 @@ public class AgendadorInformeOptIn {
         try {
             servico.processarProximo();
         } catch (RuntimeException falha) {
-            LOG.warn("Não foi possível coordenar o Informe de Opt-in. O polling reavaliará o trabalho durável");
+            LOG.warn("Não foi possível coordenar o processamento de Opt-in. O polling reavaliará o trabalho durável");
         }
     }
 }

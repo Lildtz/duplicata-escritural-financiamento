@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import br.com.duplicataescritural.signataria.SignatariaApplication;
@@ -23,10 +24,15 @@ import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persist
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Diagnostico;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Estado;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Reserva;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Tipo;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ImpedimentoOptOut;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ImpedimentoOptOut.Situacao;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.MotivoRecusa;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
-import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.AgendadorInformeOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.AgendadorProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
@@ -35,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,6 +53,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -59,6 +67,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 @Testcontainers
 @ActiveProfiles("local")
@@ -81,11 +95,12 @@ class ProcessamentoInformeOptInTests {
     private static final RelogioTeste RELOGIO = new RelogioTeste();
     private static final String TABELA = "escrituradora.processamento_opt_in";
 
-    @Autowired ServicoInformeOptIn servico;
+    @Autowired ServicoProcessamentoOptIn servico;
     @Autowired RepositorioProcessamentoOptIn processamentos;
     @Autowired RepositorioOptIn optIns;
     @Autowired SacadorRepository sacadores;
     @Autowired FonteAnuenciaOptIn anuencias;
+    @Autowired FonteImpedimentoOptOut impedimentos;
     @Autowired PoliticaProcessamentoOptIn politica;
     @Autowired JdbcClient jdbc;
     @Autowired PlatformTransactionManager transactionManager;
@@ -130,7 +145,7 @@ class ProcessamentoInformeOptInTests {
         assertThat(processamento.recebidoEm()).isEqualTo(RECEBIDO);
         assertThat(processamento.tentativas()).isZero();
         semEfeito(processamento);
-        assertThat(contexto.getBeansOfType(AgendadorInformeOptIn.class)).isEmpty();
+        assertThat(contexto.getBeansOfType(AgendadorProcessamentoOptIn.class)).isEmpty();
     }
 
     @Test
@@ -218,7 +233,7 @@ class ProcessamentoInformeOptInTests {
     @Test
     void duasInstanciasDisputandoComandoObtemUmaSoReserva() throws Exception {
         var id = informar("anuencia-valida");
-        var outraInstancia = new ServicoInformeOptIn(processamentos, optIns, sacadores, anuencias, politica, RELOGIO,
+        var outraInstancia = new ServicoProcessamentoOptIn(processamentos, optIns, sacadores, anuencias, impedimentos, politica, RELOGIO,
                 transactionManager);
         var largada = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -369,13 +384,13 @@ class ProcessamentoInformeOptInTests {
     void reinicioDaAplicacaoRecuperaReservaDuravelAbandonada() {
         UUID id;
         try (var antes = iniciarAplicacao()) {
-            var primeira = antes.getBean(ServicoInformeOptIn.class);
+            var primeira = antes.getBean(ServicoProcessamentoOptIn.class);
             id = primeira.receber(FINANCIADOR, CNPJ_SACADOR, "anuencia-valida", DATA, PARAMETROS);
             assertThat(primeira.reservarProximo()).contains(new Reserva(id, 1));
         }
         RELOGIO.definir(buscar(id).reservaExpiraEm());
         try (var depois = iniciarAplicacao()) {
-            var recuperadora = depois.getBean(ServicoInformeOptIn.class);
+            var recuperadora = depois.getBean(ServicoProcessamentoOptIn.class);
             recuperadora.processarProximo();
             assertThat(buscar(id).diagnostico()).isEqualTo(Diagnostico.RESERVA_EXPIRADA);
             RELOGIO.definir(buscar(id).proximaTentativaEm());
@@ -384,6 +399,390 @@ class ProcessamentoInformeOptInTests {
         assertThat(buscar(id).tentativas()).isEqualTo(2);
         optInConcluido(buscar(id));
         assertThat(contarOptIns()).isEqualTo(1);
+    }
+
+    @Test
+    void confirmacaoDuravelUsaRecebimentoTempestivoMesmoEfetivadaAposJanela() {
+        var alvo = criarPendente();
+        var manifestada = RECEBIDO.plusSeconds(5);
+        RELOGIO.definir(manifestada.plusNanos(999));
+        var id = new TransactionTemplate(transactionManager).execute(status -> {
+            var referencia = servico.confirmar(sacadorAutenticado(), alvo);
+            status.setRollbackOnly();
+            return referencia;
+        });
+        assertThat(buscar(id).tipo()).isEqualTo(Tipo.CONFIRMACAO);
+        assertThat(buscar(id).alteracao().optInAlvoId()).isEqualTo(alvo);
+        assertThat(buscar(id).recebidoEm()).isEqualTo(manifestada);
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.PENDENTE);
+        var efeito = RECEBIDO.plus(Duration.ofHours(25));
+        RELOGIO.definir(efeito);
+        servico.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+        assertThat(buscar(id).efetivadoEm()).isEqualTo(efeito);
+        var optIn = ler(alvo);
+        assertThat(optIn.manifestacao().orElseThrow().manifestadaEm()).isEqualTo(manifestada);
+        assertThat(optIn.manifestacao().orElseThrow().efetivadaEm()).isEqualTo(efeito);
+        assertThat(autoriza(optIn, efeito.minusNanos(1000))).isFalse();
+        assertThat(autoriza(optIn, efeito)).isTrue();
+    }
+
+    @Test
+    void estabelecimentoAlheioOptInInexistenteEPapelIncompativelSaoIndistinguiveis() {
+        var alvo = criarPendente();
+        var filial = new Sacador(UUID.randomUUID(), new Cnpj("12ABC34501DF16"), "Filial fictícia",
+                ExemploEscrituracao.endereco(), DATA, true);
+        var outro = new SacadorAutenticado(sacadores.saveAndFlush(filial).fotografia());
+        var ator = sacadorAutenticado();
+        var mensagem = "Opt-in indisponível para o solicitante";
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.confirmar(outro, alvo)).withMessage(mensagem);
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.confirmar(ator, UUID.randomUUID())).withMessage(mensagem);
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.confirmar(FINANCIADOR, alvo)).withMessage(mensagem);
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.recusar(FINANCIADOR, alvo, MotivoRecusa.NAO_AUTORIZADO))
+                .withMessage(mensagem);
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.solicitarOptOutPeloSacador(outro, alvo)).withMessage(mensagem);
+        assertThatIllegalArgumentException().isThrownBy(() -> servico.recusar(ator, alvo, null));
+        assertThat(jdbc.sql("SELECT count(*) FROM " + TABELA + " WHERE opt_in_alvo_id = :alvo")
+                .param("alvo", alvo).query(Long.class).single()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,24,24,JANELA_MANIFESTACAO_ENCERRADA", "false,24,24,JANELA_MANIFESTACAO_ENCERRADA",
+            "true,1,48,VIGENCIA_ENCERRADA", "false,1,48,VIGENCIA_ENCERRADA"})
+    void manifestacaoForaDaJanelaOuEfeitoForaDaVigenciaSaoRejeitados(boolean confirmar,
+            int horaManifestada, int horaEfeito, Diagnostico diagnostico) {
+        var alvo = criarPendente();
+        RELOGIO.definir(RECEBIDO.plus(Duration.ofHours(horaManifestada)));
+        var ator = sacadorAutenticado();
+        var id = confirmar ? servico.confirmar(ator, alvo) : servico.recusar(ator, alvo, MotivoRecusa.PARAMETROS_INCORRETOS);
+        RELOGIO.definir(RECEBIDO.plus(Duration.ofHours(horaEfeito)));
+        servico.processarProximo();
+        assertThat(buscar(id).diagnostico()).isEqualTo(diagnostico);
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.PENDENTE);
+    }
+
+    @Test
+    void recusaTemMotivoEImpedeAcessoEReabertura() {
+        var alvo = criarPendente();
+        var ator = sacadorAutenticado();
+        var id = servico.recusar(ator, alvo, MotivoRecusa.PARAMETROS_INCORRETOS);
+        RELOGIO.definir(RECEBIDO.plus(Duration.ofHours(25)));
+        servico.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+        var optIn = ler(alvo);
+        assertThat(optIn.manifestacao().orElseThrow().motivo()).contains(MotivoRecusa.PARAMETROS_INCORRETOS);
+        assertThat(optIn.manifestacao().orElseThrow().manifestadaEm()).isEqualTo(RECEBIDO);
+        assertThat(autoriza(optIn, RELOGIO.instant())).isFalse();
+        var reabertura = servico.confirmar(ator, alvo);
+        servico.processarProximo();
+        assertThat(buscar(reabertura).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.RECUSADO);
+    }
+
+    @Test
+    void optOutSacadorRegistraEvidenciaProvisionadaECortaAcessoNaEfetivacao() {
+        var alvo = criarAprovado();
+        var id = servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
+        var efeito = RECEBIDO.plusSeconds(11);
+        RELOGIO.definir(efeito);
+        servico.processarProximo();
+
+        var resultado = buscar(id);
+        assertThat(resultado.estado()).isEqualTo(Estado.CONCLUIDO);
+        assertThat(resultado.efetivadoEm()).isEqualTo(efeito);
+        assertThat(resultado.evidencia()).isEqualTo(new FonteImpedimentoOptOut.Evidencia(
+                new ImpedimentoOptOut(new Financiador(FINANCIADOR_ID, CNPJ_FINANCIADOR), "12ABC345",
+                        efeito, Situacao.AUSENCIA_COMPROVADA), "catalogo-local:consulta-ficticia"));
+        var optIn = ler(alvo);
+        assertThat(optIn.cancelamento()).contains(new OptIn.Cancelamento(OptIn.AutorCancelamento.SACADOR, efeito));
+        assertThat(autoriza(optIn, efeito.minusNanos(1000))).isTrue();
+        assertThat(autoriza(optIn, efeito)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ausente,IMPEDIMENTO_AUSENTE", "financiador,IMPEDIMENTO_INCOMPATIVEL",
+            "raiz,IMPEDIMENTO_INCOMPATIVEL", "instante,IMPEDIMENTO_INCOMPATIVEL",
+            "indeterminada,IMPEDIMENTO_INDETERMINADO", "bloqueada,IMPEDIMENTO_COMPROVADO"})
+    void optOutSacadorRejeitaEvidenciaAusenteInaplicavelOuDesfavoravel(String falha, Diagnostico esperado) {
+        var alvo = criarAprovado();
+        var worker = worker(optIns, processamentos, anuencias, (financiador, raiz, instante) -> {
+            if (falha.equals("ausente")) {
+                return Optional.empty();
+            }
+            var situacao = switch (falha) {
+                case "indeterminada" -> Situacao.INDETERMINADA;
+                case "bloqueada" -> Situacao.IMPEDIMENTO_COMPROVADO;
+                default -> Situacao.AUSENCIA_COMPROVADA;
+            };
+            var evidencia = new ImpedimentoOptOut(
+                    falha.equals("financiador") ? new Financiador(UUID.randomUUID(), CNPJ_FINANCIADOR) : financiador,
+                    falha.equals("raiz") ? "11222333" : raiz, falha.equals("instante") ? instante.minusSeconds(1) : instante, situacao);
+            return Optional.of(new FonteImpedimentoOptOut.Evidencia(evidencia, "consulta-ficticia"));
+        });
+        var id = servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
+        worker.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.REJEITADO);
+        assertThat(buscar(id).diagnostico()).isEqualTo(esperado);
+        assertThat(buscar(id).evidencia()).isNull();
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+    }
+
+    @Test
+    void optOutFinanciadorExigeBeneficiarioComDocumentoEPreservaEstadoDoAgregado() {
+        var alvo = criarPendente();
+        var idAlheio = new FinanciadorAutenticado(UUID.randomUUID(), FINANCIADOR.documento());
+        var documentoAlheio = new FinanciadorAutenticado(FINANCIADOR_ID, Optional.of(CNPJ_SACADOR));
+        var legado = new FinanciadorAutenticado(FINANCIADOR_ID);
+        for (var ator : List.of(idAlheio, documentoAlheio, legado)) {
+            assertThatIllegalArgumentException().isThrownBy(() -> servico.solicitarOptOutPeloFinanciador(ator, alvo))
+                    .withMessage("Opt-in indisponível para o solicitante");
+        }
+        var pendente = servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo);
+        servico.processarProximo();
+        assertThat(buscar(pendente).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
+        servico.confirmar(sacadorAutenticado(), alvo);
+        servico.processarProximo();
+        var worker = worker(optIns, processamentos, anuencias, (financiador, raiz, instante) -> {
+            throw new AssertionError("Opt-out pelo Financiador independe de impedimento");
+        });
+        var cancelamento = servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo);
+        RELOGIO.definir(RECEBIDO.plusSeconds(1));
+        worker.processarProximo();
+        assertThat(buscar(cancelamento).estado()).isEqualTo(Estado.CONCLUIDO);
+        assertThat(buscar(cancelamento).evidencia()).isNull();
+        var optIn = ler(alvo);
+        assertThat(optIn.cancelamento()).contains(new OptIn.Cancelamento(OptIn.AutorCancelamento.FINANCIADOR, RELOGIO.instant()));
+        assertThat(autoriza(optIn, RECEBIDO)).isTrue();
+        assertThat(autoriza(optIn, RELOGIO.instant())).isFalse();
+        var reabertura = servico.confirmar(sacadorAutenticado(), alvo);
+        servico.processarProximo();
+        assertThat(buscar(reabertura).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CONFIRMACAO_RECUSA", "DUAS_CONFIRMACOES", "DOIS_OPT_OUTS"})
+    void concorrenciaReverteVersaoObsoletaEReavaliaComAgregadoAtual(String disputa) throws Exception {
+        var cancelamentos = disputa.equals("DOIS_OPT_OUTS");
+        var alvo = cancelamentos ? criarAprovado() : criarPendente();
+        var ator = sacadorAutenticado();
+        var vencedor = cancelamentos ? servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo) : servico.confirmar(ator, alvo);
+        var primeira = servico.reservarProximo().orElseThrow();
+        var perdedor = switch (disputa) {
+            case "DUAS_CONFIRMACOES" -> servico.confirmar(ator, alvo);
+            case "CONFIRMACAO_RECUSA" -> servico.recusar(ator, alvo, MotivoRecusa.NAO_AUTORIZADO);
+            default -> servico.solicitarOptOutPeloSacador(ator, alvo);
+        };
+        var segunda = servico.reservarProximo().orElseThrow();
+        var leu = new CountDownLatch(1);
+        var podeGravar = new CountDownLatch(1);
+        var repositorio = spy(new RepositorioOptIn(jdbc));
+        doAnswer(chamada -> {
+            var leitura = chamada.callRealMethod();
+            leu.countDown();
+            assertThat(podeGravar.await(5, TimeUnit.SECONDS)).isTrue();
+            return leitura;
+        }).when(repositorio).buscarPorId(alvo);
+        var worker = worker(repositorio, processamentos, anuencias, impedimentos);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var concorrente = executor.submit(() -> worker.executar(segunda));
+            try {
+                assertThat(leu.await(5, TimeUnit.SECONDS)).isTrue();
+                servico.executar(primeira);
+                assertThat(buscar(vencedor).estado()).isEqualTo(Estado.CONCLUIDO);
+            } finally {
+                podeGravar.countDown();
+            }
+            concorrente.get(10, TimeUnit.SECONDS);
+        }
+        var recuperado = buscar(perdedor);
+        assertThat(recuperado.diagnostico()).isEqualTo(Diagnostico.CONFLITO_CONCORRENTE);
+        assertThat(recuperado.evidencia()).isNull();
+        var versao = versaoDe(alvo);
+        RELOGIO.definir(recuperado.proximaTentativaEm());
+        worker(optIns, processamentos, anuencias, (financiador, raiz, instante) -> {
+            throw new AssertionError("O Opt-in já foi cancelado");
+        }).processarProximo();
+        assertThat(buscar(perdedor).tentativas()).isEqualTo(2);
+        assertThat(buscar(perdedor).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
+        assertThat(versaoDe(alvo)).isEqualTo(versao);
+        assertThat(ler(alvo).estado()).isEqualTo(cancelamentos ? OptIn.Estado.CANCELADO : OptIn.Estado.APROVADO);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FONTE_INFORME", "INSERCAO_INFORME", "FONTE_OPT_OUT", "ATUALIZACAO_OPT_OUT", "AUDITORIA_OPT_OUT"})
+    void reservaExpiraDentroDaExecucaoEReverteEfeitosAntesDeRecuperar(String ponto) {
+        var informe = ponto.endsWith("_INFORME");
+        var alvo = informe ? null : criarAprovado();
+        var id = informe ? informar("anuencia-valida") : servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
+        var antiga = servico.reservarProximo().orElseThrow();
+        var expira = buscar(id).reservaExpiraEm();
+        var repositorio = spy(new RepositorioOptIn(jdbc));
+        var fila = spy(new RepositorioProcessamentoOptIn(jdbc));
+        var efeitoVisto = new AtomicBoolean();
+        if (ponto.equals("INSERCAO_INFORME")) {
+            doAnswer(chamada -> {
+                chamada.callRealMethod();
+                efeitoVisto.set(contarOptIns() == 1);
+                RELOGIO.definir(expira);
+                return null;
+            }).when(repositorio).incluir(any());
+        }
+        if (ponto.equals("ATUALIZACAO_OPT_OUT")) {
+            doAnswer(chamada -> {
+                chamada.callRealMethod();
+                efeitoVisto.set(ler(alvo).estado() == OptIn.Estado.CANCELADO);
+                RELOGIO.definir(expira);
+                return null;
+            }).when(repositorio).atualizar(any());
+        }
+        if (ponto.equals("AUDITORIA_OPT_OUT")) {
+            doAnswer(chamada -> {
+                chamada.callRealMethod();
+                efeitoVisto.set(buscar(id).evidencia() != null && ler(alvo).estado() == OptIn.Estado.CANCELADO);
+                RELOGIO.definir(expira);
+                return null;
+            }).when(fila).concluir(eq(antiga), any(), any(), any());
+        }
+        var executor = worker(repositorio, fila, (financiador, sacador, codigo) -> {
+            var evidencia = anuencias.buscar(financiador, sacador, codigo);
+            if (ponto.equals("FONTE_INFORME")) {
+                RELOGIO.definir(expira);
+            }
+            return evidencia;
+        }, (financiador, raiz, instante) -> {
+            var evidencia = impedimentos.avaliar(financiador, raiz, instante);
+            if (ponto.equals("FONTE_OPT_OUT")) {
+                RELOGIO.definir(expira);
+            }
+            return evidencia;
+        });
+        executor.executar(antiga);
+        if (ponto.equals("FONTE_INFORME")) {
+            verify(repositorio, never()).incluir(any());
+        }
+        if (ponto.equals("FONTE_OPT_OUT")) {
+            verify(repositorio, never()).atualizar(any());
+        }
+        assertThat(efeitoVisto.get()).isEqualTo(!ponto.startsWith("FONTE"));
+        assertThat(RELOGIO.instant()).isEqualTo(expira);
+        assertThat(buscar(id).estado()).isEqualTo(Estado.EM_EXECUCAO);
+        assertThat(buscar(id).evidencia()).isNull();
+        if (informe) {
+            semEfeito(buscar(id));
+        } else {
+            assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+        }
+        assertThat(servico.reservarProximo()).isEmpty();
+        assertThat(buscar(id).diagnostico()).isEqualTo(Diagnostico.RESERVA_EXPIRADA);
+        RELOGIO.definir(buscar(id).proximaTentativaEm());
+        var atual = servico.reservarProximo().orElseThrow();
+        servico.executar(antiga);
+        assertThat(buscar(id).estado()).isEqualTo(Estado.EM_EXECUCAO);
+        servico.executar(atual);
+        var concluido = buscar(id);
+        assertThat(concluido.estado()).isEqualTo(Estado.CONCLUIDO);
+        assertThat(concluido.tentativas()).isEqualTo(2);
+        assertThat(contarOptIns()).isEqualTo(1);
+        servico.executar(atual);
+        assertThat(buscar(id)).isEqualTo(concluido);
+        if (!informe) {
+            assertThat(concluido.evidencia().impedimento().referenciaEm()).isEqualTo(RELOGIO.instant());
+            assertThat(ler(alvo).cancelamento().orElseThrow().efetivadoEm()).isEqualTo(RELOGIO.instant());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CONFIRMACAO", "RECUSA", "OPT_OUT_FINANCIADOR"})
+    void expirarReservaAposAtualizarOptInReverteOsOutrosComandos(Tipo tipo) {
+        var financiador = tipo == Tipo.OPT_OUT_FINANCIADOR;
+        var alvo = financiador ? criarAprovado() : criarPendente();
+        var estadoOriginal = ler(alvo).estado();
+        var id = switch (tipo) {
+            case CONFIRMACAO -> servico.confirmar(sacadorAutenticado(), alvo);
+            case RECUSA -> servico.recusar(sacadorAutenticado(), alvo, MotivoRecusa.NAO_AUTORIZADO);
+            case OPT_OUT_FINANCIADOR -> servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo);
+            default -> throw new AssertionError(tipo);
+        };
+        var reserva = servico.reservarProximo().orElseThrow();
+        var expira = buscar(id).reservaExpiraEm();
+        var repositorio = spy(new RepositorioOptIn(jdbc));
+        doAnswer(chamada -> {
+            chamada.callRealMethod();
+            assertThat(ler(alvo).estado()).isNotEqualTo(estadoOriginal);
+            RELOGIO.definir(expira);
+            return null;
+        }).when(repositorio).atualizar(any());
+        worker(repositorio, processamentos, anuencias, impedimentos).executar(reserva);
+        assertThat(buscar(id).estado()).isEqualTo(Estado.EM_EXECUCAO);
+        assertThat(ler(alvo).estado()).isEqualTo(estadoOriginal);
+        assertThat(servico.reservarProximo()).isEmpty();
+        RELOGIO.definir(buscar(id).proximaTentativaEm());
+        servico.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+        assertThat(buscar(id).efetivadoEm()).isEqualTo(RELOGIO.instant());
+        if (!financiador) {
+            assertThat(ler(alvo).manifestacao().orElseThrow().manifestadaEm()).isEqualTo(RECEBIDO);
+        }
+    }
+
+    @Test
+    void falhaTecnicaDepoisDaGravacaoDaAuditoriaReverteCancelamentoEResultado() {
+        var alvo = criarAprovado();
+        var id = servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
+        var reserva = servico.reservarProximo().orElseThrow();
+        var fila = spy(new RepositorioProcessamentoOptIn(jdbc));
+        doAnswer(chamada -> {
+            chamada.callRealMethod();
+            assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.CANCELADO);
+            assertThat(buscar(id).evidencia()).isNotNull();
+            throw new TransientDataAccessResourceException("Falha controlada");
+        }).when(fila).concluir(eq(reserva), any(), any(), any());
+        worker(optIns, fila, anuencias, impedimentos).executar(reserva);
+        var recuperado = buscar(id);
+        assertThat(recuperado.estado()).isEqualTo(Estado.PENDENTE);
+        assertThat(recuperado.diagnostico()).isEqualTo(Diagnostico.FALHA_TRANSITORIA);
+        assertThat(recuperado.evidencia()).isNull();
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+        RELOGIO.definir(recuperado.proximaTentativaEm());
+        servico.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+    }
+
+    private ServicoProcessamentoOptIn worker(RepositorioOptIn repositorio, RepositorioProcessamentoOptIn fila,
+            FonteAnuenciaOptIn fonteAnuencia, FonteImpedimentoOptOut fonteImpedimento) {
+        return new ServicoProcessamentoOptIn(fila, repositorio, sacadores, fonteAnuencia, fonteImpedimento, politica,
+                RELOGIO, transactionManager);
+    }
+
+    private UUID criarPendente() {
+        var id = informar("anuencia-valida");
+        servico.processarProximo();
+        return optInConcluido(buscar(id)).id();
+    }
+
+    private UUID criarAprovado() {
+        var alvo = criarPendente();
+        var id = servico.confirmar(sacadorAutenticado(), alvo);
+        servico.processarProximo();
+        assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+        return alvo;
+    }
+
+    private SacadorAutenticado sacadorAutenticado() {
+        return new SacadorAutenticado(sacadores.findById(SACADOR_ID).orElseThrow().fotografia());
+    }
+
+    private OptIn ler(UUID id) {
+        return optIns.buscarPorId(id).orElseThrow().optIn();
+    }
+
+    private boolean autoriza(OptIn optIn, Instant instante) {
+        return optIn.autoriza(optIn.dados().financiador(), optIn.dados().sacador(), Abrangencia.AGENDA_ATIVA, instante);
+    }
+
+    private long versaoDe(UUID alvo) {
+        return jdbc.sql("SELECT versao FROM escrituradora.opt_in_rde WHERE id = :id")
+                .param("id", alvo).query(Long.class).single();
     }
 
     private UUID informar(String codigo) {
@@ -412,7 +811,7 @@ class ProcessamentoInformeOptInTests {
         return jdbc.sql("SELECT count(*) FROM escrituradora.opt_in_rde").query(Long.class).single();
     }
 
-    private static Optional<Reserva> reservarApos(CountDownLatch largada, ServicoInformeOptIn servico) throws InterruptedException {
+    private static Optional<Reserva> reservarApos(CountDownLatch largada, ServicoProcessamentoOptIn servico) throws InterruptedException {
         assertThat(largada.await(5, TimeUnit.SECONDS)).isTrue();
         return servico.reservarProximo();
     }
@@ -449,7 +848,14 @@ class ProcessamentoInformeOptInTests {
                 "signataria.autenticacao-local.tokens[0].sha256=" + "a".repeat(64),
                 "signataria.autenticacao-local.tokens[0].financiador-id=" + FINANCIADOR_ID,
                 "signataria.autenticacao-local.tokens[0].financiador-cnpj=" + CNPJ_FINANCIADOR.valor(),
-                "signataria.opt-in.processamento.habilitado=false"));
+                "signataria.opt-in.processamento.habilitado=false",
+                "signataria.opt-in.impedimentos[0].financiador-id=" + FINANCIADOR_ID,
+                "signataria.opt-in.impedimentos[0].financiador-cnpj=" + CNPJ_FINANCIADOR.valor(),
+                "signataria.opt-in.impedimentos[0].sacador-cnpj-origem=" + CNPJ_SACADOR.valor(),
+                "signataria.opt-in.impedimentos[0].situacao=AUSENCIA_COMPROVADA",
+                "signataria.opt-in.impedimentos[0].referencia=consulta-ficticia",
+                "signataria.opt-in.impedimentos[0].valido-desde=" + RECEBIDO,
+                "signataria.opt-in.impedimentos[0].valido-ate=" + FIM));
         var codigos = List.of("anuencia-valida", "data-divergente", "data-futura");
         for (int indice = 0; indice < codigos.size(); indice++) {
             String prefixo = "signataria.opt-in.anuencias[" + indice + "].";

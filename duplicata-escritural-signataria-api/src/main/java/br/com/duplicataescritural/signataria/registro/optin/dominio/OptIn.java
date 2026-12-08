@@ -130,7 +130,7 @@ public final class OptIn {
         cancelamento = new Cancelamento(AutorCancelamento.FINANCIADOR, efetivadoEm);
     }
 
-    private void validarCancelamento(Instant efetivadoEm) {
+    public void validarCancelamento(Instant efetivadoEm) {
         Objects.requireNonNull(efetivadoEm, "Instante de efetivação do cancelamento obrigatório");
         if (estado() != Estado.APROVADO) {
             throw new IllegalStateException("Cancelamento exige Opt-in aprovado");

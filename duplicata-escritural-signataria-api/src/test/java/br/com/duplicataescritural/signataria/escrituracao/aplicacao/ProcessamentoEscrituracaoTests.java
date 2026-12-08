@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.CodigoResultado;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.DadosEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ReservaExecucao;
@@ -118,6 +119,8 @@ class ProcessamentoEscrituracaoTests {
     @Test
     void criaUmaDuplicataEConcluiAtomicamentePreservandoPedidoEIdempotencia() {
         var pedido = receber("valido", ExemploEscrituracao.dados());
+        assertThat(pedido.idDuplicata()).isNull();
+        assertThat(duplicatas.count()).isZero();
         var reserva = worker.reservarProximo().orElseThrow();
         var reservado = buscar(pedido.id());
         assertThat(reservado.estado()).isEqualTo(EM_PROCESSAMENTO);
@@ -137,12 +140,16 @@ class ProcessamentoEscrituracaoTests {
         assertThat(resultado.sacadorNoRecebimento()).isEqualTo(pedido.sacadorNoRecebimento());
         assertThat(resultado.chaveIdempotencia()).isEqualTo("valido");
         var titulo = duplicatas.findById(resultado.idDuplicata()).orElseThrow();
+        assertThat(titulo.iud()).matches("[0-9]{20}");
         assertThat(titulo.sacadorId()).isEqualTo(sacador.id());
         assertThat(titulo.sacadorCnpj()).isEqualTo(sacador.cnpj());
         assertThat(titulo.dados()).isEqualTo(pedido.dados());
         assertThat(titulo.escrituradaEm()).isEqualTo(resultado.escrituradaEm());
         assertThat(duplicatas.count()).isEqualTo(1);
-        assertThat(receber("valido", pedido.dados()).id()).isEqualTo(pedido.id());
+        var repetido = receber("valido", pedido.dados());
+        assertThat(repetido.id()).isEqualTo(pedido.id());
+        assertThat(repetido.idDuplicata()).isEqualTo(titulo.id());
+        assertThat(duplicatas.findById(repetido.idDuplicata()).orElseThrow().iud()).isEqualTo(titulo.iud());
         assertThat(processamentos.count()).isEqualTo(1);
         assertThat(contexto.getBeansOfType(AgendadorEscrituracao.class)).isEmpty();
     }
@@ -172,13 +179,49 @@ class ProcessamentoEscrituracaoTests {
     }
 
     @Test
-    void documentoFiscalIsoladoNaoImpedeTitulosDiferentes() {
+    void duplicatasDistintasComMesmoDocumentoFiscalConcluemEmParalelo() throws Exception {
         receber("um", ExemploEscrituracao.dados());
         receber("dois", dados("DUP-2", "FAT-2"));
+        var largada = new CyclicBarrier(2);
+        Callable<UUID> consumidor = () -> {
+            var reserva = worker.reservarProximo().orElseThrow();
+            largada.await(10, TimeUnit.SECONDS);
+            worker.executar(reserva);
+            return reserva.idProcessamento();
+        };
+        var resultados = concorrer(consumidor, consumidor).stream().map(this::buscar).toList();
+        assertThat(resultados).allSatisfy(p -> assertThat(p.estado()).isEqualTo(CONCLUIDO));
+        var persistidas = duplicatas.findAll();
+        assertThat(persistidas).extracting(Duplicata::id)
+                .containsExactlyInAnyOrderElementsOf(resultados.stream().map(ProcessamentoEscrituracao::idDuplicata).toList())
+                .doesNotHaveDuplicates();
+        assertThat(persistidas).extracting(Duplicata::iud).hasSize(2).doesNotHaveDuplicates()
+                .allSatisfy(iud -> assertThat(iud).matches("[0-9]{20}"));
+    }
+
+    @Test
+    void colisaoDaSequenciaEhFalhaTecnicaSemAlterarIdentidadePersistida() {
+        var primeiro = receber("primeiro-iud", ExemploEscrituracao.dados());
         worker.processarProximo();
+        var original = duplicatas.findById(buscar(primeiro.id()).idDuplicata()).orElseThrow();
+        jdbc.sql("""
+                SELECT setval('escrituradora.duplicata_iud_seq', last_value, false)
+                FROM escrituradora.duplicata_iud_seq
+                """).query(Long.class).single();
+        var segundo = receber("iud-colidente", dados("DUP-2", "FAT-2"));
+
         worker.processarProximo();
-        assertThat(duplicatas.count()).isEqualTo(2);
-        assertThat(processamentos.findAll()).allSatisfy(p -> assertThat(p.estado()).isEqualTo(CONCLUIDO));
+
+        var falha = buscar(segundo.id());
+        assertThat(falha.estado()).isEqualTo(FALHA_TECNICA);
+        assertThat(falha.codigoResultado()).isEqualTo(CodigoResultado.ERRO_TECNICO);
+        assertThat(falha.tentativas()).isEqualTo(1);
+        assertThat(falha.idDuplicata()).isNull();
+        assertThat(worker.reservarProximo()).isEmpty();
+        assertThat(duplicatas.findAll()).singleElement().satisfies(duplicata -> {
+            assertThat(duplicata.id()).isEqualTo(original.id());
+            assertThat(duplicata.iud()).isEqualTo(original.iud());
+        });
     }
 
     @Test
@@ -256,6 +299,7 @@ class ProcessamentoEscrituracaoTests {
         assertThat(erro).isNotNull();
         assertThat(duplicatas.count()).isZero();
         assertThat(buscar(pedido.id()).estado()).isEqualTo(EM_PROCESSAMENTO);
+        assertThat(buscar(pedido.id()).idDuplicata()).isNull();
         assertThat(buscar(pedido.id()).tentativas()).isEqualTo(1);
         worker.registrarFalha(reserva, erro);
         var pendente = buscar(pedido.id());
@@ -266,8 +310,10 @@ class ProcessamentoEscrituracaoTests {
         assertThat(worker.reservarProximo()).isEmpty();
         relogio.avancar(Duration.ofSeconds(1));
         worker.processarProximo();
-        assertThat(buscar(pedido.id()).estado()).isEqualTo(CONCLUIDO);
-        assertThat(buscar(pedido.id()).tentativas()).isEqualTo(2);
+        var concluido = buscar(pedido.id());
+        assertThat(concluido.estado()).isEqualTo(CONCLUIDO);
+        assertThat(concluido.tentativas()).isEqualTo(2);
+        assertThat(duplicatas.findById(concluido.idDuplicata()).orElseThrow().iud()).matches("[0-9]{20}");
         assertThat(duplicatas.count()).isEqualTo(1);
         assertThat(output.getAll()).doesNotContain("diagnostico-interno-teste");
         assertThat(output.getAll()).contains("ErrorCode: 0, SQLState: 40001");
@@ -458,10 +504,12 @@ class ProcessamentoEscrituracaoTests {
         assertThat(buscar(pedido.id()).tentativas()).isEqualTo(2);
         worker.executar(atual);
         var id = buscar(pedido.id()).idDuplicata();
+        var iud = duplicatas.findById(id).orElseThrow().iud();
         worker.executar(antiga);
         worker.registrarFalha(atual, new TransientDataAccessResourceException("falha após commit confirmado"));
         assertThat(buscar(pedido.id()).estado()).isEqualTo(CONCLUIDO);
         assertThat(buscar(pedido.id()).idDuplicata()).isEqualTo(id);
+        assertThat(duplicatas.findById(id).orElseThrow().iud()).isEqualTo(iud);
         assertThat(duplicatas.count()).isEqualTo(1);
     }
 

@@ -254,6 +254,7 @@ class EscrituracaoHttpTests {
         var corpo = json.readTree(consulta.body());
         assertThat(corpo.get("status").asString()).isEqualTo("CONCLUIDO");
         UUID idDuplicata = UUID.fromString(corpo.get("idDuplicata").asString());
+        assertThat(corpo.has("iud")).isFalse();
         assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.duplicata WHERE id = :id")
                 .param("id", idDuplicata).query(Integer.class).single()).isEqualTo(1);
         assertThat(corpo.hasNonNull("escrituradaEm")).isTrue();

@@ -2,6 +2,7 @@ package br.com.duplicataescritural.signataria.consultarecebiveis.infraestrutura;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -10,16 +11,21 @@ import java.util.UUID;
 import br.com.duplicataescritural.signataria.SignatariaApplication;
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ServicoAutorizacaoConsulta;
 import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.AutorizacaoConsulta;
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.AnuenciaOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
-import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -32,6 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 
 @Testcontainers
 class ReinicioAutorizacaoTests {
@@ -39,109 +46,211 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void aplicaV3V4EV5PreservandoMigracoesDadosEAutorizacoesAposReinicio() {
-        var v2 = Flyway.configure().dataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword())
-                .schemas("escrituradora").target("2").load();
-        v2.migrate();
-        var checksums = Arrays.stream(v2.info().applied()).filter(m -> m.getVersion() != null).map(m -> m.getChecksum()).toList();
-        var jdbc = JdbcClient.create(new DriverManagerDataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword()));
-        var json = new JsonMapper();
+    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV8() {
+        var fonte = new DriverManagerDataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword());
+        var jdbc = JdbcClient.create(fonte);
+        var v2 = Flyway.configure().dataSource(fonte).schemas("escrituradora").target("2").load();
+        assertThat(v2.migrate().migrationsExecuted).isEqualTo(2);
         var sacador = ExemploEscrituracao.sacador();
+        var outro = new Sacador(UUID.randomUUID(), new Cnpj("12ABC34501DE35"), "Sacador alfanumérico",
+                sacador.domicilio(), sacador.inicioOperacao(), true);
+        var idNumerico = inserirDuplicataHistorica(jdbc, sacador);
+        var idAlfanumerico = inserirDuplicataHistorica(jdbc, outro);
+        var idPendente = UUID.randomUUID();
+        var json = new JsonMapper();
+        jdbc.sql("""
+                INSERT INTO escrituradora.processamento_escrituracao
+                    (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento, recebido_em,
+                     estado, proxima_execucao_em)
+                VALUES (:id, :sacador, 'ESCRITURACAO_MANUAL', 'legado-v2', CAST(:dados AS jsonb),
+                    CAST(:fotografia AS jsonb), CURRENT_TIMESTAMP, 'PENDENTE', CURRENT_TIMESTAMP + INTERVAL '1 day')
+                """).param("id", idPendente).param("sacador", sacador.id())
+                .param("dados", json.writeValueAsString(ExemploEscrituracao.dados()))
+                .param("fotografia", json.writeValueAsString(sacador.fotografia())).update();
+        var pedidos = linhas(jdbc, "processamento_escrituracao");
+        var duplicatas = linhas(jdbc, "duplicata");
+        var sacadores = linhas(jdbc, "sacador");
+        var financiador = new FinanciadorAutenticado(UUID.randomUUID());
+        var idAutorizacao = UUID.randomUUID();
+        var chave = new ChaveIdempotencia("persistencia");
+        var decidida = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        var fim = decidida.plusSeconds(3600);
+
+        var v3 = migrar(fonte, 3, checksums(v2));
+        jdbc.sql("""
+                INSERT INTO escrituradora.autorizacao_consulta
+                    (id, financiador_id, sacador_id, cnpj_sacador, operacao, chave_idempotencia,
+                     solicitada_em, fim_vigencia, estado, decidida_em, inicio_vigencia)
+                VALUES (:id, :financiador, :sacador, :cnpj, 'SOLICITAR_AUTORIZACAO_CONSULTA', :chave,
+                    CAST(:decidida AS timestamptz), CAST(:fim AS timestamptz), 'ATIVA',
+                    CAST(:decidida AS timestamptz), CAST(:decidida AS timestamptz))
+                """).param("id", idAutorizacao).param("financiador", financiador.id()).param("sacador", sacador.id())
+                .param("cnpj", sacador.cnpj().valor()).param("chave", chave.valor())
+                .param("decidida", decidida.toString()).param("fim", fim.toString()).update();
+        var autorizacaoAtiva = linhas(jdbc, "autorizacao_consulta");
+        verificarEscrituracaoHistorica(jdbc, pedidos, duplicatas);
+
+        var v4 = migrar(fonte, 4, checksums(v3));
+        assertThat(linhas(jdbc, "opt_in_rde")).isEmpty();
+        assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacaoAtiva);
+        verificarEscrituracaoHistorica(jdbc, pedidos, duplicatas);
+
+        var idRevogada = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO escrituradora.autorizacao_consulta
+                    (id, financiador_id, sacador_id, cnpj_sacador, operacao, chave_idempotencia, solicitada_em,
+                     fim_vigencia, estado, decidida_em, inicio_vigencia, revogada_em, revogado_por)
+                SELECT :novo, financiador_id, sacador_id, cnpj_sacador, operacao, 'revogada-legada', solicitada_em,
+                    fim_vigencia, 'REVOGADA', decidida_em, inicio_vigencia, decidida_em, 'FINANCIADOR'
+                FROM escrituradora.autorizacao_consulta WHERE id = :ativa
+                """).param("novo", idRevogada).param("ativa", idAutorizacao).update();
+        var autorizacoes = linhas(jdbc, "autorizacao_consulta");
+        var optIn = incluirOptInHistorico(jdbc, financiador, sacador);
+        var optInsV4 = linhas(jdbc, "opt_in_rde");
+
+        var v5 = migrar(fonte, 5, checksums(v4));
+        assertThat(linhas(jdbc, "processamento_opt_in")).isEmpty();
+        assertThat(linhas(jdbc, "opt_in_rde")).isEqualTo(optInsV4);
+        assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacoes);
+        verificarEscrituracaoHistorica(jdbc, pedidos, duplicatas);
+
+        var v7 = migrar(fonte, 7, checksums(v5));
+        var optInsV7 = linhas(jdbc, "opt_in_rde");
+        var checksumsV7 = checksums(v7);
+
+        List<String> iudsHistoricos;
+        UUID idNova;
+        String iudNova;
+        try (var contexto = iniciar(financiador.id())) {
+            var flyway = contexto.getBean(Flyway.class);
+            verificarMigracoes(flyway, 8, checksumsV7);
+            assertThat(linhas(jdbc, "sacador")).isEqualTo(sacadores);
+            assertThat(linhas(jdbc, "processamento_escrituracao")).isEqualTo(pedidos);
+            assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacoes);
+            assertThat(linhas(jdbc, "opt_in_rde")).isEqualTo(optInsV7);
+            assertThat(jdbc.sql("""
+                    SELECT (to_jsonb(d) - 'iud')::text FROM escrituradora.duplicata d ORDER BY id
+                    """).query(String.class).list()).isEqualTo(duplicatas);
+            assertThat(contexto.getBean(RepositorioOptIn.class).buscarPorId(optIn.id()).orElseThrow()
+                    .optIn().identificadorExterno()).isPresent();
+
+            var repositorio = contexto.getBean(DuplicataRepository.class);
+            iudsHistoricos = List.of(repositorio.findById(idNumerico).orElseThrow().iud(),
+                    repositorio.findById(idAlfanumerico).orElseThrow().iud());
+            assertThat(iudsHistoricos).doesNotHaveDuplicates().allSatisfy(iud -> assertThat(iud).matches("0[0-9]{19}"));
+
+            var autorizacao = contexto.getBean(ServicoAutorizacaoConsulta.class);
+            var persistida = autorizacao.consultar(financiador, idAutorizacao);
+            assertThat(persistida.estado()).isEqualTo(AutorizacaoConsulta.Estado.ATIVA);
+            assertThat(persistida.decididaEm()).isEqualTo(decidida);
+            assertThat(persistida.vigente(Instant.now())).isTrue();
+            assertThat(autorizacao.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id())
+                    .isEqualTo(idAutorizacao);
+            assertThat(autorizacao.consultar(financiador, idRevogada).estado()).isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
+            assertThat(autorizacao.consultarDuplicatas(financiador, idAutorizacao, 0, 10).duplicatas().getContent())
+                    .singleElement().satisfies(item -> assertThat(item.idDuplicata()).isEqualTo(idNumerico));
+            autorizacao.revogar(financiador, idAutorizacao);
+
+            var escrituracao = contexto.getBean(ServicoEscrituracao.class);
+            assertThat(escrituracao.consultar(idPendente, sacador.id()).orElseThrow().idDuplicata()).isNull();
+            var nova = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia("depois-v8"), ExemploEscrituracao.dados());
+            contexto.getBean(ServicoProcessamentoEscrituracao.class).processarProximo();
+            var concluida = escrituracao.consultar(nova.id(), sacador.id()).orElseThrow();
+            assertThat(concluida.estado()).isEqualTo(ProcessamentoEscrituracao.Estado.CONCLUIDO);
+            idNova = concluida.idDuplicata();
+            iudNova = repositorio.findById(idNova).orElseThrow().iud();
+            assertThat(iudNova).matches("0[0-9]{19}").isNotIn(iudsHistoricos);
+        }
+        try (var reiniciado = iniciar(financiador.id())) {
+            var flyway = reiniciado.getBean(Flyway.class);
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            verificarMigracoes(flyway, 8, checksumsV7);
+            var repositorio = reiniciado.getBean(DuplicataRepository.class);
+            assertThat(repositorio.findAllById(List.of(idNumerico, idAlfanumerico, idNova)))
+                    .extracting(Duplicata::id, Duplicata::iud)
+                    .containsExactlyInAnyOrder(tuple(idNumerico, iudsHistoricos.get(0)),
+                            tuple(idAlfanumerico, iudsHistoricos.get(1)), tuple(idNova, iudNova));
+            assertThat(reiniciado.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, idAutorizacao).estado())
+                    .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
+        }
+    }
+
+    private UUID inserirDuplicataHistorica(JdbcClient jdbc, Sacador sacador) {
+        var json = new JsonMapper();
         jdbc.sql("""
                 INSERT INTO escrituradora.sacador (id, cnpj, nome, domicilio, inicio_operacao, habilitado)
                 VALUES (:id, :cnpj, :nome, CAST(:domicilio AS jsonb), :inicio, true)
                 """).param("id", sacador.id()).param("cnpj", sacador.cnpj().valor()).param("nome", sacador.nome())
                 .param("domicilio", json.writeValueAsString(sacador.domicilio())).param("inicio", sacador.inicioOperacao()).update();
-        jdbc.sql("""
-                INSERT INTO escrituradora.processamento_escrituracao
-                    (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento, recebido_em, estado)
-                VALUES (:id, :sacador, 'ESCRITURACAO_MANUAL', 'legado-v2', CAST(:dados AS jsonb),
-                    CAST(:fotografia AS jsonb), CURRENT_TIMESTAMP, 'PENDENTE')
-                """).param("id", UUID.randomUUID()).param("sacador", sacador.id())
-                .param("dados", json.writeValueAsString(ExemploEscrituracao.dados()))
-                .param("fotografia", json.writeValueAsString(sacador.fotografia())).update();
+        var id = UUID.randomUUID();
         jdbc.sql("""
                 INSERT INTO escrituradora.duplicata
                     (id, sacador_id, sacador_cnpj, numero_duplicata, numero_fatura, numero_parcela, dados, escriturada_em)
-                VALUES (:id, :sacador, :cnpj, 'DUP-1', 'FAT-1', 1, CAST(:dados AS jsonb), CURRENT_TIMESTAMP)
-                """).param("id", UUID.randomUUID()).param("sacador", sacador.id()).param("cnpj", sacador.cnpj().valor())
+                VALUES (:id, :sacador, :cnpj, 'DUP-HISTORICA', 'FAT-HISTORICA', 1,
+                    CAST(:dados AS jsonb) || '{"numeroDuplicata":"DUP-HISTORICA","numeroFatura":"FAT-HISTORICA"}'::jsonb,
+                    TIMESTAMPTZ '2026-11-12 09:00:00.123456+00')
+                """).param("id", id).param("sacador", sacador.id()).param("cnpj", sacador.cnpj().valor())
                 .param("dados", json.writeValueAsString(ExemploEscrituracao.dados())).update();
-        String pedidoLegado = jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single();
-        String tituloLegado = jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single();
-        var financiador = new FinanciadorAutenticado(UUID.randomUUID());
-        var chave = new ChaveIdempotencia("persistencia");
-        Instant fim = Instant.now().plusSeconds(3600);
-        UUID id;
-        Instant decidida;
-        List<Integer> checksumsV3;
-        List<Integer> checksumsV4;
-        String optInV4;
-        try (var primeira = iniciar(financiador.id(), 3)) {
-            var flyway = primeira.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
-            checksumsV3 = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
-                    .map(m -> m.getChecksum()).toList();
-            assertThat(checksumsV3.subList(0, 2)).isEqualTo(checksums);
-            flyway.validate();
-            assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
-            assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
-            var servico = primeira.getBean(ServicoAutorizacaoConsulta.class);
-            var autorizacao = servico.solicitar(financiador, chave, sacador.cnpj(), fim);
-            id = autorizacao.id();
-            decidida = servico.decidir(new SacadorAutenticado(sacador.fotografia()), id, AutorizacaoConsulta.Decisao.APROVAR).decididaEm();
-        }
-        try (var segunda = iniciar(financiador.id(), 4)) {
-            var flyway = segunda.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
-            checksumsV4 = Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
-                    .map(m -> m.getChecksum()).toList();
-            assertThat(checksumsV4.subList(0, 3)).isEqualTo(checksumsV3);
-            flyway.validate();
-            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.opt_in_rde").query(Long.class).single()).isZero();
-            assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
-            assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
-            var servico = segunda.getBean(ServicoAutorizacaoConsulta.class);
-            var persistida = servico.consultar(financiador, id);
-            assertThat(persistida.estado()).isEqualTo(AutorizacaoConsulta.Estado.ATIVA);
-            assertThat(persistida.decididaEm()).isEqualTo(decidida);
-            assertThat(persistida.vigente(Instant.now())).isTrue();
-            assertThat(servico.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id()).isEqualTo(id);
-            servico.revogar(financiador, id);
-
-            var beneficiario = new DadosOptIn.Financiador(financiador.id(), new Cnpj("12ABC34501DE35"));
-            var emitente = new DadosOptIn.Sacador(sacador.id(), sacador.cnpj());
-            var informado = Instant.parse("2026-11-12T09:00:00.123456Z");
-            var data = LocalDate.of(2026, 11, 11);
-            var parametros = new ParametrosOptIn(ParametrosOptIn.Abrangencia.AGENDA_ATIVA, informado, informado.plusSeconds(86400));
-            var informe = new DadosOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
-            var anuencia = new AnuenciaOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
-            var optIn = OptIn.informar(UUID.randomUUID(), beneficiario, informe, Optional.of(anuencia),
-                    informado, informado.plusSeconds(86400));
-            segunda.getBean(RepositorioOptIn.class).incluir(optIn);
-            optInV4 = jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o").query(String.class).single();
-        }
-        try (var terceira = iniciar(financiador.id(), 5)) {
-            var flyway = terceira.getBean(Flyway.class);
-            assertThat(flyway.info().current().getVersion().toString()).isEqualTo("5");
-            assertThat(Arrays.stream(flyway.info().applied()).filter(m -> m.getVersion() != null)
-                    .limit(4).map(m -> m.getChecksum()).toList()).isEqualTo(checksumsV4);
-            flyway.validate();
-            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.processamento_opt_in").query(Long.class).single()).isZero();
-            assertThat(jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o").query(String.class).single()).isEqualTo(optInV4);
-            assertThat(jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_escrituracao p").query(String.class).single()).isEqualTo(pedidoLegado);
-            assertThat(jdbc.sql("SELECT to_jsonb(d)::text FROM escrituradora.duplicata d").query(String.class).single()).isEqualTo(tituloLegado);
-            assertThat(terceira.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, id).estado())
-                    .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
-        }
+        jdbc.sql("""
+                INSERT INTO escrituradora.processamento_escrituracao
+                    (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento, recebido_em,
+                     estado, tentativas, id_duplicata, escriturada_em, finalizado_em)
+                SELECT gen_random_uuid(), sacador_id, 'ESCRITURACAO_MANUAL', 'concluido-legado', dados,
+                    CAST(:fotografia AS jsonb), escriturada_em, 'CONCLUIDO', 1, id, escriturada_em, escriturada_em
+                FROM escrituradora.duplicata WHERE id = :id
+                """).param("id", id).param("fotografia", json.writeValueAsString(sacador.fotografia())).update();
+        return id;
     }
 
-    private ConfigurableApplicationContext iniciar(UUID financiador, int versaoFlyway) {
+    private OptIn incluirOptInHistorico(JdbcClient jdbc, FinanciadorAutenticado financiador, Sacador sacador) {
+        var beneficiario = new DadosOptIn.Financiador(financiador.id(), new Cnpj("12ABC34501DE35"));
+        var emitente = new DadosOptIn.Sacador(sacador.id(), sacador.cnpj());
+        var informado = Instant.parse("2026-11-12T09:00:00.123456Z");
+        var data = LocalDate.of(2026, 11, 11);
+        var parametros = new ParametrosOptIn(ParametrosOptIn.Abrangencia.AGENDA_ATIVA, informado, informado.plusSeconds(86400));
+        var informe = new DadosOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
+        var anuencia = new AnuenciaOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
+        var optIn = OptIn.informar(UUID.randomUUID(), beneficiario, informe, Optional.of(anuencia),
+                informado, informado.plusSeconds(86400));
+        new RepositorioOptIn(jdbc).incluir(optIn);
+        return optIn;
+    }
+
+    private void verificarEscrituracaoHistorica(JdbcClient jdbc, List<String> pedidos, List<String> duplicatas) {
+        assertThat(linhas(jdbc, "processamento_escrituracao")).isEqualTo(pedidos);
+        assertThat(linhas(jdbc, "duplicata")).isEqualTo(duplicatas);
+    }
+
+    private List<String> linhas(JdbcClient jdbc, String tabela) {
+        return jdbc.sql("SELECT to_jsonb(l)::text FROM escrituradora." + tabela + " l ORDER BY id")
+                .query(String.class).list();
+    }
+
+    private Flyway migrar(DriverManagerDataSource fonte, int versao, List<Integer> anteriores) {
+        var flyway = Flyway.configure().dataSource(fonte).schemas("escrituradora").target(Integer.toString(versao)).load();
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(versao - anteriores.size());
+        verificarMigracoes(flyway, versao, anteriores);
+        return flyway;
+    }
+
+    private void verificarMigracoes(Flyway flyway, int versao, List<Integer> anteriores) {
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo(Integer.toString(versao));
+        assertThat(checksums(flyway)).hasSize(versao).startsWith(anteriores.toArray(Integer[]::new));
+        flyway.validate();
+    }
+
+    private List<Integer> checksums(Flyway flyway) {
+        return Arrays.stream(flyway.info().applied()).filter(migracao -> migracao.getVersion() != null)
+                .map(migracao -> migracao.getChecksum()).toList();
+    }
+
+    private ConfigurableApplicationContext iniciar(UUID financiador) {
         return new SpringApplicationBuilder(SignatariaApplication.class).run(
                 "--server.port=0", "--spring.profiles.active=local",
                 "--spring.datasource.url=" + POSTGRESQL.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRESQL.getUsername(),
                 "--spring.datasource.password=" + POSTGRESQL.getPassword(),
-                "--spring.flyway.target=" + versaoFlyway,
+                "--spring.flyway.target=8",
                 "--signataria.escrituracao.processamento.habilitado=false",
                 "--signataria.autenticacao-local.tokens[0].sha256=" + "a".repeat(64),
                 "--signataria.autenticacao-local.tokens[0].financiador-id=" + financiador);

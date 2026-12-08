@@ -154,6 +154,7 @@ class AutorizacaoConsultaHttpTests {
         var item = pagina.get("itens").get(0);
         assertThat(item.size()).isEqualTo(6);
         assertThat(item.get("idDuplicata").asString()).isEqualTo(esperada.toString());
+        assertThat(item.has("iud")).isFalse();
         assertThat(item.get("numeroDuplicata").asString()).isEqualTo("DUP-A");
         assertThat(item.get("cnpjSacado").asString()).isEqualTo("12ABC34501DE35");
         assertThat(item.get("dataVencimento").asString()).isEqualTo("2024-02-10");

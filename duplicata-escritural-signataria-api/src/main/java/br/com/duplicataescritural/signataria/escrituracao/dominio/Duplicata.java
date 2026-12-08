@@ -9,16 +9,21 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Immutable
+// No Hibernate 7.4, @Immutable na classe impede a hidratação de @Generated após o INSERT.
 @Table(name = "duplicata", schema = "escrituradora")
 public class Duplicata {
     @Id
     private UUID id;
+
+    @Generated
+    @Column(nullable = false, length = 20, insertable = false, updatable = false)
+    private String iud;
 
     @Column(name = "sacador_id", nullable = false, updatable = false)
     private UUID sacadorId;
@@ -36,6 +41,7 @@ public class Duplicata {
     private int numeroParcela;
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Immutable
     @Column(nullable = false, columnDefinition = "jsonb", updatable = false)
     private DadosEscrituracao dados;
 
@@ -57,7 +63,6 @@ public class Duplicata {
             throw new RejeicaoEscrituracao(CodigoResultado.SOLICITACAO_INVALIDA);
         }
         var duplicata = new Duplicata();
-        // UUID técnico local; a geração do IUD regulatório permanece fora desta entrega.
         duplicata.id = UUID.randomUUID();
         duplicata.sacadorId = sacador.id();
         duplicata.sacadorCnpj = sacador.cnpj();
@@ -70,6 +75,7 @@ public class Duplicata {
     }
 
     public UUID id() { return id; }
+    public String iud() { return iud; }
     public UUID sacadorId() { return sacadorId; }
     public Cnpj sacadorCnpj() { return sacadorCnpj; }
     public DadosEscrituracao dados() { return dados; }

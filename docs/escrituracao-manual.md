@@ -11,15 +11,41 @@ apresentação ao Sacado, aceite, comprovação de lastro ou conformidade regula
 Consulte [execução, estados, configuração e recuperação](processamento-assincrono-escrituracao.md).
 
 Os contratos abaixo são próprios do simulador. A referência documental B3 é o
-[Manual de Operações, seções 7.1.1 e 7.1.3](https://www.b3.com.br/data/files/00/B5/6B/D0/8F17F910FC0436F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf),
+[Manual de Operações, seções 7.1.1 e 7.1.3](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=17),
 que documenta solicitação manual e consulta de processamento; não reproduzimos
 seus endpoints, envelopes, identificadores ou estados. Os ADRs históricos são preservados.
 
-O ADR 0001 atribui a geração do IUD à Escrituração; essa parte está adiada.
-O ADR 0002 deixa seu formato em aberto. O ADR 0003 mantém Escrituração e Registro
-na mesma Signatária, com responsabilidades distintas. O UUID retornado nesta
-entrega identifica somente o processamento; não é um IUD. O `idDuplicata` também
-é um UUID técnico interno, distinto de um futuro IUD regulatório, ainda não gerado.
+Os ADRs 0001 a 0003 atribuem à Escrituração a responsabilidade pela identidade da
+duplicata e preservam a fronteira com Registro. A Entrega 5.4.4.2 acrescenta um
+IUD local à duplicata efetivamente escriturada. No contrato REST, `idProcessamento`
+continua sendo o UUID da solicitação e `idDuplicata` é o UUID técnico da duplicata
+persistida. O campo `iud` tem uso interno.
+
+## Identificador Único da Duplicata — Entrega 5.4.4.2
+
+O IUD identifica uma duplicata individual. O Escriturador o atribui na emissão,
+antes do Registro ou Depósito. A Convenção descreve 20 posições, com 9 para
+identificação do emitente, 2 para o ano, 3 para o dia do ano e 6 para um código
+alfanumérico gerado por algoritmo padronizado. O exemplo publicado contém 19
+caracteres. A normalização do documento do emitente para as 9 posições e o
+algoritmo de geração ficaram sem confirmação nas fontes públicas consultadas.
+
+* [Convenção, 29/11/2024, Anexo I, item 7.7, p. 245](https://www.bcb.gov.br/content/estabilidadefinanceira/spb_docs/convencoes/Conven%C3%A7%C3%A3o%20entre%20Entidades%20Registradoras%2C%20Deposit%C3%A1rios%20Centrais%20e%20Escrituradores%20-%20Duplicatas%20Escriturais.pdf#page=245) e [Regulamento B3, 30/06/2026, Glossário, p. 36](https://b3.com.br/data/files/80/A3/4D/70/05510A1094DCD8F9AC094EA8/Regulamento%20de%20Duplicata%20Escritural%20-%2030062026%201.pdf#page=36).
+* [Manual de Normas B3, 30/06/2026, art. 31, §§ 2º–4º, p. 22](https://www.b3.com.br/data/files/A4/93/09/70/05510A1094DCD8F9AC094EA8/Manual%20de%20Normas%20de%20Duplicata%20Escritural%20-%2030062026%201.pdf#page=22) e [Resolução BCB nº 339/2023, arts. 22 e 29](https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=339&tipo=Resolu%C3%A7%C3%A3o+BCB).
+* [Manual de Operações B3, v5.1, 03/08/2026, § 8.2.5, pp. 65–67](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=64) documenta o IUD textual de 20 posições nas duplicatas da Carteira. No [catálogo B3](https://developers.b3.com.br/apis?tag=DUPLICATA+ESCRITURAL), os schemas detalhados exigem acesso ao pacote. A especificação do projeto se baseia nos manuais públicos e na Convenção.
+
+No simulador, o IUD é uma referência decimal de 20 caracteres atribuída pelo
+banco na confirmação da Escrituração. Essa referência tem unicidade local,
+com composição própria, sem validade como IUD interoperável. A V8 atribui o
+mesmo tipo de referência às duplicatas históricas. O preenchimento retroativo
+representa uma operação do simulador e não comprova emissão ou registro na B3.
+Consulte [geração, persistência e recuperação](processamento-assincrono-escrituracao.md#identidade-escritural-local).
+
+Agenda, Carteira e Unidade de Duplicatas poderão representar cada duplicata
+por seu IUD. A futura consulta deverá revalidar `OptIn.autoriza()` e avaliar
+disponibilidade por evidência própria. A identidade independe do Opt-in e não
+atesta saldo remanescente, disponibilidade para negociação ou elegibilidade
+financeira.
 
 ## Contratos REST
 

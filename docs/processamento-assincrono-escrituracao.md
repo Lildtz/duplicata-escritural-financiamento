@@ -2,14 +2,14 @@
 
 Implementação sujeita ao Code Review. Contrato de recebimento e provisionamento no
 [guia de Escrituração Manual](escrituracao-manual.md). Tudo abaixo é uma
-**simplificação do projeto**, sem representar contrato oficial B3. Não há Registro,
-Agenda, Opt-in, interoperabilidade, IUD, Kafka, Outbox ou integração real.
+**simplificação do projeto**, sem representar contrato oficial B3. A Escrituração
+local atribui o IUD simulado e independe de Agenda, Opt-in e Registro.
 
 ## Domínio e persistência
 
-`Duplicata` contém UUID técnico local, identidade e CNPJ do Sacador, os dados
+`Duplicata` contém UUID técnico local, IUD simulado, identidade e CNPJ do Sacador, os dados
 imutáveis da emissão (Sacado, documento, valores e datas) e `escrituradaEm`.
-Não existe IUD regulatório. Os componentes comerciais são colunas com CHECK de
+Os componentes comerciais são colunas com CHECK de
 consistência com os dados JSONB. Não há modelos duplicados de domínio e persistência.
 
 A V2 cria `escrituradora.duplicata` e evolui `processamento_escrituracao` por
@@ -31,11 +31,39 @@ do domínio e do contrato HTTP, com valor da Duplicata igual ao da fatura. A cha
 comercial inclui a parcela, mas isso não habilita parcelamento nesta versão.
 
 Chave idempotente, dados, fotografia, Sacador e instante do recebimento permanecem
-imutáveis no mapeamento e sem setters. O `@Immutable` é removido somente do
-processamento. Métodos explícitos protegem as transições; Duplicata é `@Immutable`.
+imutáveis no mapeamento e sem setters. Métodos explícitos protegem as transições
+do processamento. As colunas de Duplicata são mapeadas sem atualização.
 A habilitação cadastral local é reavaliada durante a execução. O período operacional
 é conferido contra a fotografia e o dia UTC do recebimento, preservando o pedido.
 Não se acrescentam validações regulatórias ou proibição de título vencido.
+
+### Identidade escritural local
+
+A migration transacional `V8__identificador_unico_duplicata.sql` acrescenta
+`iud VARCHAR(20)` à tabela `escrituradora.duplicata`. O `DEFAULT` usa a sequência
+exclusiva `escrituradora.duplicata_iud_seq`, do tipo `BIGINT`, positiva, com
+incremento unitário e sem ciclo. O banco completa o valor com zeros à esquerda,
+por exemplo `00000000000000000001`. A sequência é associada à coluna e um
+`BIGINT` positivo tem no máximo 19 dígitos. `NOT NULL`, o CHECK de 20 dígitos
+ASCII e `uk_duplicata_iud` protegem a identidade na Signatária simulada.
+
+O mesmo `DEFAULT` preenche cada duplicata histórica e gera o IUD de cada nova
+duplicata no INSERT de T2. A V8 preserva os UUIDs, dados de emissão, JSONB,
+timestamps, chaves estrangeiras e os processamentos existentes. Solicitações
+sem duplicata persistida seguem sem IUD atribuído. A ordem do backfill não
+tem significado comercial. O número é previsível e pode conter lacunas após
+rollback ou falha. Seu conteúdo não representa ordem de emissão ou data.
+
+O Hibernate 7.4 hidrata o IUD com `@Generated` na instância gerenciada após o
+INSERT. A anotação `@Immutable` na classe impede essa hidratação nessa versão.
+A imutabilidade é preservada nos atributos, com colunas não atualizáveis,
+dados JSONB marcados como imutáveis e ausência de setters. Alterações SQL por
+operadores privilegiados ficam fora dessa garantia.
+Uma tentativa revertida pode consumir o valor da sequência sem deixar
+duplicata ou conclusão. Após commit, o processamento referencia a mesma
+duplicata pelo UUID, e consulta, replay e recuperação conservam o IUD.
+Os contratos HTTP continuam usando os UUIDs. Consulte [origem documental
+e limites do IUD local](escrituracao-manual.md#identificador-único-da-duplicata--entrega-5442).
 
 ## Máquina de estados
 
@@ -74,7 +102,9 @@ transações usam o timeout configurado de execução:
    rollback, impedindo recuperação concorrente durante uma execução ativa.
 3. **T3 — falha:** começa após rollback de T2, bloqueia a linha e verifica estado e
    número e vigência da reserva antes de rejeitar, reagendar ou finalizar. Somente as duas constraints
-   comerciais conhecidas viram duplicidade de negócio. Nenhuma escrita continua
+   comerciais conhecidas viram duplicidade de negócio. Violações de unicidade
+   ou estrutura do IUD são erros técnicos permanentes na política atual, inclusive
+   se uma sequência restaurada em posição incorreta provocar colisão. Nenhuma escrita continua
    dentro de uma transação PostgreSQL abortada.
 
 As demais operações novas usam Spring Data JPA. O INSERT JDBC idempotente da
@@ -181,6 +211,10 @@ governa agendamento e expiração, sem Thread.sleep.
 
 O teste incremental aplica V1, insere um pedido e aplica V2 preservando conteúdo e
 checksum. O teste de persistência JPA também lê o formato JSON anterior.
+Na evolução para V8, Flyway e JDBC verificam os schemas históricos. Os contextos
+Spring exercitam o schema V8 com validação JPA habilitada. Os testes conferem
+hidratação após INSERT, concorrência, rollback, preservação dos dados históricos,
+reaplicação sem efeitos e estabilidade do IUD após reinício.
 
 Limitações deliberadas:
 

@@ -61,18 +61,18 @@ class OptInRdeHttpTests {
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
 
-    private record Ator(String token, UUID id, String cnpj) { }
-    private static final Ator FIN = new Ator("F".repeat(48), UUID.randomUUID(), "11222333000181");
+    record Ator(String token, UUID id, String cnpj) { }
+    static final Ator FIN = new Ator("F".repeat(48), UUID.randomUUID(), "11222333000181");
     private static final Ator OUTRO = new Ator("O".repeat(48), UUID.randomUUID(), "11444777000161");
     private static final Ator LEGADO = new Ator("L".repeat(48), FIN.id(), null);
-    private static final Ator SAC = new Ator("S".repeat(48), UUID.randomUUID(), "12ABC34501DE35");
-    private static final Ator FILIAL = new Ator("B".repeat(48), UUID.randomUUID(), "12ABC34501DF16");
+    static final Ator SAC = new Ator("S".repeat(48), UUID.randomUUID(), "12ABC34501DE35");
+    static final Ator FILIAL = new Ator("B".repeat(48), UUID.randomUUID(), "12ABC34501DF16");
     private static final Ator NUMERICO = new Ator("N".repeat(48), UUID.randomUUID(), "12345678000195");
-    private static final Instant AGORA = Instant.parse("2026-12-08T15:00:00.123456Z");
+    static final Instant AGORA = Instant.parse("2026-12-08T15:00:00.123456Z");
     private static final AtomicReference<Instant> RELOGIO = new AtomicReference<>(AGORA);
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private static final JsonMapper JSON = new JsonMapper();
-    private static final String ACEITAR = """
+    static final String ACEITAR = """
             {"data":{"aceiteRecusaOptin":"ACEITAR"}}
             """;
     private static final String PREFERIR_PROBLEMA = "application/problem+json, application/json;q=0.5";
@@ -85,6 +85,11 @@ class OptInRdeHttpTests {
 
     @DynamicPropertySource
     static void provisionar(DynamicPropertyRegistry r) {
+        provisionarParticipantesECatalogos(r);
+        r.add("signataria.opt-in.processamento.habilitado", () -> false);
+    }
+
+    static void provisionarParticipantesECatalogos(DynamicPropertyRegistry r) {
         token(r, 0, FIN, "financiador");
         token(r, 1, OUTRO, "financiador");
         token(r, 2, LEGADO, "financiador");
@@ -100,7 +105,6 @@ class OptInRdeHttpTests {
         anuencia(r, 6, FIN, NUMERICO, "ANO", "2026-12-31", "2026-12-31");
         impedimento(r, 0, FIN, "AUSENCIA_COMPROVADA");
         impedimento(r, 1, OUTRO, "IMPEDIMENTO_COMPROVADO");
-        r.add("signataria.opt-in.processamento.habilitado", () -> false);
     }
 
     @BeforeEach
@@ -552,11 +556,11 @@ class OptInRdeHttpTests {
         return resposta;
     }
 
-    private static String lista(Ator ator) { return LISTA.replace("{numeroDocumento}", ator.cnpj()); }
+    static String lista(Ator ator) { return LISTA.replace("{numeroDocumento}", ator.cnpj()); }
 
-    private static String rota(String caminho, String id) { return caminho.replace("{idOptIn}", id); }
+    static String rota(String caminho, String id) { return caminho.replace("{idOptIn}", id); }
 
-    private static String informe() { return informe(FIN, SAC, "ANUENCIA", "2026-12-08", "2026-12-10"); }
+    static String informe() { return informe(FIN, SAC, "ANUENCIA", "2026-12-08", "2026-12-10"); }
 
     private static String informe(Ator fin, Ator sac, String codigo, String inicio, String fim) {
         return """
@@ -572,7 +576,7 @@ class OptInRdeHttpTests {
                 """.formatted(fin.cnpj(), codigo, sac.cnpj(), inicio, fim);
     }
 
-    private static Sacador sacador(Ator ator, String nome) {
+    static Sacador sacador(Ator ator, String nome) {
         return new Sacador(ator.id(), new Cnpj(ator.cnpj()), nome, ExemploEscrituracao.endereco(), LocalDate.of(2025, 1, 1), true);
     }
 

@@ -216,3 +216,99 @@ Cada submissão aceita gera um novo comando, inclusive com conteúdo igual. `Ide
 ### Lacunas contratuais remanescentes
 
 Os schemas, headers oficiais, códigos HTTP, envelopes, enumeração de tipos de solicitação, correlação exata em `idUnicosolicitacao` e autorização de polling pelo Sacador dependem de evidência adicional. O relato de 36/37 caracteres e o momento oficial de disponibilidade de `idOptIn` também permanecem em aberto. A política civil de fuso e fim inclusivo, o significado dos filtros e os comportamentos de replay descritos aqui são hipóteses do simulador. O [guia de contratação](https://www.b3.com.br/pt_br/produtos-e-servicos/registro/registro-de-duplicatas/contratacao/) e a [página pública de Produção Assistida](https://content.b3.com.br/duplicatas-escriturais-producao-assistida/) contextualizam o fluxo, com contratos detalhados condicionados ao acesso ao pacote.
+
+## Reprodução no ambiente local
+
+1. Suba o PostgreSQL e aplique Flyway conforme o [guia do ambiente local](../infra/local/README.md). Use um banco local de demonstração. Cadastre o Sacador com UUID `20000000-0000-0000-0000-000000000002` e CNPJ `12ABC34501DE35`, habilitado e com início de operação igual ou anterior à data do exercício. Use o exemplo de INSERT e o procedimento de geração de tokens fictícios da [Escrituração Manual](escrituracao-manual.md#provisionamento-exclusivamente-local).
+2. Gere um token por participante e use somente seus hashes SHA-256 na configuração abaixo. As variáveis `RDE_HASH_FINANCIADOR` e `RDE_HASH_SACADOR` contêm os hashes. Os tokens opacos ficam com os clientes da demonstração. O Financiador corresponde ao UUID e CNPJ completos provisionados. O Sacador corresponde ao cadastro local.
+3. Acrescente a configuração ao arquivo local ignorado `duplicata-escritural-signataria-api/.env.signataria.local.yml`. As datas abaixo correspondem ao [Informe de exemplo](#informe). Para rodar em outra data, ajuste os limites dos dois catálogos e as datas do Informe em conjunto. Use vigência civil em aberto na data da jornada. Mantenha a data da anuência igual à do campo `dataAutorizacao` e anterior ou igual à data UTC do recebimento do Informe. O fim civil de 10 de dezembro em São Paulo corresponde ao limite exclusivo de 11 de dezembro às 03:00 UTC.
+
+```yaml
+signataria:
+  autenticacao-local:
+    tokens:
+      - sha256: "${RDE_HASH_FINANCIADOR}"
+        financiador-id: "20000000-0000-0000-0000-000000000001"
+        financiador-cnpj: "11222333000181"
+      - sha256: "${RDE_HASH_SACADOR}"
+        sacador-id: "20000000-0000-0000-0000-000000000002"
+  opt-in:
+    anuencias:
+      - financiador-id: "20000000-0000-0000-0000-000000000001"
+        financiador-cnpj: "11222333000181"
+        sacador-id: "20000000-0000-0000-0000-000000000002"
+        sacador-cnpj: "12ABC34501DE35"
+        codigo-autorizacao: "OPTIN-DEMO-001"
+        data-autorizacao: "2026-12-07"
+        abrangencia: AGENDA_ATIVA
+        inicio-vigencia: "2026-12-08T03:00:00Z"
+        fim-vigencia: "2026-12-11T03:00:00Z"
+    impedimentos:
+      - financiador-id: "20000000-0000-0000-0000-000000000001"
+        financiador-cnpj: "11222333000181"
+        sacador-cnpj-origem: "12ABC34501DF16"
+        situacao: AUSENCIA_COMPROVADA
+        referencia: "opt-out-demo-001"
+        valido-desde: "2026-12-08T03:00:00Z"
+        valido-ate: "2026-12-11T03:00:00Z"
+    processamento:
+      habilitado: true
+      polling: 1s
+      duracao-reserva: 60s
+      timeout-execucao: 10s
+      maximo-tentativas: 3
+      espera-segunda-tentativa: 5s
+      espera-terceira-tentativa: 30s
+```
+
+O fato de impedimento representa a raiz fictícia `12ABC345` e pode ter origem na filial do exemplo. A titularidade do Sacador e o acesso a Opt-ins continuam restritos ao estabelecimento completo. O limite do fato é exclusivo, assim como o fim interno da vigência. Habilite o agendador apenas no ambiente que deve consumir a fila.
+
+Com as variáveis de ambiente disponíveis para o processo, inicie a Signatária pelo Wrapper na raiz do repositório.
+
+```powershell
+.\gradlew.bat :duplicata-escritural-signataria-api:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=optional:file:./.env.signataria.local.yml"
+```
+
+Use o Swagger UI em `http://localhost:8081/swagger-ui.html` ou o OpenAPI em `http://localhost:8081/v3/api-docs`. No **Authorize**, informe o token fictício do papel correspondente à chamada. Em um cliente HTTP, envie `Authorization: Bearer <token-local>` e `Accept: application/json`. Envie `Content-Type: application/json` no Informe e na manifestação. A confirmação usa `{"data":{"aceiteRecusaOptin":"ACEITAR"}}`. O Opt-out usa corpo vazio, sem query.
+
+| Papel | Chamada | Efeito a observar |
+|---|---|---|
+| Financiador | `POST /opt/v2/opt-in/sacador` com o Informe de exemplo | `202`, recibo e `Location` |
+| Financiador | `GET <Location do Informe>` | Ao chegar a `"4"`, guarde `data[0].idUnicosolicitacao` como `idOptIn` |
+| Sacador | `GET /opt/v1/opt-in/consulta/12ABC34501DE35?codigoAutorizacao=OPTIN-DEMO-001` e `GET /opt/v1/opt-in/sacador/{idOptIn}` | Mesmo identificador nas duas respostas e `PENDENTE_APROVACAO` |
+| Sacador | `PATCH /sacador/v1/sacador/opt-in/{idOptIn}/aceite` e `GET <Location da confirmação>` | `202` no comando e `"4"` no acompanhamento com o mesmo Opt-in |
+| Financiador | `GET /opt/v1/opt-in/consulta/11222333000181?cnpjSacador=12ABC34501DE35` | `APROVADO_SACADOR` no item correspondente ao identificador |
+| Sacador | `PATCH /sacador/v1/sacador/opt-in/{idOptIn}/opt-out` e `GET <Location do Opt-out>` | `202` seguido de `"4"` quando a evidência favorável é aplicável |
+| Sacador | `GET /opt/v1/opt-in/sacador/{idOptIn}` | `CANCELADO_SACADOR` |
+
+Resolva cada `Location` em relação à URL da Signatária e acompanhe com a credencial de quem recebeu o recibo. Faça polling com intervalo de cerca de 1 segundo e prazo definido pelo cliente. A primeira consulta já pode ser terminal. `"1"` indica trabalho pendente ou reservado. `"2"` encerra o acompanhamento com o motivo público. Se vencer o prazo local, guarde o `Location` para continuar acompanhando. O prazo do cliente e o recibo `202` não determinam o instante do efeito. As respostas HTTP de sucesso usam `application/json`. Erros HTTP RDE usam `application/problem+json`. Ambos incluem `Cache-Control: no-store`.
+
+### Diagnóstico do processamento
+
+- Se o estado permanecer em `"1"`, confirme o perfil `local`, a habilitação do agendador, o acesso ao PostgreSQL e os tempos de polling, espera de retentativa e reserva. Uma reserva abandonada pode aguardar a expiração para ser recuperada.
+- Para `ANUENCIA_NAO_VALIDADA`, confira a correspondência das duas identidades completas, do código, da data e da vigência no catálogo independente. Para `CANCELAMENTO_NAO_PERMITIDO`, confira nos registros operacionais se o motivo foi a evidência de impedimento e verifique a raiz, o beneficiário, a situação e o período de validade no catálogo.
+- Os eventos `RECEBIMENTO`, `RESERVA`, `EXECUCAO` e `CONCLUSAO` registram o ciclo normal. `RECUPERACAO`, `RETENTATIVA`, `CONFLITO_CONCORRENTE`, `REJEICAO` e `FALHA_DEFINITIVA` distinguem os demais desfechos. Os campos estruturados incluem tipo de comando, UUID interno, tentativa e diagnóstico quando aplicável. Para correlacionar um recibo público com um UUID interno, use acesso operacional autorizado ao PostgreSQL local. Preserve os documentos e as credenciais dos participantes fora dos logs.
+
+## Revalidação pela futura Agenda
+
+A capacidade de Agenda deverá resolver a referência pública do Opt-in dentro da Signatária e carregar os dados correntes do agregado pela aplicação responsável antes de cada operação de acesso, inclusive por página. Use o Financiador autenticado (UUID e CNPJ), o Sacador da operação (UUID e CNPJ completo), a abrangência solicitada e um instante confiável para chamar `OptIn.autoriza()`. O agregado exige aprovação efetivada, abrangência compatível e vigência ativa. O início da vigência e a efetivação da aprovação são inclusivos. O fim da vigência e a efetivação do cancelamento já bloqueiam o acesso. `APROVADO_SACADOR` é uma projeção de transporte e também pode aparecer com vigência futura. A futura implementação deverá definir como manter a checagem consistente com a leitura ou materialização da Agenda sob cancelamento concorrente.
+
+## Rastreabilidade da validação
+
+| Garantia | Componente responsável | Evidência existente | Cobertura e limite |
+|---|---|---|---|
+| Identidade autenticada por papel, UUID e estabelecimento | Segurança local, `IdentidadeOptIn` e serviços | `OptInRdeHttpTests.segurancaDistingueCredencialInvalidaPapelEDocumentoRde` | HTTP com credenciais fictícias. |
+| Anuência independente, ausente ou divergente | `FonteAnuenciaOptIn`, `OptIn` e worker | `ProcessamentoInformeOptInTests.rejeitaSemRetryOuEfeitoQuandoAnuenciaOuRegraDeNegocioFalha`, `OptInTests.rejeitaAnuenciaQueNaoCobreIntegralmenteOInforme` | PostgreSQL e domínio. Catálogo local provisionado. |
+| Confirmação expressa, descoberta e acompanhamento automáticos | Controllers RDE, serviços e `AgendadorProcessamentoOptIn` | `OptInRdeAgendadorHttpTests.percorreCicloPorHttpComProcessamentoAutomatico` | HTTP real e PostgreSQL. O polling pode observar conclusão na primeira leitura. |
+| Recusa e Opt-out pelos dois papéis | `OptIn` e worker | `OptInRdeHttpTests.recusaConcluiEConfirmacaoPosteriorEhRejeitadaPeloWorker`, `OptInRdeHttpTests.bloqueioNaRaizImpedeSacadorMasBeneficiarioPodeCancelar`, cenário automático do Sacador | HTTP. Os caminhos alternativos usam acionamento controlado do worker. |
+| Impedimento por raiz, evidência inaplicável e auditoria | `FonteImpedimentoOptOut`, `ImpedimentoOptOut` e repositório de processamento | `ConfiguracaoInformeOptInTests.fontePorRaizConsideraFatoDeOutraFilialSomenteNoIntervaloProvisionado`, `ProcessamentoInformeOptInTests.optOutSacadorRejeitaEvidenciaAusenteInaplicavelOuDesfavoravel`, cenário automático | Catálogo e PostgreSQL. Cancelamentos anteriores à V6 têm auditoria limitada. |
+| Acesso pela identidade de estabelecimento e vigência efetiva | `OptIn.autoriza()` e persistência do agregado | `OptInTests.exigeBeneficiarioSacadorCompletoEAbrangenciaAutorizadaNaConsulta`, `PersistenciaOptInTests.preservaAprovacaoEAutorizacaoNasFronteirasTemporais`, `preservaFronteiraInicialDaVigenciaQuandoAprovacaoOcorreAntes` e `preservaCancelamentoEfetivadoESuasFronteiras` na mesma suíte | Unidade e PostgreSQL. A futura Agenda ainda deve integrar essa verificação. |
+| Prazo da manifestação, vigência encerrada e projeção civil | `OptIn`, worker e mapeamento HTTP | `ProcessamentoInformeOptInTests.manifestacaoForaDaJanelaOuEfeitoForaDaVigenciaSaoRejeitados`, `OptInRdeHttpTests.vigenciaFuturaEManifestacaoTempestivaEfetivadaAposJanela` | PostgreSQL e HTTP. A projeção civil perde a granularidade de registros históricos com horário. |
+| Disputa pela reserva e releitura após conflito | `RepositorioProcessamentoOptIn`, versão de `OptIn` e worker | `ProcessamentoInformeOptInTests.duasInstanciasDisputandoComandoObtemUmaSoReserva` e `concorrenciaReverteVersaoObsoletaEReavaliaComAgregadoAtual` na mesma suíte | PostgreSQL com transações concorrentes. |
+| Atomicidade do efeito, auditoria e conclusão | Worker e repositórios | `ProcessamentoInformeOptInTests.expirarReservaAposAtualizarOptInReverteOsOutrosComandos` e `falhaTecnicaDepoisDaGravacaoDaAuditoriaReverteCancelamentoEResultado` na mesma suíte | PostgreSQL com falhas induzidas. O cenário automático observa o caminho bem-sucedido. |
+| Recuperação, retentativa, falha terminal e executor obsoleto | Worker, política e fila durável | `ProcessamentoInformeOptInTests.reinicioDaAplicacaoRecuperaReservaDuravelAbandonada`, `reservaExpiraDentroDaExecucaoEReverteEfeitosAntesDeRecuperar` e `falhaTransitoriaPersistenteEsgotaTentativasSemEfeitoParcial` na mesma suíte | Reinício de contextos e PostgreSQL real. A suíte aciona o worker de modo controlado após reinício. |
+| Efeito único do mesmo comando e referências públicas estáveis | Fila, `ReciboOptIn` e referências V7 | Teste de reinício, cenário automático e `OptInRdeHttpTests.reenvioIgualGeraOutroProtocoloEAceitaEfeitoSeparado` | PostgreSQL e HTTP. Submissões separadas continuam independentes. |
+| Isolamento HTTP e paginação consistente | `ServicoConsultaOptIn` e consultas dos repositórios | `OptInRdeHttpTests.filtraEstabelecimentoAntesDaPaginacaoEIsolaRecibos` e `paginaEContagemCompartilhamSnapshotSobEscritaConcorrente` na mesma suíte | HTTP e PostgreSQL. Cada página tem seu próprio snapshot. |
+| Formatos, segurança e OpenAPI das sete rotas | Controllers, DTOs, `PadroesRde`, `ErrosRde` e configuração OpenAPI | `OptInRdeHttpTests.negociaRepresentacaoNosTresGets`, `OpenApiHttpTests.preservaSeteOperacoesLegadasEDocumentaRotasRdeComBearerLocal` | Contrato local observado. Lacunas de schema oficial descritas acima. |
+| Migrations e dados preexistentes | Flyway V4 a V7 | `MigracaoComandosOptInTests.aplicaV6SobreV5PreservandoLinhasEChecksums` com evolução subsequente à V7 | PostgreSQL com históricos, checksums e referências preservadas. |
+| Diagnóstico operacional e erros seguros | Worker e mapeamento RDE | Logs do cenário automático e de `ProcessamentoInformeOptInTests`, `OptInRdeHttpTests.rejeicaoDeAnuenciaEFalhaTecnicaSaoDistintas` | Eventos de sucesso e de falha observados nos logs. Desfechos adversos verificados por HTTP. |

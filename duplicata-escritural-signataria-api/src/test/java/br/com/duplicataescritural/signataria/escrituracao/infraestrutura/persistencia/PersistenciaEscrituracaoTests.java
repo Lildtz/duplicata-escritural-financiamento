@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -8,6 +9,7 @@ import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscri
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -26,6 +29,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 @Testcontainers
 @SpringBootTest(properties = "signataria.escrituracao.processamento.habilitado=false")
@@ -99,6 +103,38 @@ class PersistenciaEscrituracaoTests {
         assertThat(concluido.dados()).isEqualTo(recuperado.dados());
         assertThat(concluido.sacadorNoRecebimento()).isEqualTo(recuperado.sacadorNoRecebimento());
         assertThat(duplicatas.findById(concluido.idDuplicata()).orElseThrow().dados()).isEqualTo(recuperado.dados());
+    }
+
+    @Test
+    void hidrataIudNoSaveAndFlushEConservaAReferenciaEmOutraTransacao() {
+        var sacador = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
+        var pedido = servico.receber(sacador.fotografia(), new ChaveIdempotencia("iud-jpa"), ExemploEscrituracao.dados());
+        var nova = Duplicata.escriturar(pedido, Instant.now());
+        assertThat(nova.id()).isNotNull();
+        assertThat(nova.iud()).isNull();
+
+        var iud = new TransactionTemplate(transactionManager).execute(status -> {
+            var gerenciada = duplicatas.saveAndFlush(nova);
+            assertThat(gerenciada.id()).isEqualTo(nova.id());
+            assertThat(gerenciada.iud()).matches("0[0-9]{19}");
+            return gerenciada.iud();
+        });
+
+        assertThat(duplicatas.findById(nova.id()).orElseThrow().iud()).isEqualTo(iud);
+        verificarIudInvalido(nova.id(), null, "23502");
+        verificarIudInvalido(nova.id(), "1234567890123456789", "23514");
+        verificarIudInvalido(nova.id(), "0000000000000000000１", "23514");
+        duplicatas.saveAndFlush(nova);
+        assertThat(duplicatas.findById(nova.id()).orElseThrow().iud()).isEqualTo(iud);
+    }
+
+    private void verificarIudInvalido(UUID id, String iud, String sqlState) {
+        var falha = catchThrowableOfType(DataIntegrityViolationException.class, () ->
+                jdbc.sql("UPDATE escrituradora.duplicata SET iud = :iud WHERE id = :id")
+                        .param("iud", iud, java.sql.Types.VARCHAR).param("id", id).update());
+        assertThat(falha).isNotNull();
+        assertThat(falha.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class,
+                causa -> assertThat(causa.getSQLState()).isEqualTo(sqlState));
     }
 
     @Test

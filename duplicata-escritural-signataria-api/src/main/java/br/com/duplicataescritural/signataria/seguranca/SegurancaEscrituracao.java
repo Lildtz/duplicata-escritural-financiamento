@@ -8,19 +8,51 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.firewall.HttpStatusRequestRejectedHandler;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import static br.com.duplicataescritural.signataria.registro.optin.api.RotasOptIn.*;
 
 @Configuration(proxyBeanMethods = false)
 public class SegurancaEscrituracao {
+    private static final PathPatternRequestMatcher.Builder CAMINHOS = PathPatternRequestMatcher.withDefaults();
+    private static final RequestMatcher RDE_FINANCIADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.POST, INFORME),
+            CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_FINANCIADOR));
+    private static final RequestMatcher RDE_SACADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, DETALHE),
+            CAMINHOS.matcher(HttpMethod.PATCH, ACEITE), CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_SACADOR));
+    private static final RequestMatcher RDE_AMBOS = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, LISTA),
+            CAMINHOS.matcher(HttpMethod.GET, PROCESSAMENTOS));
+    static final RequestMatcher RDE = new OrRequestMatcher(RDE_FINANCIADOR, RDE_SACADOR, RDE_AMBOS);
+
+    @Bean
+    @Profile("local")
+    WebSecurityCustomizer rejeicaoDeCaminhoRde() {
+        var padrao = new HttpStatusRequestRejectedHandler();
+        return web -> web.requestRejectedHandler((request, response, falha) -> {
+            var caminho = request.getRequestURI().substring(request.getContextPath().length());
+            if (caminho.startsWith("/opt/") || caminho.startsWith("/sacador/v1/sacador/opt-in/")
+                    || caminho.equals(PROCESSAMENTOS)) {
+                response.setHeader("Cache-Control", "no-store");
+                erro(response, 400);
+            } else {
+                padrao.handle(request, response, falha);
+            }
+        });
+    }
 
     @Bean
     SecurityFilterChain seguranca(HttpSecurity http, Environment environment, SacadorRepository sacadores) throws Exception {
@@ -40,6 +72,9 @@ public class SegurancaEscrituracao {
                     requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                             .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
                     if (local) {
+                        requests.requestMatchers(RDE_FINANCIADOR).hasAuthority("FINANCIADOR_LOCAL")
+                                .requestMatchers(RDE_SACADOR).hasAuthority("SACADOR_LOCAL")
+                                .requestMatchers(RDE_AMBOS).hasAnyAuthority("SACADOR_LOCAL", "FINANCIADOR_LOCAL");
                         requests.requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/swagger-config",
                                 "/swagger-ui.html", "/swagger-ui/**").permitAll();
                         requests.requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/*")
@@ -74,6 +109,7 @@ public class SegurancaEscrituracao {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
         String titulo = switch (status) {
+            case 400 -> "Requisição inválida";
             case 401 -> "Autenticação necessária";
             case 403 -> "Acesso não permitido";
             case 500 -> "Erro interno";

@@ -1,18 +1,18 @@
 # Opt-in RDE para Agenda Online
 
-A Signatária simula o Opt-in para um Agente Financiador específico e um Sacador pessoa jurídica local. O subconjunto cobre CNPJ completo, Agenda ativa, sem recorrência, sem seleção de Sacados, vigência explícita e confirmação expressa. As entregas 5.4.3.1 e 5.4.3.2 estabelecem o domínio de Registro, sua persistência e a identidade local dos participantes. A 5.4.3.3 acrescenta o Informe assíncrono durável pelo Financiador. A 5.4.3.4 usa a mesma fila para confirmação e recusa pelo Sacador e Opt-out pelo Sacador ou pelo Financiador beneficiário. O contrato local de `consultarecebiveis` mantém seus consumidores e suas autorizações têm ciclo de vida próprio.
+A Signatária simula o Opt-in para um Agente Financiador específico e um Sacador pessoa jurídica local. O subconjunto cobre CNPJ completo, Agenda ativa, sem recorrência, sem seleção de Sacados, vigência explícita e confirmação expressa. As entregas 5.4.3.1 e 5.4.3.2 estabelecem o domínio de Registro, sua persistência e a identidade local dos participantes. A 5.4.3.3 acrescenta o Informe assíncrono durável pelo Financiador. A 5.4.3.4 usa a mesma fila para confirmação e recusa pelo Sacador e Opt-out pelo Sacador ou pelo Financiador beneficiário. As entregas 5.4.3.5.1 e 5.4.3.5.2 especificam e disponibilizam os sete contratos HTTP locais descritos abaixo. O contrato de `consultarecebiveis` mantém seus consumidores e suas autorizações têm ciclo de vida próprio.
 
 ## Referências e nível de evidência
 
 | Referência oficial | Versão, data e trechos usados |
 |---|---|
-| Manual de Operações de Duplicata Escritural da B3 (MO) | V5.1, 03/08/2026. §§ 8.1.1–8.1.6, pp. 51–55, § 8.2.1, pp. 59–61, e § 8.3.4, pp. 82–83. [Manual de Operações](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=50) |
+| Manual de Operações de Duplicata Escritural da B3 (MO) | V5.1, 03/08/2026. Histórico, pp. 5–6, integração e autenticação, §§ 5–6, pp. 15–17, §§ 8.1.1–8.1.6, pp. 51–55, §§ 8.2.1–8.2.2, pp. 59–61, e § 8.3.4, pp. 82–83. [Manual de Operações](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=50) |
 | Manual de Normas de Duplicata Escritural da B3 (MN) | Vigente desde 30/06/2026 na edição consultada. Arts. 39–40, pp. 27–28, art. 50, p. 36, e art. 54, p. 38. [Manual de Normas](https://www.b3.com.br/data/files/A4/93/09/70/05510A1094DCD8F9AC094EA8/Manual%20de%20Normas%20de%20Duplicata%20Escritural%20-%2030062026%201.pdf#page=27) |
 | Catálogo de APIs da B3 | Famílias RDE Opt-In, Gerenciamento de Opt-in pelo Sacador, Consulta de Processamentos e Agenda, listadas como `1.0.0-rc1`. A consulta foi ao catálogo público. Os schemas exigiam acesso ao pacote e ficaram sem verificação. [Catálogo de APIs](https://developers.b3.com.br/apis?tag=DUPLICATA+ESCRITURAL) |
 | Resolução BCB nº 339 | 24/08/2023, texto consolidado consultado com atualização de 29/12/2025. Arts. 26, III, e 30, § 1º, III. [Resolução BCB nº 339](https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=339&tipo=Resolu%C3%A7%C3%A3o+BCB) |
 | Convenção de Duplicatas Escriturais | Edição de 29/11/2024. §§ 5.9 e 6.3–6.6, a partir da p. 158 do PDF. [Convenção](https://www.bcb.gov.br/content/estabilidadefinanceira/spb_docs/convencoes/Conven%C3%A7%C3%A3o%20entre%20Entidades%20Registradoras%2C%20Deposit%C3%A1rios%20Centrais%20e%20Escrituradores%20-%20Duplicatas%20Escriturais.pdf#page=158) |
 
-As tabelas abaixo registram os nomes e valores documentados no MO. A publicação HTTP depende da revisão do contrato de transporte e das lacunas indicadas ao final.
+As tabelas de referência registram nomes e valores documentados no MO. A seção HTTP descreve as decisões aprovadas para o simulador. O catálogo público indica o pacote de acesso necessário para consultar os schemas. A OpenAPI local descreve a interface da Signatária simulada.
 
 ## Operações de referência
 
@@ -31,7 +31,7 @@ As tabelas abaixo registram os nomes e valores documentados no MO. A publicaçã
 
 | Informação | Contrato descrito no MO |
 |---|---|
-| Partes | O informe traz `dadosInteressado` e `dadosSacador`. O subconjunto usa CNPJ completo e `indicadorCnpjBase=N`. O adaptador futuro deve vincular a identidade autenticada ao documento de negócio. § 8.1.1. |
+| Partes | O informe traz `dadosInteressado` e `dadosSacador`. O subconjunto usa CNPJ completo e `indicadorCnpjBase=N`. O adaptador verifica a correspondência do documento de negócio com a identidade autenticada. § 8.1.1. |
 | Anuência | `codigoAutorizacao` (String de comprimento 40 na tabela), `dataAutorizacao` (data) e `parametrosOptIn`. O código identifica a autorização informada. § 8.1.1. |
 | Escopo e vigência | A requisição descreve `abrangenciaAgenda=ATIVA` e `frequenciaAgenda=SEM_RECORRENCIA` para o subconjunto. `vigenciaOptin` com `dataInicioVigencia` e `dataFimVigencia` consta como opcional no MO e é explícita no subconjunto local. `dadosSacadosAbrangidos` é opcional. As respostas listam `ATIVAS`, `ENCERRADAS` e `TODAS` e grafam as datas como `dataInicialVigencia` e `dataFinalVigencia`. §§ 8.1.1–8.1.3. |
 | Opt-in | `idOptIn` é a referência externa na consulta individual e nos comandos. As consultas descrevem `statusOptIn` com `PENDENTE_APROVACAO`, `PRE-CONFIRMADO`, `APROVADO_SACADOR`, `RECUSADO_SACADOR`, `CANCELADO_SACADOR`, `CANCELADO_FINANCIADOR` e `VENCIDO`. §§ 8.1.2–8.1.6. |
@@ -40,12 +40,12 @@ As tabelas abaixo registram os nomes e valores documentados no MO. A publicaçã
 
 ## Fluxo e políticas internas
 
-1. O Financiador autenticado informa uma anuência específica. O agregado nasce pendente após receber evidência simulada e independente que vincula código, data, partes e parâmetros. O código de autorização identifica a anuência. A futura deduplicação do transporte terá contrato próprio.
+1. O Financiador autenticado informa uma anuência específica. O agregado nasce pendente após receber evidência simulada e independente que vincula código, data, partes e parâmetros. O código de autorização identifica a anuência e pode aparecer em vários informes.
 2. O Sacador correspondente aceita ou recusa. O domínio recebe o instante do informe, o limite da manifestação, os instantes da manifestação e da efetivação e os limites da vigência. A manifestação vale no intervalo `[informe, limite)`. O efeito ocorre a partir da manifestação e antes do fim da vigência, inclusive quando a manifestação foi tempestiva e o efeito acontece após seu limite. A data da anuência deve ser anterior ou igual à data UTC do informe. Esses limites são políticas internas até a confirmação do contrato.
 3. O domínio usa `PENDENTE`, `APROVADO`, `RECUSADO` e `CANCELADO`. Ele distingue aprovação efetivada, processamento e acesso à Agenda. A autorização exige aprovação já efetivada, vigência `[início, fim)`, beneficiário exato, Sacador com UUID e CNPJ completo correspondentes, abrangência compatível e ausência de cancelamento efetivado. O vencimento é avaliado no instante recebido. O UUID interno e a identidade externa opaca são campos separados.
 4. O cancelamento efetivado encerra o acesso naquele instante. Para o Sacador, a evidência de ausência de impedimento deve corresponder ao Financiador, à raiz do CNPJ do Sacador e, por política interna, ao instante exato da efetivação. Um impedimento comprovado abrange as filiais da raiz correspondente. Informação ausente ou indeterminada impede o cancelamento pelo Sacador. O Financiador beneficiário pode cancelar pela própria operação. A retomada de acesso exige novo Opt-in. [Manual de Normas, arts. 39–40, 50 e 54](https://www.b3.com.br/data/files/A4/93/09/70/05510A1094DCD8F9AC094EA8/Manual%20de%20Normas%20de%20Duplicata%20Escritural%20-%2030062026%201.pdf#page=27)
 
-O subconjunto adia pré-confirmação, recorrência, Agenda histórica, acesso por CNPJ base ou por Sacados selecionados, Opt-in de Titular, intermediação, ciclo de contratos e materialização de Agenda. Os comandos RDE desta etapa têm entrada interna no perfil `local`. O transporte depende das lacunas registradas ao final.
+O subconjunto adia pré-confirmação, recorrência, Agenda histórica, acesso por CNPJ base ou por Sacados selecionados, Opt-in de Titular, intermediação, ciclo de contratos e materialização de Agenda. A entrada HTTP e os comandos RDE estão disponíveis no perfil `local`.
 
 ## Persistência e identidade local
 
@@ -97,12 +97,122 @@ O relógio da aplicação fornece os instantes operacionais truncados para micro
 
 No perfil `local`, habilite o agendador com `signataria.opt-in.processamento.habilitado=true`. O worker nasce desabilitado. O polling padrão é de `1s`, com reserva de `60s`, timeout transacional de `10s` e até três tentativas. Os atrasos padrão são de `5s` e `30s` (`espera-segunda-tentativa` e `espera-terceira-tentativa`). Logs correlacionam os eventos pelo tipo de comando, UUID interno e número de tentativa. Estados, diagnósticos, identificadores internos e políticas temporais pertencem ao simulador.
 
-## Lacunas para a revisão HTTP
+## Interface HTTP da Signatária simulada
 
-| Lacuna no material consultado | Decisão futura |
+As seis rotas de Opt-in e Opt-out acima seguem os métodos e caminhos do MO §§ 8.1.1–8.1.6. A sétima é a consulta genérica de processamento do § 8.3.4, cujo histórico v4.13 menciona aplicação a várias funcionalidades. A semântica de leitura imediata, a permissão do Sacador para seus próprios comandos e o envelope de acompanhamento são decisões locais. A consulta específica de processamento de Agenda (§ 8.2.2) tem outro escopo.
+
+| Operação | Titularidade e resposta local |
 |---|---|
-| Os recibos do informe e do aceite não estão detalhados. Códigos HTTP, headers, erros e repetição de comandos exigem confirmação. | Verificar os schemas e a documentação do transporte antes de publicar DTOs ou testes de contrato. |
-| As tabelas de consulta vinculam `idOptIn` à geração de Agenda, enquanto outros comandos o requerem. O comprimento indicado para o campo difere entre Opt-in e Agenda. | Confirmar momento de atribuição, formato e correlação com o processamento. Manter a identidade externa opaca no domínio. |
-| As requisições e respostas descrevem valores diferentes para abrangência. As tabelas do manual não bastam para confirmar todos os formatos, enums e campos obrigatórios. | Mapear por operação após validação, preservando as diferenças verificadas. |
-| O acompanhamento genérico não demonstra como correlacionar todos os comandos nem a visibilidade do progresso para o Sacador. | Confirmar identificador, perfis, filtros, estados observáveis e efeito das rejeições posteriores. |
-| O MO traz a janela de 24 horas, com lacunas sobre fronteiras, fuso e efeito posterior. O MN, art. 40, § 2º, descreve processamento imediato do Opt-out pelo Sacador sem contrato vigente, e o MO descreve a chamada assíncrona. | Confirmar a relação entre recibo e efeito. O art. 40, § 3º, trata de consultas futuras. O acesso a uma Agenda já materializada exige revisão contratual e revalidação da autorização conforme a política do projeto. |
+| `POST /opt/v2/opt-in/sacador` | Financiador provisionado. `dadosInteressado` deve ser o próprio documento autenticado. O Sacador informado deve estar habilitado localmente. Retorna `202` após gravar o comando. |
+| `GET /opt/v1/opt-in/consulta/{numeroDocumento}` | Financiador ou Sacador pelo próprio CNPJ. Retorna `200` com a página do conjunto visível. O Financiador pode delimitar a contraparte por `cnpjSacador`. |
+| `GET /opt/v1/opt-in/sacador/{idOptIn}` | Sacador titular. Retorna `200` com `data` como objeto, `numeroDocumentoFinan` e `meta.dataHoraProcessamento` do Informe original. |
+| `PATCH /sacador/v1/sacador/opt-in/{idOptIn}/aceite` | Sacador titular. Retorna `202` para `ACEITAR` sem motivo ou `RECUSAR` com motivo `NAO_AUTORIZADO` ou `PARAMETROS_INCORRETOS`. |
+| `PATCH /sacador/v1/sacador/opt-in/{idOptIn}/opt-out` | Sacador titular, corpo vazio. Retorna `202`. O worker apura impedimento. |
+| `PATCH /opt/v1/financiador/opt-in/{idOptIn}/opt-out` | Financiador beneficiário, corpo vazio. Retorna `202`. O worker aplica o cancelamento pelo beneficiário. |
+| `GET /solicitacao/v1/processamentos?idProcessamento={id}` | Solicitante original, verificado por tipo do comando, papel, UUID e CNPJ completo. Retorna `200` com array de zero ou um item. A contraparte pode consultar o Opt-in conforme seu papel. A leitura do recibo é restrita ao solicitante. |
+
+Use `Authorization: Bearer <token-local>`. Financiador RDE exige documento provisionado. CNPJ é uma string canônica de estabelecimento, numérica ou alfanumérica com dígitos verificadores válidos. Na entrada HTTP o documento completo tem 14 caracteres. Os comandos com JSON exigem `Content-Type: application/json`. GETs e Opt-outs têm corpo vazio. Os endpoints emitem `Cache-Control: no-store`. `401` inclui `WWW-Authenticate: Bearer`. A autenticação por token opaco é local. O MO §§ 5–6 descreve a integração e autenticação da B3.
+
+O Informe exige `ATIVA`, `N` para `indicadorCnpjBase`, `SEM_RECORRENCIA` e datas explícitas. A frequência obrigatória segue a tabela de § 8.1.1. O histórico v4.2 menciona remoção do campo, e o schema oficial permanece inacessível nesta revisão. A obrigatoriedade da vigência é local. A interface rejeita CPF, raiz como parâmetro de escopo, seleção de Sacados, campos extras, propriedades duplicadas, coerção de tipos, `null` explícito, recorrência e abrangências além do subconjunto.
+
+### Exemplos locais
+
+Os exemplos abaixo descrevem o transporte do simulador. Os manuais públicos fornecem tabelas e exemplos pontuais de data e hora.
+
+#### Informe
+
+```json
+{
+  "data": {
+    "dadosInteressado": {"tipoDocumento": "CNPJ", "numeroDocumento": "11222333000181"},
+    "codigoAutorizacao": "OPTIN-DEMO-001",
+    "dataAutorizacao": "2026-12-07",
+    "parametrosOptIn": {
+      "dadosSacador": {"tipoDocumento": "CNPJ", "numeroDocumento": "12ABC34501DE35", "indicadorCnpjBase": "N"},
+      "abrangenciaAgenda": "ATIVA",
+      "frequenciaAgenda": "SEM_RECORRENCIA",
+      "vigenciaOptin": {"dataInicioVigencia": "2026-12-08", "dataFimVigencia": "2026-12-10"}
+    }
+  }
+}
+```
+
+#### Confirmação e recusa
+
+```json
+{"data":{"aceiteRecusaOptin":"ACEITAR"}}
+```
+
+```json
+{"data":{"aceiteRecusaOptin":"RECUSAR","motivoRecusaOptin":"PARAMETROS_INCORRETOS"}}
+```
+
+Recibo `202` com `Location: /solicitacao/v1/processamentos?idProcessamento=q7K2fN4mX6DdA9sY3wQp`. Informe e aceite reutilizam o envelope descrito para Opt-out por decisão local. Os dois horários do recibo vêm da mesma gravação durável.
+
+```json
+{
+  "data": {"idProcessamento": "q7K2fN4mX6DdA9sY3wQp", "dataHoraProcessamento": "2026-12-08T15:00:00Z"},
+  "meta": {"requestDateTime": "2026-12-08T15:00:00Z"}
+}
+```
+
+#### Processamento do Informe concluído
+
+```json
+{
+  "data": [{
+    "idProcessamento": "q7K2fN4mX6DdA9sY3wQp",
+    "tipoSolicitacao": "OPT_IN",
+    "status": "4",
+    "dataHoraCriacao": "2026-12-08T15:00:00Z",
+    "dataHoraConclusao": "2026-12-08T15:00:01Z",
+    "idUnicosolicitacao": "4d7bb724-7098-463f-9cb2-2959be3b481e"
+  }]
+}
+```
+
+#### Listagem após a criação do Opt-in
+
+```json
+{
+  "data": [{
+    "numeroDocumentoFinanciador": "11222333000181",
+    "idOptIn": "4d7bb724-7098-463f-9cb2-2959be3b481e",
+    "parametrosOptIn": {
+      "dataAutorizacao": "2026-12-07", "codigoAutorizacao": "OPTIN-DEMO-001",
+      "statusOptIn": "PENDENTE_APROVACAO", "descricaoStatus": "Pendente de aprovação",
+      "indicadorCnpjBase": "N", "frequenciaAgenda": "SEM_RECORRENCIA", "abrangenciaAgenda": "ATIVAS",
+      "vigenciaOptIn": {"dataInicialVigencia": "2026-12-08", "dataFinalVigencia": "2026-12-10"}
+    }
+  }],
+  "meta": {"requestDateTime": "2026-12-08T15:00:02Z", "totalPaginas": 1, "tamanhoPagina": 20, "pagina": 1, "totalRegistros": 1}
+}
+```
+
+No detalhe, `data` é o objeto do item, com `numeroDocumentoFinan` no lugar de `numeroDocumentoFinanciador`. O metadado do detalhe é `{"dataHoraProcessamento":"2026-12-08T15:00:00Z"}`. Preservam-se também `ATIVA` na entrada e `ATIVAS` na saída, `vigenciaOptin` e `vigenciaOptIn`, `dataInicioVigencia` e `dataInicialVigencia`, `dataFimVigencia` e `dataFinalVigencia`.
+
+### Referências públicas e paginação
+
+V7 atribui ao processamento uma referência pública aleatória de 20 caracteres no alfabeto `[A-Za-z0-9_-]`, única e sensível a caixa. A geração usa UUID aleatório e codificação Base64 URL no PostgreSQL. A restrição única impede o reaproveitamento em caso de colisão. O recibo só sai após a transação de recebimento. Reserva e retentativa preservam a referência. A identidade interna continua UUID.
+
+O worker atribui `idOptIn` público de 36 caracteres em formato UUID ao criar o agregado. A referência difere do UUID interno e fica visível junto à conclusão do Informe. O Sacador pode descobri-la antes de qualquer solicitação de Agenda. O MO informa 36 caracteres em §§ 8.1.2–8.1.3 e 37 no campo `idOptin` de § 8.2.1. Há também tensão entre o momento de preenchimento descrito nas consultas e a exigência da referência para solicitar Agenda. O formato, o momento da atribuição e a correlação por `idUnicosolicitacao` são decisões locais. O caminho aceita referência opaca de 1 a 37 caracteres URI não reservados, com comparação sensível a caixa e proteção contra segmentos de navegação. A V7 preenche referências históricas ausentes, preserva as existentes e interrompe a migração se encontrar referência incompatível com o caminho.
+
+A listagem aceita `pagina` e `tamanhoPagina`, com padrões 1 e 20 e máximo de 100 registros. `idProcessamento` restringe ao Informe concluído do Financiador autenticado. `cnpjSacador` restringe pelo estabelecimento exato. `codigoAutorizacao` compara o código textual, `dataFinal` compara a data civil final, e `razaoSocialSacador` compara o nome local atual sem diferença de caixa. `frequencia` aceita `SEM_RECORRENCIA` e `abrangencia` aceita `ATIVA`. A grafia do filtro de abrangência, a entrada `pagina` e a semântica de nome e ordenação são decisões locais. Parâmetros desconhecidos ou duplicados são rejeitados.
+
+Autorização e filtros precedem contagem e paginação. A ordem é `informado_em DESC, id DESC`. Uma instrução SQL compartilha o snapshot entre página e totais. Páginas além do fim retornam `data: []` e os totais reais. Cada GET observa seu próprio snapshot. O item da listagem não inclui o CNPJ do Sacador. O futuro adapter do Banco DUP deve fornecer `cnpjSacador` quando buscar o conjunto daquele estabelecimento e tratar a possibilidade de múltiplos Opt-ins.
+
+### Estados, erros e repetição
+
+O Opt-in projeta `PENDENTE_APROVACAO`, `APROVADO_SACADOR`, `RECUSADO_SACADOR`, `CANCELADO_SACADOR`, `CANCELADO_FINANCIADOR` e `VENCIDO`. O motivo textual distingue aprovação com vigência futura e pendência com janela de manifestação encerrada. Fim da vigência projeta `VENCIDO` para pendente ou aprovado. Recusa e cancelamento preservam os estados históricos. A projeção usa um instante por resposta.
+
+No acompanhamento, `status` opcional aceita as strings `"1"` a `"4"`. Pendente e em execução projetam `"1"`, rejeitado ou falha definitiva projetam `"2"`, e concluído projeta `"4"`. O simulador admite `"3"` como filtro, com resultado vazio. Processamento próprio com filtro divergente devolve também `data: []`. `tipoSolicitacao` identifica `OPT_IN`, `CONFIRMACAO_OPT_IN`, `RECUSA_OPT_IN`, `OPT_OUT_SACADOR` ou `OPT_OUT_FINANCIADOR`. `dataHoraConclusao` só aparece no terminal, `idUnicosolicitacao` só no sucesso e `resultado` só no desfecho adverso. Recusa efetivada é sucesso da execução.
+
+Falhas síncronas usam `application/problem+json` com `status` e `title` fixos. Entrada inválida retorna `400`, credencial inválida `401`, acesso negado `403`, recurso ausente ou alheio `404`, representação incompatível `406`, mídia incompatível `415`, falha inesperada `500` e indisponibilidade transitória `503`. O `404` de objeto alheio usa o mesmo corpo de ausência. Rejeições após recibo aparecem como `200` no acompanhamento, com motivo local `ANUENCIA_NAO_VALIDADA`, `PARTICIPANTE_INDISPONIVEL`, `DADOS_NAO_VALIDOS`, `OPERACAO_NAO_PERMITIDA`, `PRAZO_DE_MANIFESTACAO_ENCERRADO`, `VIGENCIA_ENCERRADA` ou `CANCELAMENTO_NAO_PERMITIDO`. Falhas terminais usam `FALHA_TECNICA` com `PROCESSAMENTO_INDISPONIVEL`. A política mantém detalhes de reserva, evidência e diagnóstico interno fora do transporte.
+
+A conversão da vigência civil usa explicitamente `America/Sao_Paulo`. O início é o primeiro instante da data inicial e o limite exclusivo é o primeiro instante do dia após a data final. A projeção de históricos usa as datas civis atingidas por seus instantes originais e pode perder granularidade. Instantes HTTP usam UTC RFC 3339 com segundos, truncados para exibição. O domínio mantém microssegundos, a janela de manifestação e o corte de acesso na efetivação. O MO descreve o Opt-out como assíncrono e o MN art. 40, § 2º, descreve processamento imediato na situação cabível. A fila local concretiza o efeito no commit do worker. O recibo não promete prazo de efeito.
+
+Cada submissão aceita gera um novo comando, inclusive com conteúdo igual. `Idempotency-Key` não tem semântica RDE e `codigoAutorizacao` não deduplica. Perda do recibo ou timeout deixa o recebimento possivelmente desconhecido, e a reconciliação por leitura do efeito pode ser inconclusiva. O futuro adapter do Banco DUP deve evitar retentativa automática indiscriminada de POST e PATCH. A propriedade de efeito único se aplica ao mesmo comando durável internamente.
+
+### Lacunas contratuais remanescentes
+
+Os schemas, headers oficiais, códigos HTTP, envelopes, enumeração de tipos de solicitação, correlação exata em `idUnicosolicitacao` e autorização de polling pelo Sacador dependem de evidência adicional. O relato de 36/37 caracteres e o momento oficial de disponibilidade de `idOptIn` também permanecem em aberto. A política civil de fuso e fim inclusivo, o significado dos filtros e os comportamentos de replay descritos aqui são hipóteses do simulador. O [guia de contratação](https://www.b3.com.br/pt_br/produtos-e-servicos/registro/registro-de-duplicatas/contratacao/) e a [página pública de Produção Assistida](https://content.b3.com.br/duplicatas-escriturais-producao-assistida/) contextualizam o fluxo, com contratos detalhados condicionados ao acesso ao pacote.

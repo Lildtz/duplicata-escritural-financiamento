@@ -75,7 +75,7 @@ class OpenApiHttpTests {
     }
 
     @Test
-    void geraMetadadosSeteOperacoesEBearerOpacoSemActuatorOuParametrosInternos() throws Exception {
+    void preservaSeteOperacoesLegadasEDocumentaRotasRdeComBearerLocal() throws Exception {
         var doc = documento();
         assertThat(doc.get("openapi").asString()).startsWith("3.0.");
         assertThat(doc.at("/info/title").asString()).isEqualTo("Signatária — Duplicata Escritural");
@@ -87,7 +87,29 @@ class OpenApiHttpTests {
         assertThat(esquema.get("description").asString()).contains("Token opaco", "não é JWT");
         var operacoes = Map.of(ESCRITURACAO, List.of("post"), PROCESSAMENTO, List.of("get"), AUTORIZACOES, List.of("post"),
                 AUTORIZACAO, List.of("get", "delete"), AUTORIZACAO + "/decisao", List.of("put"), AUTORIZACAO + "/duplicatas", List.of("get"));
-        assertThat(nomes(doc.get("paths"))).containsExactlyInAnyOrderElementsOf(operacoes.keySet());
+        var rde = Map.of("/opt/v2/opt-in/sacador", "post", "/opt/v1/opt-in/consulta/{numeroDocumento}", "get",
+                "/opt/v1/opt-in/sacador/{idOptIn}", "get", "/sacador/v1/sacador/opt-in/{idOptIn}/aceite", "patch",
+                "/sacador/v1/sacador/opt-in/{idOptIn}/opt-out", "patch", "/opt/v1/financiador/opt-in/{idOptIn}/opt-out", "patch",
+                "/solicitacao/v1/processamentos", "get");
+        var caminhos = new java.util.HashSet<>(operacoes.keySet());
+        caminhos.addAll(rde.keySet());
+        assertThat(nomes(doc.get("paths"))).containsExactlyInAnyOrderElementsOf(caminhos);
+        for (var entrada : rde.entrySet()) {
+            assertThat(nomes(doc.get("paths").get(entrada.getKey()))).containsExactly(entrada.getValue());
+            var contrato = operacao(doc, entrada.getKey(), entrada.getValue());
+            assertThat(contrato.at("/security/0/BearerLocal").isArray()).isTrue();
+            assertThat(contrato.toString()).doesNotContain("ParticipanteAutenticado", "processamentoId", "optInCriadoId");
+            if (entrada.getValue().equals("get")) {
+                assertThat(nomes(contrato.at("/responses/200/content"))).containsExactly("application/json");
+            } else {
+                assertThat(contrato.at("/responses/202/$ref").asString()).isEqualTo("#/components/responses/ReciboRde");
+            }
+            assertThat(contrato.at("/responses/406/$ref").asString()).isEqualTo("#/components/responses/RepresentacaoRde");
+        }
+        assertThat(nomes(doc.at("/components/responses/ReciboRde/content"))).containsExactly("application/json");
+        assertThat(nomes(doc.at("/components/responses/RepresentacaoRde/content"))).containsExactly("application/problem+json");
+        assertThat(doc.at("/components/responses/ReciboRde/headers/Location").isObject()).isTrue();
+        assertThat(doc.at("/components/schemas/Recibo").isObject()).isTrue();
         var grupos = new java.util.HashSet<String>();
         for (var caminho : operacoes.entrySet()) {
             assertThat(nomes(doc.get("paths").get(caminho.getKey()))).containsExactlyInAnyOrderElementsOf(caminho.getValue());
@@ -174,6 +196,12 @@ class OpenApiHttpTests {
             for (String metodo : nomes(doc.get("paths").get(caminho))) {
                 var respostas = operacao(doc, caminho, metodo).get("responses");
                 var esperadas = new ArrayList<>(List.of("401", "403", "500", "503"));
+                if (!caminho.startsWith("/api/v1/")) {
+                    esperadas.addAll(List.of("400", "404", "406", metodo.equals("get") ? "200" : "202"));
+                    if (metodo.equals("post") || caminho.endsWith("/aceite")) esperadas.add("415");
+                    assertThat(nomes(respostas)).as(caminho + " " + metodo).containsExactlyInAnyOrderElementsOf(esperadas);
+                    continue;
+                }
                 if (!caminho.equals(PROCESSAMENTO)) esperadas.add("400");
                 if (!caminho.equals(ESCRITURACAO)) esperadas.add("404");
                 esperadas.add(caminho.equals(ESCRITURACAO) ? "202" : metodo.equals("post") ? "201" : metodo.equals("delete") ? "204" : "200");

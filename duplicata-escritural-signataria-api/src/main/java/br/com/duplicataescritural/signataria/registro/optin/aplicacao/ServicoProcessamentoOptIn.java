@@ -80,53 +80,70 @@ public class ServicoProcessamentoOptIn {
 
     public UUID receber(ParticipanteAutenticado ator, Cnpj cnpjSacador, String codigoAutorizacao,
             LocalDate dataAutorizacao, ParametrosOptIn parametros) {
-        if (!(ator instanceof FinanciadorAutenticado autenticado) || autenticado.documento().isEmpty()) {
-            throw new IllegalArgumentException("Informe de Opt-in exige Financiador autenticado com documento provisionado");
+        return receberInforme(ator, null, cnpjSacador, codigoAutorizacao, dataAutorizacao, parametros).processamentoId();
+    }
+
+    public ReciboOptIn receberInforme(ParticipanteAutenticado ator, Cnpj interessado, Cnpj cnpjSacador,
+            String codigoAutorizacao, LocalDate dataAutorizacao, ParametrosOptIn parametros) {
+        var identidade = IdentidadeOptIn.de(ator);
+        if (identidade.papel() != Papel.FINANCIADOR || (interessado != null && !interessado.equals(identidade.documento()))) {
+            throw new AcessoOptIn(AcessoOptIn.Motivo.NEGADO);
         }
         Objects.requireNonNull(cnpjSacador, "CNPJ do Sacador obrigatório");
         Objects.requireNonNull(parametros, "Parâmetros do Informe de Opt-in obrigatórios");
-        var financiador = new Financiador(autenticado.id(), autenticado.documento().orElseThrow());
+        var financiador = new Financiador(identidade.id(), identidade.documento());
         var parametrosNormalizados = new ParametrosOptIn(parametros.abrangencia(),
                 parametros.inicioVigencia().truncatedTo(ChronoUnit.MICROS), parametros.fimVigencia().truncatedTo(ChronoUnit.MICROS));
         var recebidoEm = agora();
         return transacao.execute(status -> {
             var sacador = sacadores.findByCnpj(cnpjSacador).filter(cadastro -> cadastro.habilitado())
-                    .orElseThrow(() -> new IllegalArgumentException("Sacador local habilitado exigido para o Informe de Opt-in"));
+                    .orElseThrow(() -> optInIndisponivel());
             var informe = new DadosOptIn(financiador, new Sacador(sacador.id(), sacador.cnpj()),
                     codigoAutorizacao, dataAutorizacao, parametrosNormalizados);
             var id = UUID.randomUUID();
-            processamentos.incluir(id, UUID.randomUUID(), informe, recebidoEm);
+            var recibo = processamentos.incluir(id, UUID.randomUUID(), informe, recebidoEm);
             registrarAposCommit("RECEBIMENTO", Tipo.INFORME_OPT_IN, id, 0, null);
-            return id;
+            return recibo;
         });
     }
 
     public UUID confirmar(ParticipanteAutenticado ator, UUID optInId) {
-        return receberAlteracao(ator, optInId, Tipo.CONFIRMACAO, null);
+        return receberAlteracao(ator, optInId, null, Tipo.CONFIRMACAO, null).processamentoId();
     }
 
     public UUID recusar(ParticipanteAutenticado ator, UUID optInId, MotivoRecusa motivo) {
         if (motivo == null) {
             throw new IllegalArgumentException("Motivo de recusa obrigatório");
         }
-        return receberAlteracao(ator, optInId, Tipo.RECUSA, motivo);
+        return receberAlteracao(ator, optInId, null, Tipo.RECUSA, motivo).processamentoId();
     }
 
     public UUID solicitarOptOutPeloSacador(ParticipanteAutenticado ator, UUID optInId) {
-        return receberAlteracao(ator, optInId, Tipo.OPT_OUT_SACADOR, null);
+        return receberAlteracao(ator, optInId, null, Tipo.OPT_OUT_SACADOR, null).processamentoId();
     }
 
     public UUID solicitarOptOutPeloFinanciador(ParticipanteAutenticado ator, UUID optInId) {
-        return receberAlteracao(ator, optInId, Tipo.OPT_OUT_FINANCIADOR, null);
+        return receberAlteracao(ator, optInId, null, Tipo.OPT_OUT_FINANCIADOR, null).processamentoId();
     }
 
-    private UUID receberAlteracao(ParticipanteAutenticado ator, UUID optInId, Tipo tipo, MotivoRecusa motivo) {
-        if (optInId == null) {
+    public ReciboOptIn receberAlteracao(ParticipanteAutenticado ator, String referencia, Tipo tipo, MotivoRecusa motivo) {
+        Objects.requireNonNull(referencia);
+        if (tipo == Tipo.INFORME_OPT_IN || (tipo == Tipo.RECUSA) != (motivo != null)) {
+            throw new IllegalArgumentException("Comando de alteração inválido");
+        }
+        return receberAlteracao(ator, null, referencia, tipo, motivo);
+    }
+
+    private ReciboOptIn receberAlteracao(ParticipanteAutenticado ator, UUID optInId, String referencia,
+            Tipo tipo, MotivoRecusa motivo) {
+        if (optInId == null && referencia == null) {
             throw new IllegalArgumentException("Identidade do Opt-in obrigatória");
         }
         var recebidoEm = agora();
         return transacao.execute(status -> {
-            var dados = optIns.buscarPorId(optInId).orElseThrow(ServicoProcessamentoOptIn::optInIndisponivel).optIn().dados();
+            var optIn = (referencia == null ? optIns.buscarPorId(optInId) : buscarOptInParaAlteracao(ator, referencia, tipo))
+                    .orElseThrow(ServicoProcessamentoOptIn::optInIndisponivel).optIn();
+            var dados = optIn.dados();
             if (tipo.papel() == Papel.SACADOR) {
                 if (!(ator instanceof SacadorAutenticado autenticado)
                         || !dados.sacador().equals(new Sacador(autenticado.sacador().id(), autenticado.sacador().cnpj()))
@@ -139,14 +156,22 @@ public class ServicoProcessamentoOptIn {
                 throw optInIndisponivel();
             }
             var id = UUID.randomUUID();
-            processamentos.incluir(id, tipo, new Alteracao(optInId, dados.financiador(), dados.sacador(), motivo), recebidoEm);
+            var recibo = processamentos.incluir(id, tipo, new Alteracao(optIn.id(), dados.financiador(), dados.sacador(), motivo), recebidoEm);
             registrarAposCommit("RECEBIMENTO", tipo, id, 0, null);
-            return id;
+            return recibo;
         });
     }
 
+    private Optional<RepositorioOptIn.Leitura> buscarOptInParaAlteracao(ParticipanteAutenticado ator, String referencia, Tipo tipo) {
+        var identidade = IdentidadeOptIn.de(ator);
+        if (identidade.papel() != tipo.papel()) {
+            throw new AcessoOptIn(AcessoOptIn.Motivo.NEGADO);
+        }
+        return optIns.buscarDoTitular(identidade, referencia);
+    }
+
     private static IllegalArgumentException optInIndisponivel() {
-        return new IllegalArgumentException("Opt-in indisponível para o solicitante");
+        return new AcessoOptIn(AcessoOptIn.Motivo.NAO_ENCONTRADO);
     }
 
     private boolean sacadorHabilitado(Sacador sacador) {
@@ -231,6 +256,7 @@ public class ServicoProcessamentoOptIn {
         }
 
         validarInstanteDoEfeito(processo, reserva, limiteManifestacao, agora());
+        optIn.vincularIdentificadorExterno(UUID.randomUUID().toString());
         optIns.incluir(optIn);
         var concluidoEm = agora();
         validarInstanteDoEfeito(processo, reserva, limiteManifestacao, concluidoEm);

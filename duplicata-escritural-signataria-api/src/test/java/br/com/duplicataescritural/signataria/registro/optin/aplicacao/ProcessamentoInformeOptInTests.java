@@ -173,7 +173,9 @@ class ProcessamentoInformeOptInTests {
         assertThat(optIn.limiteManifestacao()).isEqualTo(RECEBIDO.plus(Duration.ofHours(24)));
         assertThat(optIn.dados().parametros()).isEqualTo(PARAMETROS);
         assertThat(optIn.anuencia().correspondeA(processamento.informe())).isTrue();
-        assertThat(optIn.identificadorExterno()).isEmpty();
+        assertThat(optIn.identificadorExterno()).hasValueSatisfying(referencia -> {
+            assertThat(referencia).matches("[0-9a-f-]{36}").isNotEqualTo(optIn.id().toString());
+        });
         servico.processarProximo();
         assertThat(buscar(id)).isEqualTo(processamento);
     }
@@ -383,9 +385,13 @@ class ProcessamentoInformeOptInTests {
     @Test
     void reinicioDaAplicacaoRecuperaReservaDuravelAbandonada() {
         UUID id;
+        String referenciaPublica;
         try (var antes = iniciarAplicacao()) {
             var primeira = antes.getBean(ServicoProcessamentoOptIn.class);
-            id = primeira.receber(FINANCIADOR, CNPJ_SACADOR, "anuencia-valida", DATA, PARAMETROS);
+            var recibo = primeira.receberInforme(FINANCIADOR, CNPJ_FINANCIADOR, CNPJ_SACADOR, "anuencia-valida", DATA, PARAMETROS);
+            id = recibo.processamentoId();
+            referenciaPublica = recibo.referencia();
+            assertThat(referenciaPublica).matches("[A-Za-z0-9_-]{20}").isNotEqualTo(id.toString());
             assertThat(primeira.reservarProximo()).contains(new Reserva(id, 1));
         }
         RELOGIO.definir(buscar(id).reservaExpiraEm());
@@ -397,6 +403,8 @@ class ProcessamentoInformeOptInTests {
             recuperadora.processarProximo();
         }
         assertThat(buscar(id).tentativas()).isEqualTo(2);
+        assertThat(jdbc.sql("SELECT identificador_externo FROM " + TABELA + " WHERE id = :id")
+                .param("id", id).query(String.class).single()).isEqualTo(referenciaPublica);
         optInConcluido(buscar(id));
         assertThat(contarOptIns()).isEqualTo(1);
     }

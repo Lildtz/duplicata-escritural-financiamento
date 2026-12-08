@@ -70,6 +70,27 @@ class SignatariaApplicationTests {
     }
 
     @Test
+    void rotasRdePermanecemBloqueadasSemPerfilLocal() throws Exception {
+        int port = environment.getRequiredProperty("local.server.port", Integer.class);
+        var rotas = java.util.Map.of(
+                "/opt/v2/opt-in/sacador", "POST",
+                "/opt/v1/opt-in/consulta/11222333000181", "GET",
+                "/opt/v1/opt-in/sacador/referencia", "GET",
+                "/sacador/v1/sacador/opt-in/referencia/aceite", "PATCH",
+                "/sacador/v1/sacador/opt-in/referencia/opt-out", "PATCH",
+                "/opt/v1/financiador/opt-in/referencia/opt-out", "PATCH",
+                "/solicitacao/v1/processamentos?idProcessamento=00000000000000000000", "GET");
+        try (var client = HttpClient.newHttpClient()) {
+            for (var rota : rotas.entrySet()) {
+                var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + rota.getKey()))
+                        .header("Authorization", "Bearer " + "A".repeat(48))
+                        .method(rota.getValue(), HttpRequest.BodyPublishers.noBody()).build();
+                assertThat(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+            }
+        }
+    }
+
+    @Test
     void contextoSobeComPostgresqlEFlyway() throws Exception {
         assertThat(POSTGRESQL.isRunning()).isTrue();
 

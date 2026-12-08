@@ -12,6 +12,9 @@ import java.util.UUID;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.FonteImpedimentoOptOut.Evidencia;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.IdentidadeOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ReciboOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.ProcessamentoConsultado;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Alteracao;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Diagnostico;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Estado;
@@ -40,14 +43,15 @@ public class RepositorioProcessamentoOptIn {
         this.jdbc = jdbc;
     }
 
-    public void incluir(UUID id, UUID optInPrevisto, DadosOptIn informe, Instant recebidoEm) {
-        jdbc.sql("""
+    public ReciboOptIn incluir(UUID id, UUID optInPrevisto, DadosOptIn informe, Instant recebidoEm) {
+        return jdbc.sql("""
                 INSERT INTO escrituradora.processamento_opt_in (
                     id, tipo, opt_in_previsto_id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
                     codigo_autorizacao, data_autorizacao, abrangencia, inicio_vigencia, fim_vigencia,
                     recebido_em, estado, tentativas, proxima_tentativa_em)
                 VALUES (:id, 'INFORME_OPT_IN', :optInPrevisto, :financiadorId, :financiadorCnpj,
                     :sacadorId, :sacadorCnpj, :codigo, :data, :abrangencia, :inicio, :fim, :recebido, 'PENDENTE', 0, :recebido)
+                RETURNING id, identificador_externo, recebido_em
                 """).param("id", id).param("optInPrevisto", optInPrevisto)
                 .param("financiadorId", informe.financiador().id()).param("financiadorCnpj", informe.financiador().documento().valor())
                 .param("sacadorId", informe.sacador().id()).param("sacadorCnpj", informe.sacador().cnpj().valor())
@@ -55,7 +59,7 @@ public class RepositorioProcessamentoOptIn {
                 .param("abrangencia", informe.parametros().abrangencia().name())
                 .param("inicio", timestamp(informe.parametros().inicioVigencia()))
                 .param("fim", timestamp(informe.parametros().fimVigencia()))
-                .param("recebido", timestamp(recebidoEm)).update();
+                .param("recebido", timestamp(recebidoEm)).query(RepositorioProcessamentoOptIn::lerRecibo).single();
     }
 
     public Optional<ProcessamentoOptIn> buscarPorId(UUID id) {
@@ -63,18 +67,46 @@ public class RepositorioProcessamentoOptIn {
                 .param("id", id).query(RepositorioProcessamentoOptIn::ler).optional();
     }
 
-    public void incluir(UUID id, Tipo tipo, Alteracao comando, Instant recebidoEm) {
-        jdbc.sql("""
+    public ReciboOptIn incluir(UUID id, Tipo tipo, Alteracao comando, Instant recebidoEm) {
+        return jdbc.sql("""
                 INSERT INTO escrituradora.processamento_opt_in (
                     id, tipo, opt_in_alvo_id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
                     motivo_recusa, recebido_em, estado, tentativas, proxima_tentativa_em)
                 VALUES (:id, :tipo, :alvo, :financiadorId, :financiadorCnpj, :sacadorId, :sacadorCnpj,
                     :motivo, :recebido, 'PENDENTE', 0, :recebido)
+                RETURNING id, identificador_externo, recebido_em
                 """).param("id", id).param("tipo", tipo.name()).param("alvo", comando.optInAlvoId())
                 .param("financiadorId", comando.financiador().id()).param("financiadorCnpj", comando.financiador().documento().valor())
                 .param("sacadorId", comando.sacador().id()).param("sacadorCnpj", comando.sacador().cnpj().valor())
                 .param("motivo", comando.motivoRecusa() == null ? null : comando.motivoRecusa().name())
-                .param("recebido", timestamp(recebidoEm)).update();
+                .param("recebido", timestamp(recebidoEm)).query(RepositorioProcessamentoOptIn::lerRecibo).single();
+    }
+
+    public Optional<ProcessamentoConsultado> buscarDoSolicitante(IdentidadeOptIn titular, String referencia) {
+        return jdbc.sql("""
+                SELECT p.identificador_externo, p.tipo, p.estado, p.diagnostico, p.recebido_em, p.concluido_em,
+                       o.identificador_externo AS opt_in_externo
+                FROM escrituradora.processamento_opt_in p
+                LEFT JOIN escrituradora.opt_in_rde o
+                    ON p.estado = 'CONCLUIDO' AND o.id = COALESCE(p.opt_in_criado_id, p.opt_in_alvo_id)
+                WHERE p.identificador_externo = :referencia
+                  AND ((:financiador AND p.tipo IN ('INFORME_OPT_IN', 'OPT_OUT_FINANCIADOR')
+                        AND p.financiador_id = :ator AND p.financiador_cnpj = :documento)
+                    OR (NOT :financiador AND p.tipo IN ('CONFIRMACAO', 'RECUSA', 'OPT_OUT_SACADOR')
+                        AND p.sacador_id = :ator AND p.sacador_cnpj = :documento))
+                """).param("referencia", referencia).param("ator", titular.id()).param("documento", titular.documento().valor())
+                .param("financiador", titular.papel() == ProcessamentoOptIn.Papel.FINANCIADOR)
+                .query((linha, numero) -> {
+                    var diagnostico = linha.getString("diagnostico");
+                    return new ProcessamentoConsultado(linha.getString("identificador_externo"), Tipo.valueOf(linha.getString("tipo")),
+                            Estado.valueOf(linha.getString("estado")), diagnostico == null ? null : Diagnostico.valueOf(diagnostico),
+                            instante(linha, "recebido_em"), instante(linha, "concluido_em"), linha.getString("opt_in_externo"));
+                }).optional();
+    }
+
+    private static ReciboOptIn lerRecibo(ResultSet linha, int numero) throws SQLException {
+        return new ReciboOptIn(linha.getObject("id", UUID.class), linha.getString("identificador_externo"),
+                instante(linha, "recebido_em"));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

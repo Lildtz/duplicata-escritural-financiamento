@@ -16,6 +16,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 class MigracaoComandosOptInTests {
@@ -103,6 +104,53 @@ class MigracaoComandosOptInTests {
         var recuperado = new RepositorioOptIn(jdbc).buscarPorId(optIn).orElseThrow().optIn();
         assertThat(recuperado.estado()).isEqualTo(OptIn.Estado.CANCELADO);
         assertThat(recuperado.cancelamento().orElseThrow().autor()).isEqualTo(OptIn.AutorCancelamento.SACADOR);
+
+        var historicoSemReferencia = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO escrituradora.opt_in_rde
+                SELECT (jsonb_populate_record(NULL::escrituradora.opt_in_rde,
+                    to_jsonb(o) || jsonb_build_object('id', CAST(:novo AS uuid), 'identificador_externo', NULL))).*
+                FROM escrituradora.opt_in_rde o WHERE id = :original
+                """).param("novo", historicoSemReferencia).param("original", optIn).update();
+        jdbc.sql("""
+                INSERT INTO escrituradora.processamento_opt_in (
+                    id, tipo, opt_in_alvo_id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
+                    recebido_em, estado, tentativas, reservado_em, concluido_em, efetivado_em,
+                    impedimento_situacao, impedimento_referencia_em, impedimento_origem)
+                SELECT gen_random_uuid(), 'OPT_OUT_SACADOR', id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
+                    cancelamento_efetivado_em, 'CONCLUIDO', 1, cancelamento_efetivado_em, cancelamento_efetivado_em,
+                    cancelamento_efetivado_em, 'AUSENCIA_COMPROVADA', cancelamento_efetivado_em, 'evidencia-ficticia'
+                FROM escrituradora.opt_in_rde WHERE id = :id
+                """).param("id", optIn).update();
+        var estadosV6 = jdbc.sql("SELECT to_jsonb(p)::text FROM escrituradora.processamento_opt_in p ORDER BY id")
+                .query(String.class).list();
+        var checksumsV6 = checksums(v6);
+        var v7 = configuracao.target("7").load();
+
+        jdbc.sql("UPDATE escrituradora.opt_in_rde SET identificador_externo = '..' WHERE id = :id")
+                .param("id", optIn).update();
+        assertThatThrownBy(v7::migrate).hasStackTraceContaining("referências históricas de Opt-in incompatíveis");
+        assertThat(jdbc.sql("SELECT identificador_externo FROM escrituradora.opt_in_rde WHERE id = :id")
+                .param("id", optIn).query(String.class).single()).isEqualTo("..");
+        jdbc.sql("UPDATE escrituradora.opt_in_rde SET identificador_externo = 'referencia-opaca' WHERE id = :id")
+                .param("id", optIn).update();
+        assertThat(v7.migrate().migrationsExecuted).isEqualTo(1);
+        v7.validate();
+        assertThat(checksums(v7)).startsWith(checksumsV6).hasSize(7);
+        assertThat(jdbc.sql("""
+                SELECT (to_jsonb(p) - 'identificador_externo')::text
+                FROM escrituradora.processamento_opt_in p ORDER BY id
+                """).query(String.class).list()).containsExactlyElementsOf(estadosV6);
+        assertThat(jdbc.sql("SELECT identificador_externo FROM escrituradora.processamento_opt_in ORDER BY id")
+                .query(String.class).list()).hasSize(7).doesNotHaveDuplicates().allMatch(id -> id.matches("[A-Za-z0-9_-]{20}"));
+        assertThat(jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o WHERE id = :id")
+                .param("id", optIn).query(String.class).single()).isEqualTo(agregado);
+        assertThat(jdbc.sql("SELECT identificador_externo FROM escrituradora.opt_in_rde WHERE id = :id")
+                .param("id", historicoSemReferencia).query(String.class).single()).matches("[0-9a-f-]{36}")
+                .isNotEqualTo(historicoSemReferencia.toString());
+        assertThatThrownBy(() -> jdbc.sql("""
+                UPDATE escrituradora.processamento_opt_in SET identificador_externo = 'Identificador0000001'
+                """).update()).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
     }
 
     private static Integer[] checksums(Flyway flyway) {

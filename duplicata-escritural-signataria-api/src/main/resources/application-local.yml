@@ -1,4 +1,5 @@
 springdoc:
+  paths-to-match: /api/v1/**,/opt/**,/sacador/**,/solicitacao/v1/processamentos
   api-docs:
     enabled: true
   swagger-ui:

@@ -6,11 +6,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.IdentidadeOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Papel;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.Filtros;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.Pagina;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.AnuenciaOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
@@ -73,6 +78,66 @@ public class RepositorioOptIn {
     public Optional<Leitura> buscarPorIdentificadorExterno(String identificador) {
         return jdbc.sql("SELECT * FROM escrituradora.opt_in_rde WHERE identificador_externo = :identificador")
                 .param("identificador", identificador).query(RepositorioOptIn::ler).optional();
+    }
+
+    public Optional<Leitura> buscarDoTitular(IdentidadeOptIn titular, String referencia) {
+        return vincularTitular(jdbc.sql("""
+                SELECT o.* FROM escrituradora.opt_in_rde o
+                WHERE o.identificador_externo = :referencia AND
+                """ + predicadoTitular(titular)), titular)
+                .param("referencia", referencia).query(RepositorioOptIn::ler).optional();
+    }
+
+    public Pagina listarDoTitular(IdentidadeOptIn titular, Filtros filtros) {
+        // Uma única instrução dá à contagem e à página o mesmo snapshot, inclusive quando a página é vazia.
+        var consulta = vincularTitular(jdbc.sql("""
+                WITH visiveis AS (
+                    SELECT o.* FROM escrituradora.opt_in_rde o
+                    WHERE o.identificador_externo IS NOT NULL AND %s
+                      AND (CAST(:codigo AS text) IS NULL OR o.codigo_autorizacao = :codigo)
+                      AND (CAST(:sacador AS text) IS NULL OR o.sacador_cnpj = :sacador)
+                      AND (CAST(:dataFinal AS date) IS NULL OR
+                          CAST((o.fim_vigencia - INTERVAL '1 microsecond') AT TIME ZONE 'America/Sao_Paulo' AS date) = :dataFinal)
+                      AND (CAST(:razao AS text) IS NULL OR EXISTS (
+                          SELECT 1 FROM escrituradora.sacador s
+                          WHERE s.id = o.sacador_id AND s.cnpj = o.sacador_cnpj
+                            AND lower(btrim(s.nome)) = lower(:razao)))
+                      AND (CAST(:processamento AS text) IS NULL OR (:financiador AND EXISTS (
+                          SELECT 1 FROM escrituradora.processamento_opt_in p
+                          WHERE p.identificador_externo = :processamento AND p.tipo = 'INFORME_OPT_IN'
+                            AND p.estado = 'CONCLUIDO' AND p.opt_in_criado_id = o.id
+                            AND p.financiador_id = :ator AND p.financiador_cnpj = :documento)))
+                ), pagina AS (
+                    SELECT * FROM visiveis ORDER BY informado_em DESC, id DESC LIMIT :limite OFFSET :offset
+                )
+                SELECT t.total, pagina.* FROM (SELECT count(*) AS total FROM visiveis) t
+                LEFT JOIN pagina ON true ORDER BY pagina.informado_em DESC, pagina.id DESC
+                """.formatted(predicadoTitular(titular))), titular)
+                .param("codigo", filtros.codigo()).param("sacador", filtros.sacador() == null ? null : filtros.sacador().valor())
+                .param("dataFinal", filtros.dataFinal()).param("razao", filtros.razaoSocial())
+                .param("processamento", filtros.processamento()).param("financiador", titular.papel() == Papel.FINANCIADOR)
+                .param("limite", filtros.tamanho()).param("offset", (filtros.pagina() - 1L) * filtros.tamanho());
+        return consulta.query(linhas -> {
+            var optIns = new ArrayList<OptIn>();
+            long total = 0;
+            while (linhas.next()) {
+                total = linhas.getLong("total");
+                if (linhas.getObject("id") != null) {
+                    optIns.add(ler(linhas, 0).optIn());
+                }
+            }
+            return new Pagina(optIns, total);
+        });
+    }
+
+    private static String predicadoTitular(IdentidadeOptIn titular) {
+        return titular.papel() == Papel.FINANCIADOR
+                ? "o.financiador_id = :ator AND o.financiador_cnpj = :documento"
+                : "o.sacador_id = :ator AND o.sacador_cnpj = :documento";
+    }
+
+    private static JdbcClient.StatementSpec vincularTitular(JdbcClient.StatementSpec consulta, IdentidadeOptIn titular) {
+        return consulta.param("ator", titular.id()).param("documento", titular.documento().valor());
     }
 
     public void atualizar(Leitura leitura) {

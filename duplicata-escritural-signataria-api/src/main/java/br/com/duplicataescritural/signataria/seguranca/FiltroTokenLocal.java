@@ -34,7 +34,7 @@ final class FiltroTokenLocal extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String caminho = request.getServletPath();
-        return !caminho.startsWith("/api/v1/escrituracoes/")
+        return !SegurancaEscrituracao.RDE.matches(request) && !caminho.startsWith("/api/v1/escrituracoes/")
                 && !caminho.equals("/actuator/metrics") && !caminho.startsWith("/actuator/metrics/")
                 && !caminho.equals("/api/v1/autorizacoes-consulta")
                 && !caminho.startsWith("/api/v1/autorizacoes-consulta/");
@@ -43,6 +43,9 @@ final class FiltroTokenLocal extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (SegurancaEscrituracao.RDE.matches(request)) {
+            response.setHeader("Cache-Control", "no-store");
+        }
         String authorization = request.getHeader("Authorization");
         if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
             SegurancaEscrituracao.erro(response, 401);

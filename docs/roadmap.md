@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 07/12/2026.
+**Última atualização de referência:** 08/12/2026.
 
 ## Estado atual
 
@@ -46,6 +46,10 @@ e publicação das duas imagens no GHCR concluída.
 | 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
 | 5.2     | Concentração nominal por sacado           | Integrada à `main` pelo PR #7 em `f0135ca`. CI pós-merge aprovado |
 | 5.3     | Exposição de crédito contratada por sacado | Integrada à `main` pelo PR #10 em `b077360`. CI pós-merge e publicação no GHCR aprovados |
+| 5.4.1   | Domínio de disponibilidade de duplicatas  | Concluída e integrada pelo PR #12 em `2ad3936`. Avaliação interna |
+| 5.4.2   | Diretrizes de aderência contratual à B3   | Concluída e integrada pelo PR #12 em `2ad3936` |
+| 5.4.3   | Opt-in e Opt-out RDE                     | Concluída e integrada pelo PR #12 em `2ad3936`. Sete endpoints locais |
+| 5.4.4   | Identificador Único da Duplicata          | Concluída e integrada pelo PR #12 em `2ad3936`. IUD simulado e V8 |
 
 ---
 
@@ -704,9 +708,81 @@ Signatária sob a tag `sha-b077360d4ec243ac972c6feba6669941ae84edb0`.
 
 [Exposição de crédito contratada por sacado](exposicao-credito-contratada.md)
 
+## Entrega 5.4 — Fundamentos da Signatária RDE e consulta de duplicatas
+
+### Fundamentos integrados — 5.4.1 a 5.4.4
+
+Os fundamentos da Signatária RDE foram concluídos e integrados à `main` em
+08/12/2026 às 13:56:59 BRT pelo merge `2ad3936317e0ce330819cc0451a7695c4c72c6d0`.
+A integração antecipada preservou os nove commits aprovados, antes da
+implementação da Agenda Online.
+[PR #12](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/12)
+
+- **5.4.1 — Domínio de disponibilidade.** Avalia evidências independentes
+  de situação, pagamento, comprometimento e bloqueios, com origem, identidade
+  e validade. Evidências insuficientes levam a resultado indeterminado quando
+  não há fato suficiente para determinar indisponibilidade. A capacidade é
+  interna à Signatária. O contrato HTTP de consulta de duplicatas livres fica
+  para a evolução da Agenda e das Carteiras.
+- **5.4.2 — Diretrizes de aderência contratual à B3.** Os contratos públicos
+  da B3 orientam o subconjunto implementado. O projeto distingue evidência
+  oficial, interpretação e hipótese local e preserva os consumidores legados.
+  [Instruções de engenharia](../AGENTS.md#aderência-aos-contratos-externos)
+- **5.4.3 — Opt-in e Opt-out RDE.** Os sete endpoints locais cobrem informe,
+  listagem, detalhe, confirmação ou recusa, cancelamento por Sacador,
+  cancelamento por Financiador e consulta do processamento. A autorização
+  depende da identidade dos participantes, da abrangência e da vigência.
+  O processamento durável usa reservas, recuperação e retentativas. A
+  auditoria associa o resultado do Opt-out efetivado pelo Sacador à evidência
+  de ausência de impedimento. As migrations V4 a V7 persistem o domínio, os
+  comandos e as referências públicas. O contrato possui OpenAPI local e foi
+  exercitado com o agendador automático.
+  [Opt-in RDE](opt-in-rde.md)
+- **5.4.4 — IUD simulado.** A V8 atribui um IUD textual de 20 dígitos pelo
+  PostgreSQL no momento da escrita efetiva e preenche as duplicatas históricas.
+  A unicidade é local. O UUID técnico permanece como chave primária e nos
+  contratos legados, que mantêm seus consumidores. As migrations V1 a V3
+  permanecem preservadas.
+  [Escrituração e IUD simulado](escrituracao-manual.md#identificador-único-da-duplicata--entrega-5442) · [Persistência e recuperação](processamento-assincrono-escrituracao.md#identidade-escritural-local) · [Autorização e consulta legadas](autorizacao-consulta.md)
+
+A Signatária é simulada. A documentação pública da B3 fundamenta o subconjunto
+RDE, com hipóteses de transporte registradas no guia de Opt-in. Os schemas
+oficiais restritos ficaram sem verificação. O IUD usa um algoritmo local,
+sem garantia de interoperabilidade. A entrega compreende simulação local,
+sem integração ou homologação real com a B3 ou a Núclea.
+[Evidências e lacunas contratuais do Opt-in RDE](opt-in-rde.md#lacunas-contratuais-remanescentes)
+
+**Validação local aprovada.** Build completo com 497 testes Java do Banco DUP
+e 453 da Signatária, total de 950, com zero falhas, erros ou ignorados. As
+suítes específicas da 5.4.4.2 executaram 36 testes com PostgreSQL/Testcontainers.
+Os seis casos PromQL passaram.
+
+**Validação remota da `main`.** O build pós-merge e os seis casos PromQL
+passaram. Os 60 XMLs JUnit publicados registram 497 testes no Banco DUP e 453
+na Signatária, total de 950, com zero falhas, erros ou ignorados. São 254 testes
+Java a mais que na baseline anterior de 696.
+[CI pós-merge, tentativa 1](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112259212) · [Relatórios de testes](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112259212/artifacts/16190028665)
+
+**Publicação no GHCR.** A execução pós-merge publicou as duas imagens com a
+tag `sha-2ad3936317e0ce330819cc0451a7695c4c72c6d0`. Os jobs registraram os
+digests abaixo. A implantação remota permanece postergada.
+[Workflow de publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112965934)
+
+| Imagem | Digest registrado pelo GHCR |
+| --- | --- |
+| `ghcr.io/lildtz/duplicata-escritural-financiamento-api` | `sha256:f4fab7a102dd1a28ca8bd115f09cdff2059daa9321871951bab5ad5169b1b983` |
+| `ghcr.io/lildtz/duplicata-escritural-signataria-api` | `sha256:b6c1b16ceb5f6628a5a77ab1d822cd677fd27e403e4b12a93f032a4eac73cdc6` |
+
+### Próximos incrementos da 5.4
+
+| Frente | Escopo e situação |
+| --- | --- |
+| 5.4.5 e 5.4.6 — Agenda Online, Carteiras, Unidades e disponibilidade | Próximos incrementos da Signatária. A 5.4.5.1 produziu a especificação contratual e arquitetural em atividade somente de leitura. A especificação aguarda revisão arquitetural e autorização de implementação. A 5.4.6 abrange Carteiras, Unidades e a projeção de disponibilidade. |
+| 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | Planejados após as capacidades da Signatária. O adapter prepara o consumo pela fronteira de integração do Banco DUP. A integração vertical verifica a jornada e encerra a 5.4. |
+
 ## Evoluções previstas
 
-As próximas capacidades ainda não possuem numeração definitiva de entrega. Sua prioridade será revisada conforme o estado da plataforma.
+As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.
 
 ### Domínio de financiamento
 
@@ -715,7 +791,6 @@ As próximas capacidades ainda não possuem numeração definitiva de entrega. S
 - Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Consulta online de duplicatas livres para garantia, com contrato próprio da Signatária.
 - Seleção de carteira.
 - Simulação financeira.
 - Precificação e limites.

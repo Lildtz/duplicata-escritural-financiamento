@@ -3,7 +3,7 @@
 - [ADR 0001 — Base de Controle e escrituração assíncrona](0001-base-controle-e-escrituracao-assincrona.md) — Registro histórico. Escrituração assíncrona integrada. Base de Controle planejada e condicionada a caso de uso.
 - [ADR 0002 — Intermediação e fronteiras de interoperabilidade](0002-intermediacao-e-fronteiras-de-interoperabilidade.md) — Aceito. Fronteira vigente entre o Banco DUP e a infraestrutura contratada. Intermediação e interoperabilidade são capacidades futuras.
 - [ADR 0003 — Consolidação dos papéis de Escrituração e Registro na Signatária simulada](0003-consolidacao-papeis-signataria.md) — Aceito. Renomeação, Escrituração, integração HTTP legada e capacidades de Registro simulado integradas.
-- [ADR 0004 — Política temporal da Escrituração](0004-politica-temporal-da-escrituracao.md) — Aceito. Correção pendente. Autoridade temporal distribuída em aberto.
+- [ADR 0004 — Política temporal da Escrituração](0004-politica-temporal-da-escrituracao.md) — Aceito. Implementação validada localmente. Autoridade temporal distribuída em aberto.
 - [ADR 0005 — Independência institucional e mensageria interna](0005-independencia-institucional-e-mensageria-interna.md) — Aceito. Fronteira vigente. Kafka interno planejado.
 - [ADR 0006 — Publicação durável, processamento e idempotência](0006-publicacao-duravel-e-idempotencia.md) — Aceito. Piloto planejado.
 - [ADR 0007 — Evolução da topologia operacional API e Worker](0007-topologia-operacional-api-worker.md) — Aceito. Separação operacional planejada. JARs independentes condicionados à revisão.

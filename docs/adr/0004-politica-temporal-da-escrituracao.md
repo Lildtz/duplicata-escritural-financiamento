@@ -1,6 +1,6 @@
 # ADR 0004 — Política temporal da Escrituração
 
-**Status:** Aceito — implementação pendente
+**Status:** Aceito — implementação validada localmente
 
 **Data:** 2026-12-09
 
@@ -8,10 +8,11 @@
 
 ## 1. Contexto
 
-O recebimento normal grava `recebido_em` com `CURRENT_TIMESTAMP` do PostgreSQL
-e herda esse mesmo default da V2 para `proxima_execucao_em`. O worker usa o
-`Clock` da JVM para selecionar e validar a reserva. A seleção SQL opera
-com precisão de microssegundos e o domínio compara o `Instant` original.
+Antes da correção, o recebimento normal gravava `recebido_em` com
+`CURRENT_TIMESTAMP` do PostgreSQL e herdava o default da V2 para
+`proxima_execucao_em`. O worker usava o `Clock` da JVM para selecionar e
+validar a reserva. A seleção SQL operava com precisão de microssegundos
+e o domínio comparava o `Instant` original.
 
 Em reprodução controlada com PostgreSQL real e o worker da aplicação, um
 atraso de 9 ms no relógio de decisão em relação ao agendamento deixou o
@@ -54,7 +55,10 @@ configuráveis deve tratar essa precisão explicitamente.
 Preservar máquina de estados, idempotência, reservas, retentativas,
 recuperação e data comercial das validações. As colunas existentes
 atendem à decisão. A correção imediata dispensa migration e preserva a V2
-e os registros históricos.
+e os registros históricos. A admissão deriva a data comercial em UTC do
+mesmo instante persistido. A duração da reserva e as esperas de retentativa
+devem ser múltiplos inteiros de microssegundo. Valores fora dessa precisão
+impedem a inicialização com a configuração inválida.
 
 ## 5. Consequências e revisão futura
 
@@ -68,7 +72,7 @@ decisão após locks. Uma alteração temporal nos demais módulos requer
 revisão própria.
 
 [Fluxo atual da Escrituração](../processamento-assincrono-escrituracao.md) ·
-[Critérios da próxima correção](../roadmap.md#correção-temporal-da-escrituração) ·
+[Aceite e evidências da correção](../roadmap.md#correção-temporal-da-escrituração) ·
 [ADR 0003](0003-consolidacao-papeis-signataria.md) ·
 [ADR 0007](0007-topologia-operacional-api-worker.md)
 

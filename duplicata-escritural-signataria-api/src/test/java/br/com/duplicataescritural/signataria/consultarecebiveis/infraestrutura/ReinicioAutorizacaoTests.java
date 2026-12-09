@@ -1,7 +1,9 @@
 package br.com.duplicataescritural.signataria.consultarecebiveis.infraestrutura;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
@@ -30,7 +32,10 @@ import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
@@ -43,6 +48,8 @@ import static org.assertj.core.groups.Tuple.tuple;
 
 @Testcontainers
 class ReinicioAutorizacaoTests {
+    private static final Instant AGORA = Instant.parse("2026-11-13T10:00:00.123456789Z");
+
     @Container
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
@@ -59,22 +66,24 @@ class ReinicioAutorizacaoTests {
         var idAlfanumerico = inserirDuplicataHistorica(jdbc, outro);
         var idPendente = UUID.randomUUID();
         var json = new JsonMapper();
+        var decidida = AGORA.truncatedTo(ChronoUnit.MICROS);
         jdbc.sql("""
                 INSERT INTO escrituradora.processamento_escrituracao
                     (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento, recebido_em,
                      estado, proxima_execucao_em)
                 VALUES (:id, :sacador, 'ESCRITURACAO_MANUAL', 'legado-v2', CAST(:dados AS jsonb),
-                    CAST(:fotografia AS jsonb), CURRENT_TIMESTAMP, 'PENDENTE', CURRENT_TIMESTAMP + INTERVAL '1 day')
+                    CAST(:fotografia AS jsonb), :recebido, 'PENDENTE', :agendado)
                 """).param("id", idPendente).param("sacador", sacador.id())
                 .param("dados", json.writeValueAsString(ExemploEscrituracao.dados()))
-                .param("fotografia", json.writeValueAsString(sacador.fotografia())).update();
+                .param("fotografia", json.writeValueAsString(sacador.fotografia()))
+                .param("recebido", decidida.minus(1, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC))
+                .param("agendado", decidida.plus(1, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC)).update();
         var pedidos = linhas(jdbc, "processamento_escrituracao");
         var duplicatas = linhas(jdbc, "duplicata");
         var sacadores = linhas(jdbc, "sacador");
         var financiador = new FinanciadorAutenticado(UUID.randomUUID());
         var idAutorizacao = UUID.randomUUID();
         var chave = new ChaveIdempotencia("persistencia");
-        var decidida = Instant.now().truncatedTo(ChronoUnit.MICROS);
         var fim = decidida.plusSeconds(3600);
 
         var v3 = migrar(fonte, 3, checksums(v2));
@@ -152,7 +161,7 @@ class ReinicioAutorizacaoTests {
             var persistida = autorizacao.consultar(financiador, idAutorizacao);
             assertThat(persistida.estado()).isEqualTo(AutorizacaoConsulta.Estado.ATIVA);
             assertThat(persistida.decididaEm()).isEqualTo(decidida);
-            assertThat(persistida.vigente(Instant.now())).isTrue();
+            assertThat(persistida.vigente(AGORA)).isTrue();
             assertThat(autorizacao.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id())
                     .isEqualTo(idAutorizacao);
             assertThat(autorizacao.consultar(financiador, idRevogada).estado()).isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
@@ -163,9 +172,12 @@ class ReinicioAutorizacaoTests {
             var escrituracao = contexto.getBean(ServicoEscrituracao.class);
             assertThat(escrituracao.consultar(idPendente, sacador.id()).orElseThrow().idDuplicata()).isNull();
             var nova = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia("depois-v9"), ExemploEscrituracao.dados());
+            assertThat(nova.recebidoEm()).isEqualTo(decidida);
+            assertThat(nova.proximaExecucaoEm()).isEqualTo(decidida);
             contexto.getBean(ServicoProcessamentoEscrituracao.class).processarProximo();
             var concluida = escrituracao.consultar(nova.id(), sacador.id()).orElseThrow();
             assertThat(concluida.estado()).isEqualTo(ProcessamentoEscrituracao.Estado.CONCLUIDO);
+            assertThat(concluida.finalizadoEm()).isEqualTo(decidida);
             idNova = concluida.idDuplicata();
             iudNova = repositorio.findById(idNova).orElseThrow().iud();
             assertThat(iudNova).matches("0[0-9]{19}").isNotIn(iudsHistoricos);
@@ -255,7 +267,7 @@ class ReinicioAutorizacaoTests {
     }
 
     private ConfigurableApplicationContext iniciar(UUID financiador) {
-        return new SpringApplicationBuilder(SignatariaApplication.class).run(
+        return new SpringApplicationBuilder(SignatariaApplication.class, RelogioTeste.class).run(
                 "--server.port=0", "--spring.profiles.active=local",
                 "--spring.datasource.url=" + POSTGRESQL.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRESQL.getUsername(),
@@ -263,5 +275,14 @@ class ReinicioAutorizacaoTests {
                 "--signataria.escrituracao.processamento.habilitado=false",
                 "--signataria.autenticacao-local.tokens[0].sha256=" + "a".repeat(64),
                 "--signataria.autenticacao-local.tokens[0].financiador-id=" + financiador);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RelogioTeste {
+        @Bean
+        @Primary
+        Clock relogioFixo() {
+            return Clock.fixed(AGORA, ZoneOffset.UTC);
+        }
     }
 }

@@ -789,7 +789,7 @@ O contrato local disponibiliza solicitação, acompanhamento, listagem e detalhe
 
 | Frente | Escopo e situação |
 | --- | --- |
-| Correção temporal da Escrituração | Futura atividade independente, antes da 5.4.6.3. Política aprovada no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md), com implementação pendente. |
+| Correção temporal da Escrituração | Implementação validada localmente conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). O aceite e a integração precedem a 5.4.6.3. |
 | 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | A projeção estrutural da 5.4.6.2 está versionada somente na feature local. A 5.4.6.3, de evidências financeiras e enriquecimento da fotografia, depende da correção temporal. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado. A integração da 5.4.6 sucede esses aceites. |
 | 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
 
@@ -797,7 +797,11 @@ O contrato local disponibiliza solicitação, acompanhamento, listagem e detalhe
 
 O diagnóstico reproduziu dois mecanismos com PostgreSQL real. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa. A 1 ns do limite, a seleção SQL e a decisão Java divergiram. A atribuição causal de episódios históricos específicos permanece indeterminada. A decisão aprovada para a Escrituração atual está no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
 
-O aceite da futura implementação deve cobrir agendamento antes, no instante e após a decisão, diferenças de relógio nos dois sentidos e normalização a microssegundos. Deve reproduzir o caso de 1 ns, provar coerência SQL/Java e preservar estados, idempotência, expiração, recuperação, tentativas, data comercial e ausência de efeito de reserva obsoleta. A verificação futura inclui testes focados, regressões do JSON legado e da migration V8 → V9, build completo e PromQL. A autoridade temporal distribuída segue em aberto.
+A implementação usa o `Clock` injetado na admissão e nas decisões operacionais, com instantes truncados a microssegundos. O recebimento grava o mesmo instante no agendamento inicial, e T1 compara o mesmo instante no SQL e em Java. A duração da reserva e as esperas só aceitam valores representáveis em prazos persistidos. A data comercial permanece em UTC.
+
+Os testes com PostgreSQL real cobrem desvios de relógio de ±9 ms, a seleção 1 ns antes do agendamento, na igualdade e 1 ns depois, e a expiração e recuperação no limite. A suíte focada também verifica retentativas, reservas obsoletas, idempotência, data comercial, JSON legado e a evolução V8 → V9.
+
+Evidências locais da correção no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). Antes da mudança, 8 dos 20 casos executados falharam como esperado. Após a mudança, os 57 testes focados, os 1.064 testes do build completo e os 6 casos PromQL passaram. A autoridade temporal distribuída segue em aberto.
 
 ## Evoluções previstas
 

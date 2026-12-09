@@ -110,6 +110,54 @@ pela Agenda. Se a Agenda adquire o lock primeiro, o Opt-out aguarda.
 O cancelamento posterior bloqueia novos acessos e não revoga dados já
 entregues.
 
+### Sequência de leitura concorrente com Opt-out
+
+Nível comportamento · **As-Is** · Consulta do detalhe quando a leitura
+adquire primeiro o lock no PostgreSQL da Signatária. O Opt-out já foi
+recebido pelo contrato HTTP assíncrono. O worker só efetiva a revogação
+após obter o lock exclusivo.
+
+```mermaid
+---
+config:
+  sequence:
+    wrap: true
+    width: 100
+    actorMargin: 27
+    mirrorActors: false
+---
+sequenceDiagram
+    accTitle: Consulta da Agenda concorrente com o worker de Opt-out
+    actor F as Financiador
+    participant A as API<br/>Signatária
+    participant P as PostgreSQL<br/>Signatária
+    participant W as Worker<br/>de Opt-out
+    F->>A: GET detalhe da Agenda
+    A->>P: FOR SHARE no Opt-in original<br/>JDBC na mesma transação
+    P-->>A: Concessão sob lock compartilhado
+    A->>P: Valida cadastro e lê fotografia autorizada
+    W->>P: T1 reserva o processamento durável
+    W->>P: T2 bloqueia o processamento<br/>e pede FOR UPDATE no Opt-in
+    Note over P,W: Opt-out aguarda o FOR SHARE
+    A->>A: Revalida a autorização com o lock retido
+    A->>P: Commit da leitura e liberação do lock
+    P-->>W: Concessão sob lock exclusivo
+    W->>W: Revalida reserva e calcula efetivação
+    W->>P: Commit de revogação, auditoria e conclusão
+    A-->>F: HTTP 200 da leitura admitida anteriormente
+    Note over F,A: Entrega HTTP antes ou depois da revogação
+    F->>A: Novo GET detalhe
+    A->>P: Revalida o Opt-in original
+    P-->>A: Concessão revogada
+    A-->>F: HTTP 404
+```
+
+Se o Opt-out confirmar primeiro, a primeira leitura já observa a
+revogação. A listagem exclui a Agenda e o polling administrativo próprio
+segue disponível. Uma nova concessão não muda o vínculo com o Opt-in
+original. [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
 ## Processamento assíncrono
 
 No perfil `local`, habilite `signataria.agenda.processamento.habilitado=true`

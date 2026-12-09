@@ -67,14 +67,35 @@ e limites do IUD local](escrituracao-manual.md#identificador-único-da-duplicata
 
 ## Máquina de estados
 
-| Origem | Evento | Destino |
-|---|---|---|
-| PENDENTE elegível | Reserva confirmada e contador incrementado | EM_PROCESSAMENTO |
-| EM_PROCESSAMENTO | Criação local e conclusão no mesmo commit | CONCLUIDO |
-| EM_PROCESSAMENTO | Duplicidade ou outra rejeição de negócio | REJEITADO |
-| EM_PROCESSAMENTO | Falha transitória/abandono, com orçamento | PENDENTE agendado |
-| EM_PROCESSAMENTO | Terceira falha/abandono ou erro permanente | FALHA_TECNICA |
-| PENDENTE | Orçamento já esgotado, inclusive por redução da configuração | FALHA_TECNICA |
+Nível comportamento · **As-Is** · Processamento de uma Escrituração na
+Signatária. As setas representam transições persistidas no PostgreSQL.
+O agendamento e a validade da reserva são avaliados pelo worker.
+
+```mermaid
+stateDiagram-v2
+    accTitle: Estados duráveis da Escrituração da Signatária
+    direction TB
+    [*] --> PENDENTE: recebimento confirmado
+    PENDENTE --> EM_PROCESSAMENTO: reserva elegível
+    PENDENTE --> FALHA_TECNICA: orçamento já esgotado
+    EM_PROCESSAMENTO --> PENDENTE: retentativa com backoff
+    EM_PROCESSAMENTO --> CONCLUIDO: efeito e conclusão
+    EM_PROCESSAMENTO --> REJEITADO: rejeição de negócio
+    EM_PROCESSAMENTO --> FALHA_TECNICA: erro permanente ou orçamento esgotado
+    CONCLUIDO --> [*]
+    REJEITADO --> [*]
+    FALHA_TECNICA --> [*]
+```
+
+Um comando pendente só é elegível quando a próxima execução é anterior
+ou igual ao instante de decisão. A reserva consome uma tentativa. Falha
+transitória ou abandono com orçamento disponível permitem retentativa
+com backoff. Uma redução de configuração também pode esgotar o orçamento
+de um comando já pendente. Duplicidade comercial é uma rejeição de
+negócio. Os workers de Opt-in e Agenda têm máquinas próprias, com
+cercas por token e tentativa.
+[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md) ·
+[Opt-in RDE](opt-in-rde.md) · [Agenda Online](agenda-online.md)
 
 Estados terminais não voltam à fila. Uma tentativa reservada nunca é decrementada.
 `ReservaExecucao(idProcessamento, tentativa)` identifica a execução. Estado, número
@@ -115,6 +136,50 @@ durável expira e permite recuperação. Um resultado de commit incerto é reava
 pelo estado no banco: T3 não sobrescreve CONCLUIDO. Não prometemos exactly-once
 execution; constraints e transações garantem ausência de títulos duplicados.
 
+### Sequência atual da Escrituração
+
+Nível comportamento · **As-Is** · Recebimento REST do Sacador e worker
+interno à Signatária. T0, T1, T2 e T3 são fronteiras transacionais
+distintas. As chamadas ao banco usam JDBC, diretamente ou via JPA.
+
+```mermaid
+---
+config:
+  sequence:
+    wrap: true
+    width: 100
+    actorMargin: 27
+    mirrorActors: false
+---
+sequenceDiagram
+    accTitle: Recebimento e execução atual da Escrituração
+    actor S as Sacador
+    participant A as API<br/>Signatária
+    participant P as PostgreSQL<br/>Signatária
+    participant W as Agendador<br/>e worker
+    S->>A: POST Escrituração Manual<br/>Bearer e chave de idempotência
+    A->>P: T0 insere comando ou recupera recibo
+    P-->>A: Commit do recebimento
+    A-->>S: HTTP 202 e Location do processamento
+    W->>P: T1 polling de trabalho elegível com SKIP LOCKED
+    alt Nova tentativa
+        W->>P: T1 confirma reserva e tentativa
+        W->>P: T2 valida reserva sob lock<br/>e escreve efeito e conclusão
+        alt Efeito confirmado
+            P-->>W: Commit da duplicata, IUD e conclusão
+        else Execução revertida
+            P-->>W: Rollback de T2
+            W->>P: T3 rejeita, finaliza ou reagenda
+        end
+    else Reserva expirada
+        W->>P: T1 recupera, com backoff ou falha definitiva
+        Note over P,W: Nova tentativa só em outro ciclo elegível
+    end
+```
+
+[Contrato REST atual](escrituracao-manual.md#contratos-rest) ·
+[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md)
+
 ## Retentativas e recuperação
 
 Falhas Spring/JDBC reconhecidamente transitórias/recuperáveis, timeout e SQLStates
@@ -153,6 +218,55 @@ Também é possível passar `--signataria.escrituracao.processamento.habilitado=
 nos argumentos do bootRun. Habilitar processa também pedidos PENDENTE anteriores.
 Os testes de integração desabilitam explicitamente o agendamento; os testes do
 agendador usam um coordenador substituto e sincronização por latch.
+
+## Sequência planejada com Kafka
+
+Nível comportamento · **To-Be** · Piloto interno da Signatária.
+Transactional Outbox e Kafka ainda são planejados. O protocolo externo
+permanece REST. O relay e o worker usam JDBC para estado durável e Kafka
+para publicar e receber o disparo.
+
+```mermaid
+---
+config:
+  sequence:
+    wrap: true
+    width: 100
+    actorMargin: 24
+    mirrorActors: false
+---
+sequenceDiagram
+    accTitle: Piloto planejado de Escrituração com Transactional Outbox e Kafka
+    actor S as Sacador
+    participant A as API<br/>Signatária
+    participant P as PostgreSQL<br/>e Outbox
+    participant R as Relay<br/>Signatária
+    participant K as Kafka<br/>Signatária
+    participant W as Worker<br/>Signatária
+    S->>A: POST Escrituração Manual
+    A->>P: T0 persiste comando novo e Outbox juntos
+    P-->>A: Commit
+    A-->>S: HTTP 202 e Location
+    R->>P: Polling reserva mensagens da Outbox
+    R->>K: Publica disparo por referência do processamento
+    K-->>R: ACK do broker
+    R->>P: Marca publicação confirmada com fencing
+    Note over R,K: Queda após ACK e antes da marcação<br/>pode republicar
+    K->>W: Entrega disparo ou redelivery
+    W->>P: Reserva por ID e valida elegibilidade
+    W->>P: Processa pelas transações da Escrituração
+    P-->>W: Efeito confirmado ou reagendamento durável
+    W->>K: Confirma offset
+    Note over K,W: Queda entre commit e offset<br/>pode causar redelivery
+    W->>P: Varre trabalho elegível e reservas expiradas
+```
+
+Na reentrega, o worker relê o estado. Comandos terminais ou já cobertos
+pela recuperação não recebem uma nova tentativa apenas por causa da
+mensagem. A varredura PostgreSQL permanece capaz de recuperar comandos
+mesmo com atraso ou indisponibilidade do disparo. Uma DLT trata mensagens
+inválidas ou incompatíveis. [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
+[ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md)
 
 ## Resultado REST e diagnóstico
 

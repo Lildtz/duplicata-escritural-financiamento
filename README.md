@@ -12,27 +12,42 @@ Construir uma plataforma que permita simular operações de financiamento de dup
 
 Além do domínio financeiro, o projeto busca demonstrar decisões arquiteturais fundamentadas, tratamento de falhas, consistência de dados, resiliência e integração de agentes de IA com serviços transacionais.
 
-## Arquitetura proposta
+## Contexto do sistema
 
-A plataforma adota uma abordagem híbrida, combinando modularidade interna com componentes independentes quando houver justificativa arquitetural.
+Nível C4 System Context · **As-Is e visão futura** · As setas contínuas
+mostram interações existentes. As tracejadas indicam integrações planejadas.
+O Sacado é representado nos fatos da duplicata.
 
-| Componente | Responsabilidade |
-|---|---|
-| `duplicata-escritural-financiamento-api` | Banco DUP. Solicitação e consulta de autorização, consulta paginada de duplicatas por HTTP e elegibilidade experimental. A 5.3 acrescenta a análise interna de exposição sobre operações simuladas. Ciclo de vida do crédito e simulação financeira planejados. |
-| `duplicata-escritural-signataria-api` | Simulador externo: Escrituração local, autorização e consulta protegida; Registro regulatório planejado |
-| `duplicata-escritural-financiamento-mcp` | Planejado: disponibilização de capacidades de negócio via MCP |
-| `duplicata-escritural-agente-financiamento` | Planejado: interpretação de solicitações e orquestração de ferramentas por IA |
-
-A arquitetura será implementada incrementalmente, evitando a criação de componentes sem necessidade concreta.
-
-Na Entrega 3.3, o fluxo implementado é:
-
-```text
-Banco DUP: ServicoConsultaRecebiveis → GatewayRegistradora
-                                      → adapter RestClient → HTTP → Signatária
+```mermaid
+flowchart TB
+    accTitle: Contexto do financiamento de duplicatas escriturais
+    sacador["Sacador"] -->|"REST local · escrituração e atos de Opt-in"| sig["Signatária simulada<br/>Escrituração, Registro e Agenda"]
+    banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
+    banco -.->|"REST/HTTPS RDE futuro"| sig
+    agente["Planejado · agente de IA financiador"] -.->|"MCP de financiamento"| banco
+    agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
+    mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
 ```
 
-Cada aplicação possui modelos próprios. O Banco DUP não acessa o PostgreSQL da Signatária, não replica autorizações e não executa roteamento ou interoperabilidade. O ADR 0003 mantém esses limites; os ADRs anteriores são preservados como histórico.
+## Arquitetura atual e alvo
+
+Os dois executáveis Spring Boot representam instituições independentes.
+O Banco DUP usa a porta `GatewayRegistradora` com `RestClient` para
+autorização e consulta paginada pelo contrato legado. A Signatária
+mantém o PostgreSQL de Escrituração e Registro, com armazenamento local
+e workers duráveis no próprio executável.
+
+No alvo de médio prazo, a Signatária terá Kafka interno com Transactional
+Outbox e papéis operacionais de API e Worker, inicialmente no mesmo
+artefato. O Banco DUP continuará a acessar a Signatária por contratos
+externos aprovados. Seu futuro adapter RDE independe do Kafka da
+Signatária. Cada instituição controla seus modelos, persistência e
+mensageria.
+
+[Arquitetura e implantação](docs/arquitetura.md) · [ADRs](docs/adr/README.md) ·
+[Escrituração durável](docs/processamento-assincrono-escrituracao.md) ·
+[Opt-in e Opt-out](docs/opt-in-rde.md) · [Agenda e Carteira](docs/agenda-online.md) ·
+[Roadmap](docs/roadmap.md)
 
 ## Princípio fundamental
 
@@ -42,18 +57,17 @@ O agente de IA atua na interpretação, no planejamento, na utilização de ferr
 
 Elegibilidade, cálculos financeiros, limites, validações, consistência transacional e alterações de estado permanecem sob responsabilidade de código determinístico.
 
-## Tecnologias previstas
+## Tecnologias em uso
 
-- Java e Spring Boot
-- Spring AI, MCP e Tool Calling
-- PostgreSQL
-- Kafka e arquitetura orientada a eventos
-- APIs REST
-- DDD e arquitetura hexagonal
-- Transactional Outbox e idempotência
-- Observabilidade e testes automatizados
+- Java 21, Spring Boot, Gradle, HTTP REST e OpenAPI.
+- PostgreSQL, Spring Data JPA, JDBC, Flyway e processamento durável na Signatária.
+- Docker, Testcontainers, GitHub Actions e GHCR.
+- Actuator, Micrometer, OpenTelemetry, Prometheus e Grafana.
 
-A presença de uma tecnologia nesta lista não significa que ela já esteja implementada.
+## Tecnologias planejadas
+
+- Apache Kafka interno, Transactional Outbox e consumidores idempotentes.
+- Spring AI, MCP e agente de IA para orquestração de capacidades de negócio.
 
 ## Estado do projeto
 
@@ -66,12 +80,18 @@ evoluem a persistência com os dados históricos e os UUIDs preservados. A
 integração mantém os contratos HTTP legados.
 [PR #12](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/12) · [Opt-in RDE](docs/opt-in-rde.md) · [Escrituração e IUD simulado](docs/escrituracao-manual.md#identificador-único-da-duplicata--entrega-5442)
 
-A CI pós-merge confirmou 950 testes Java e seis casos PromQL aprovados. O
-workflow de publicação enviou as duas imagens ao GHCR. A disponibilidade
-permanece uma avaliação interna. A Agenda Online, as Carteiras, as Unidades de
-Duplicatas, a consulta HTTP de duplicatas livres e o adapter RDE do Banco DUP
-fazem parte dos próximos incrementos.
+A CI desse marco confirmou 950 testes Java e seis casos PromQL aprovados.
+O workflow de publicação enviou as duas imagens ao GHCR.
 [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112259212) · [Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48112965934) · [Roadmap da Entrega 5.4](docs/roadmap.md#entrega-54--fundamentos-da-signatária-rde-e-consulta-de-duplicatas)
+
+A Agenda Online (5.4.5) foi integrada à `main` pelo PR #14, com
+processamento durável, fotografia e quatro rotas HTTP locais. A 5.4.6.2
+concluiu, na branch da entrega, a projeção interna da Carteira e das
+Unidades representadas. A disponibilidade permanece uma avaliação
+interna. O enriquecimento financeiro, seu transporte HTTP e o adapter
+RDE do Banco DUP são próximos incrementos.
+[PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14) ·
+[Agenda Online](docs/agenda-online.md) · [Próximos incrementos](docs/roadmap.md#próximos-incrementos-da-54)
 
 A Entrega 5.3 foi integrada à `main` pelo PR #10 em 07/12/2026, no merge
 `b077360d4ec243ac972c6feba6669941ae84edb0`. O Banco DUP analisa o saldo
@@ -118,7 +138,7 @@ As Entregas 1, 2, 3.1 e 3.2 estão implementadas. A 3.2 recebeu aprovação téc
 | Definição do domínio e objetivos | Concepção inicial estabelecida |
 | Desenho arquitetural | Fronteiras documentadas nos [ADRs](docs/adr/README.md) |
 | API de financiamento | Integração HTTP implementada; aprovação técnica final da 3.3 em 13/11/2026 |
-| Simulador de Signatária | Escrituração, consulta local autorizada e fundamentos RDE integrados |
+| Simulador de Signatária | Escrituração, consulta legada autorizada, fundamentos RDE e Agenda Online integrados |
 | MCP Server e agente de IA | Planejados |
 | Integração assíncrona com Kafka | Evolução prevista |
 

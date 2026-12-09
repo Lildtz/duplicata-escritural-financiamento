@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 08/12/2026.
+**Última atualização de referência:** 09/12/2026.
 
 ## Estado atual
 
@@ -50,6 +50,9 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.2   | Diretrizes de aderência contratual à B3   | Concluída e integrada pelo PR #12 em `2ad3936` |
 | 5.4.3   | Opt-in e Opt-out RDE                     | Concluída e integrada pelo PR #12 em `2ad3936`. Sete endpoints locais |
 | 5.4.4   | Identificador Único da Duplicata          | Concluída e integrada pelo PR #12 em `2ad3936`. IUD simulado e V8 |
+| 5.4.5   | Agenda Online                             | Concluída e integrada pelo PR #14 em `68b937e`. Fotografia, transporte local e V9 |
+| 5.4.6.1 | Especificação das consultas financeiras  | Concluída e aprovada arquiteturalmente |
+| 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Concluída e versionada em `eb0f666` na branch da entrega |
 
 ---
 
@@ -773,12 +776,66 @@ digests abaixo. A implantação remota permanece postergada.
 | `ghcr.io/lildtz/duplicata-escritural-financiamento-api` | `sha256:f4fab7a102dd1a28ca8bd115f09cdff2059daa9321871951bab5ad5169b1b983` |
 | `ghcr.io/lildtz/duplicata-escritural-signataria-api` | `sha256:b6c1b16ceb5f6628a5a77ab1d822cd677fd27e403e4b12a93f032a4eac73cdc6` |
 
+### Agenda Online integrada e projeção estrutural
+
+A 5.4.5 foi integrada à `main` no merge
+`68b937ede4d53db93b644bc2355a9bd3df7b79b6`. A V9 persiste o
+processamento e a fotografia da Agenda. As quatro rotas locais incluem
+solicitação, polling, listagem e detalhe. A CI pós-merge e a publicação
+das duas imagens foram aprovadas.
+[PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14) ·
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48310824235) ·
+[Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48311586864)
+
+A 5.4.6.2 está versionada em `eb0f66634c3be1b3ea349e024a8e2d37b13eab30` na
+branch `feat/consultas-carteira-rde`. Entrega a consulta estrutural interna,
+com total nominal, agrupamento por estabelecimento e vencimento, busca
+por IUD e autorização pelo Opt-in original. O build final aprovou
+1.059 testes Java, seis casos PromQL e a regressão V8 → V9. A integração
+da capacidade financeira completa permanece pendente.
+[Projeção estrutural](agenda-online.md#projeção-estrutural-da-carteira-e-unidades)
+
 ### Próximos incrementos da 5.4
 
-| Frente | Escopo e situação |
-| --- | --- |
-| 5.4.5 e 5.4.6 — Agenda Online, Carteiras, Unidades e disponibilidade | Próximos incrementos da Signatária. A 5.4.5.1 produziu a especificação contratual e arquitetural em atividade somente de leitura. A especificação aguarda revisão arquitetural e autorização de implementação. A 5.4.6 abrange Carteiras, Unidades e a projeção de disponibilidade. |
-| 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | Planejados após as capacidades da Signatária. O adapter prepara o consumo pela fronteira de integração do Banco DUP. A integração vertical verifica a jornada e encerra a 5.4. |
+| Ordem | Entrega | Escopo, dependência e situação |
+| --- | --- | --- |
+| 1 | Formalização arquitetural | ADRs aceitos, [diagramas](arquitetura.md) e evolução deste roadmap. O commit documental aguarda aprovação. |
+| 2 | Correção temporal da Escrituração | Incremento isolado, antes da 5.4.6.3. Implementação depende de autorização explícita. |
+| 3 | 5.4.6.3 — Evidências financeiras e enriquecimento da fotografia | Evolui a fotografia a partir de fatos autorizados e demonstrados. Depende da correção temporal e de autorização própria para implementar. |
+| 4 | 5.4.6.4 — Transporte HTTP e validação vertical | Depende do modelo financeiro validado na 5.4.6.3. Implementação e contratos passam por aceite próprio. |
+| 5 | Integração da capacidade de consultas financeiras | Após aceite de 5.4.6.3 e 5.4.6.4, validar a jornada da Signatária e submeter a 5.4.6 para integração. Publicação e merge requerem autorizações específicas. |
+
+Depois da 5.4.6, a evolução operacional da Signatária segue a sequência
+de [eventos e consistência distribuída](#eventos-e-consistência-distribuída).
+A **5.4.7 — Adapter RDE** depende dos contratos consumíveis da Signatária
+e de aprovação própria. A **5.4.8 — Integração vertical** depende do
+adapter e verifica a jornada REST do Banco DUP. O Kafka interno da
+Signatária não é dependência técnica da 5.4.7 nem da 5.4.8.
+
+#### Correção temporal da Escrituração
+
+A revisão reproduziu dois mecanismos com PostgreSQL real e o worker da
+aplicação. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa.
+A 1 ns do limite, SQL e Java discordaram sobre a elegibilidade. A execução
+diagnóstica aprovou cinco experimentos e 86 testes focados. A causa de cada
+falha histórica segue indeterminada. A mudança aprovada no desenho está
+descrita no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
+
+Critérios de aceite para a futura implementação:
+
+- Cobrir agendamento anterior, igual e posterior à decisão, com diferenças
+  positivas e negativas entre relógios e normalização a microssegundos.
+- Reproduzir o caso de 1 ns e comprovar consistência entre SQL e Java
+  após a correção. Prazos derivados devem ser representáveis na precisão
+  persistida. A validação de intervalos configuráveis deve explicitar
+  seu tratamento de precisão.
+- Preservar estados históricos, idempotência, expiração, recuperação,
+  tentativas, data comercial e ausência de efeito da execução obsoleta.
+  As fixtures diretamente afetadas devem ser determinísticas, mantendo
+  a cobertura de JSON legado e da regressão V8 → V9.
+- Executar testes focados, clean build completo e os seis casos PromQL.
+  Tolerâncias para antecipar elegibilidade, sleeps, retries de teste
+  e aumentos arbitrários de timeout ficam fora da correção.
 
 ## Evoluções previstas
 
@@ -806,15 +863,41 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Eventos e consistência distribuída
 
-- Eventos relevantes de domínio.
-- Kafka e consumidores.
-- Transactional Outbox.
-- Tratamento de duplicidade.
-- Reprocessamento e consistência eventual.
+1. **Piloto Kafka interno da Signatária.** Após a 5.4.6 e com autorização
+   específica, entregar um fluxo vertical de Escrituração com Transactional
+   Outbox, relay por polling, reserva por ID, efeito durável e recuperação.
+   Validar atomicidade, redelivery, falhas entre ACK e marcação ou entre
+   commit e offset, e continuidade do REST com o disparo Kafka indisponível.
+   A autoridade temporal da coordenação deve ser avaliada formalmente
+   antes de operar publishers e consumers distribuídos.
+   [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md) ·
+   [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md)
+2. **Separação operacional API/Worker da Signatária.** Entrega planejada
+   do portfólio após o piloto, com autorização própria e o mesmo artefato
+   inicialmente. O aceite exige ativação exclusiva por papel, startup sem
+   amarrar o Worker à segurança servlet, pools e concorrência limitados,
+   readiness e liveness próprias, backpressure, desligamento com drenagem
+   e recuperação de abandonos. Validar um responsável pelas migrations,
+   versões coexistentes e a coordenação Agenda–Opt-out na mesma base.
+   [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+3. **Evolução seletiva.** Estender a mensageria a outros processamentos
+   somente com consumidor, benefício e cenários de recuperação definidos.
+   Cada adoção requer revisão própria. A extração de JARs ou serviços
+   depende dos resultados da separação operacional.
+4. **Integração RDE do Banco DUP.** A 5.4.7 e a 5.4.8 seguem a dependência
+   funcional REST da seção anterior e podem avançar sem esperar o piloto
+   ou a separação da Signatária.
+5. **Primeiro fluxo financeiro durável do Banco DUP.** Propor Kafka
+   próprio após a integração RDE e a definição de um consumidor concreto,
+   com aprovação específica de estado, idempotência e operação.
+   [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md)
 
 ### MCP Server
 
 **Componente previsto:** `duplicata-escritural-financiamento-mcp`
+
+Introdução após casos de uso financeiros verificáveis, com revisão e
+autorização próprias.
 
 - Exposição de capacidades de negócio como ferramentas MCP.
 - Consultas de informações e simulações.

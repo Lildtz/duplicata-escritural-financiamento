@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static br.com.duplicataescritural.signataria.registro.optin.api.ContratoOptIn.*;
-import static br.com.duplicataescritural.signataria.registro.optin.api.PadroesRde.*;
+import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 
 @RestController
 @Profile("local")

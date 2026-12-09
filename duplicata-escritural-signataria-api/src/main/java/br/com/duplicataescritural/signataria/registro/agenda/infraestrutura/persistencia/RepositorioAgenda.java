@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -73,6 +74,44 @@ public class RepositorioAgenda {
                 .param("id", financiador.id()).param("cnpj", financiador.documento().valor())
                 .query(RepositorioAgenda::ler).optional();
     }
+
+    public List<ProcessamentoAgenda> listarDoFinanciador(Financiador financiador) {
+        return jdbc.sql("""
+                SELECT * FROM escrituradora.processamento_agenda
+                WHERE financiador_id = :id AND financiador_cnpj = :cnpj
+                    AND estado IN ('PENDENTE', 'EM_EXECUCAO', 'CONCLUIDO')
+                ORDER BY recebido_em DESC, id DESC
+                """).param("id", financiador.id()).param("cnpj", financiador.documento().valor())
+                .query(RepositorioAgenda::ler).list();
+    }
+
+    public Optional<ProcessamentoAgenda> buscarAgendaConcluida(Financiador financiador, String referencia) {
+        return jdbc.sql("""
+                SELECT * FROM escrituradora.processamento_agenda
+                WHERE referencia_agenda = :referencia AND financiador_id = :id AND financiador_cnpj = :cnpj
+                    AND estado = 'CONCLUIDO'
+                """).param("referencia", referencia)
+                .param("id", financiador.id()).param("cnpj", financiador.documento().valor())
+                .query(RepositorioAgenda::ler).optional();
+    }
+
+    public FotografiaCarteira consultarCarteira(UUID processamentoId) {
+        return jdbc.sql("""
+                SELECT count(*) AS quantidade,
+                    COALESCE(array_agg(DISTINCT sacado_cnpj ORDER BY sacado_cnpj), ARRAY[]::varchar[]) AS sacados
+                FROM escrituradora.item_agenda WHERE processamento_id = :id
+                """).param("id", processamentoId).query((linha, numero) -> {
+                    var sacadosSql = linha.getArray("sacados");
+                    try {
+                        var sacados = Arrays.stream((String[]) sacadosSql.getArray()).map(Cnpj::new).toList();
+                        return new FotografiaCarteira(linha.getLong("quantidade"), sacados);
+                    } finally {
+                        sacadosSql.free();
+                    }
+                }).single();
+    }
+
+    public record FotografiaCarteira(long quantidade, List<Cnpj> sacados) { }
 
     public Optional<ProcessamentoAgenda> buscarReservaExpirada(Instant agora) {
         return jdbc.sql("""

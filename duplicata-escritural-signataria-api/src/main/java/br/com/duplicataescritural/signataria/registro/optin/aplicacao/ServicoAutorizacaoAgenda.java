@@ -3,8 +3,13 @@ package br.com.duplicataescritural.signataria.registro.optin.aplicacao;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaCadastroSacador;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
@@ -49,6 +54,26 @@ public class ServicoAutorizacaoAgenda {
                 .orElseThrow(ServicoAutorizacaoAgenda::indisponivel).optIn();
         return executar(optIn, financiador, sacador, abrangencia, operacao);
     }
+
+    public Set<Vinculo> vinculosAtivos(Financiador financiador, Collection<Vinculo> vinculos) {
+        var titular = identidade(financiador);
+        var concessoes = new HashMap<UUID, OptIn>();
+        vinculos.stream().map(Vinculo::id).distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id ->
+                optIns.compartilharDoTitular(titular, id).ifPresent(encontrado -> {
+                    var optIn = encontrado.optIn();
+                    var sacador = optIn.dados().sacador();
+                    if (cadastroSacador.habilitado(sacador.id(), sacador.cnpj())) {
+                        concessoes.put(id, optIn);
+                    }
+                }));
+        var decisaoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        return vinculos.stream().filter(vinculo -> {
+            var optIn = concessoes.get(vinculo.id());
+            return optIn != null && optIn.autoriza(financiador, vinculo.sacador(), Abrangencia.AGENDA_ATIVA, decisaoEm);
+        }).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public record Vinculo(UUID id, Sacador sacador) { }
 
     private <T> T executar(OptIn optIn, Financiador financiador, Sacador sacador, Abrangencia abrangencia,
             Function<Autorizacao, T> operacao) {

@@ -5,6 +5,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import br.com.duplicataescritural.signataria.registro.api.PadroesRde;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ReciboOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.ProcessamentoConsultado;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;

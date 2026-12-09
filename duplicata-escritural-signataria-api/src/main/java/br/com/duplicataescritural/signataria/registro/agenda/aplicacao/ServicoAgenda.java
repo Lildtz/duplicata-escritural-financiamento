@@ -2,13 +2,16 @@ package br.com.duplicataescritural.signataria.registro.agenda.aplicacao;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda;
+import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda.FotografiaCarteira;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoAutorizacaoAgenda;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoAutorizacaoAgenda.Vinculo;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -46,4 +49,32 @@ public class ServicoAgenda {
     public Optional<ProcessamentoAgenda> consultarProcessamento(Financiador financiador, String referenciaProcessamento) {
         return agendas.buscarDoFinanciador(financiador, referenciaProcessamento);
     }
+
+    @Transactional(timeout = 10)
+    public Pagina listar(Financiador financiador, int pagina, int tamanho) {
+        var candidatas = agendas.listarDoFinanciador(financiador);
+        var autorizadas = autorizacoes.vinculosAtivos(financiador, candidatas.stream().map(ServicoAgenda::vinculo).toList());
+        var visiveis = candidatas.stream().filter(agenda -> autorizadas.contains(vinculo(agenda))).toList();
+        var inicio = (int) Math.min((pagina - 1L) * tamanho, visiveis.size());
+        var fim = (int) Math.min(inicio + (long) tamanho, visiveis.size());
+        return new Pagina(visiveis.subList(inicio, fim), visiveis.size());
+    }
+
+    @Transactional(timeout = 10)
+    public Optional<Detalhe> detalhar(Financiador financiador, String referencia) {
+        return agendas.buscarAgendaConcluida(financiador, referencia).map(agenda ->
+                autorizacoes.comOptInOriginal(agenda.optInId(), financiador, agenda.sacador(),
+                        agenda.parametros().abrangencia(), autorizacao -> {
+                            var carteira = agendas.consultarCarteira(agenda.id());
+                            autorizacao.revalidar();
+                            return new Detalhe(agenda, carteira);
+                        }));
+    }
+
+    private static Vinculo vinculo(ProcessamentoAgenda agenda) {
+        return new Vinculo(agenda.optInId(), agenda.sacador());
+    }
+
+    public record Pagina(List<ProcessamentoAgenda> agendas, int total) { }
+    public record Detalhe(ProcessamentoAgenda agenda, FotografiaCarteira carteira) { }
 }

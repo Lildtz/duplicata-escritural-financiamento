@@ -3,8 +3,10 @@ package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -49,6 +52,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao.Estado.*;
 import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 @Testcontainers
 @SpringBootTest(properties = "signataria.escrituracao.processamento.habilitado=false")
@@ -83,6 +87,65 @@ class ProcessamentoEscrituracaoTests {
         sacadores.deleteAllInBatch();
         sacador = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
         relogio.instante.set(Instant.parse("2030-01-01T00:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-9, 9})
+    void admiteEProcessaNoMesmoInstanteComRelogiosDiferentes(long desvioEmMillis) {
+        var pedido = new TransactionTemplate(transactionManager).execute(status -> {
+            // CURRENT_TIMESTAMP permanece fixo durante a transação, inclusive no INSERT do recebimento.
+            var horaBanco = jdbc.sql("SELECT CURRENT_TIMESTAMP").query(OffsetDateTime.class).single().toInstant();
+            relogio.instante.set(horaBanco.plusMillis(desvioEmMillis).plusNanos(987));
+            return receber("desvio-na-admissao", ExemploEscrituracao.dados());
+        });
+        var admissao = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        worker.processarProximo();
+        var resultado = buscar(pedido.id());
+        assertSoftly(afirmacoes -> {
+            afirmacoes.assertThat(resultado.recebidoEm()).isEqualTo(admissao);
+            afirmacoes.assertThat(resultado.proximaExecucaoEm()).isEqualTo(admissao);
+            afirmacoes.assertThat(resultado.estado()).isEqualTo(CONCLUIDO);
+            afirmacoes.assertThat(resultado.tentativas()).isEqualTo(1);
+            afirmacoes.assertThat(resultado.escrituradaEm()).isEqualTo(admissao);
+            afirmacoes.assertThat(resultado.finalizadoEm()).isEqualTo(admissao);
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, false", "0, true", "1, true"})
+    void sqlEJavaConcordamNoLimiteDoAgendamento(long diferencaEmNanos, boolean elegivel) {
+        var pedido = receber("fronteira-do-agendamento", ExemploEscrituracao.dados());
+        var agendamento = relogio.instant().plusSeconds(1);
+        jdbc.sql("UPDATE escrituradora.processamento_escrituracao SET proxima_execucao_em = :agendamento WHERE id = :id")
+                .param("agendamento", agendamento.atOffset(ZoneOffset.UTC)).param("id", pedido.id()).update();
+        relogio.instante.set(agendamento.plusNanos(diferencaEmNanos));
+
+        assertThat(worker.reservarProximo().isPresent()).isEqualTo(elegivel);
+        var persistido = buscar(pedido.id());
+        assertThat(persistido.estado()).isEqualTo(elegivel ? EM_PROCESSAMENTO : PENDENTE);
+        assertThat(persistido.tentativas()).isEqualTo(elegivel ? 1 : 0);
+        if (elegivel) {
+            assertThat(persistido.reservaExpiraEm()).isEqualTo(agendamento.plus(configuracao.duracaoReserva()));
+        }
+    }
+
+    @Test
+    void validaFaturamentoPelaDataUtcDaAdmissaoEPreservaRepeticao() {
+        var inicioDoDia = Instant.parse("2024-01-10T00:00:00Z");
+        var dados = ExemploEscrituracao.dados();
+        relogio.instante.set(inicioDoDia.minusNanos(1));
+        assertThatIllegalArgumentException().isThrownBy(() -> receber("data-utc", dados))
+                .withMessage("Faturamento fora do período operacional do Sacador");
+        assertThat(processamentos.count()).isZero();
+
+        relogio.instante.set(inicioDoDia);
+        var pedido = receber("data-utc", dados);
+        relogio.instante.set(inicioDoDia.minusNanos(1));
+        assertThat(receber("data-utc", dados).id()).isEqualTo(pedido.id());
+
+        relogio.instante.set(inicioDoDia.plus(Duration.ofDays(1)));
+        worker.processarProximo();
+        assertThat(buscar(pedido.id()).estado()).isEqualTo(CONCLUIDO);
     }
 
     @Test
@@ -458,16 +521,23 @@ class ProcessamentoEscrituracaoTests {
     void recuperaReservaAbandonadaComNovoCoordenadorSemPerderNumero() {
         var pedido = receber("reinicio", ExemploEscrituracao.dados());
         var original = worker.reservarProximo().orElseThrow();
+        var expiracao = buscar(pedido.id()).reservaExpiraEm();
         var reiniciado = new ServicoProcessamentoEscrituracao(processamentos, duplicatas, sacadores,
                 relogio, configuracao, transactionManager, observabilidade);
-        relogio.avancar(Duration.ofSeconds(59));
+        relogio.instante.set(expiracao.minusNanos(1));
         assertThat(reiniciado.reservarProximo()).isEmpty();
-        relogio.avancar(Duration.ofSeconds(1));
+        assertThat(buscar(pedido.id()).estado()).isEqualTo(EM_PROCESSAMENTO);
+        relogio.instante.set(expiracao);
         assertThat(reiniciado.reservarProximo()).isEmpty();
-        assertThat(buscar(pedido.id()).estado()).isEqualTo(PENDENTE);
-        assertThat(buscar(pedido.id()).tentativas()).isEqualTo(original.tentativa());
-        assertThat(buscar(pedido.id()).codigoResultado()).isEqualTo(CodigoResultado.RESERVA_EXPIRADA);
-        relogio.avancar(Duration.ofSeconds(5));
+        var recuperado = buscar(pedido.id());
+        assertThat(recuperado.estado()).isEqualTo(PENDENTE);
+        assertThat(recuperado.tentativas()).isEqualTo(original.tentativa());
+        assertThat(recuperado.codigoResultado()).isEqualTo(CodigoResultado.RESERVA_EXPIRADA);
+        var retentativa = expiracao.plus(configuracao.esperaApos(original.tentativa()));
+        assertThat(recuperado.proximaExecucaoEm()).isEqualTo(retentativa);
+        relogio.instante.set(retentativa.minusNanos(1));
+        assertThat(reiniciado.reservarProximo()).isEmpty();
+        relogio.instante.set(retentativa);
         reiniciado.processarProximo();
         assertThat(buscar(pedido.id()).estado()).isEqualTo(CONCLUIDO);
         assertThat(buscar(pedido.id()).tentativas()).isEqualTo(2);

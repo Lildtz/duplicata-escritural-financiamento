@@ -128,8 +128,14 @@ transações usam o timeout configurado de execução:
    se uma sequência restaurada em posição incorreta provocar colisão. Nenhuma escrita continua
    dentro de uma transação PostgreSQL abortada.
 
-As demais operações novas usam Spring Data JPA. O INSERT JDBC idempotente da
-Entrega 1 permanece inalterado. Não há fila em memória nem lock distribuído adicional.
+O INSERT JDBC idempotente usa o mesmo instante de admissão para
+`recebido_em` e `proxima_execucao_em`. As demais operações usam Spring Data JPA.
+O `Clock` injetado fornece os instantes operacionais, truncados a microssegundos.
+Em T1, o parâmetro da seleção SQL também é usado na reserva ou recuperação em Java.
+Agendamentos e reservas expiradas tornam-se elegíveis na igualdade. Em T2 e T3
+a validade da reserva é conferida após o lock, e T2 a confere novamente após
+persistir a Duplicata, antes da confirmação.
+[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md)
 
 Se T1 falha, a reserva não é presumida. Se T3 falha ou a aplicação reinicia, a reserva
 durável expira e permite recuperação. Um resultado de commit incerto é reavaliado
@@ -204,6 +210,8 @@ Prefixo: `signataria.escrituracao.processamento`.
 | `timeout-execucao` | `10s` | Timeout transacional, em segundos inteiros |
 
 Intervalos devem ser positivos. A reserva deve durar mais que o timeout.
+A duração da reserva e as duas esperas precisam ser múltiplos inteiros de
+microssegundo, pois determinam prazos persistidos no PostgreSQL.
 Configuração inválida impede inicialização. Para habilitar localmente, mescle este
 bloco com a chave `signataria` já existente no arquivo local provisionado:
 
@@ -334,7 +342,8 @@ Limitações deliberadas:
 
 * Cada instância trata no máximo um trabalho por ciclo; execução e recuperação
   acrescentam tempo ao fixed delay. Não existe meta de vazão nem drenagem em lote.
-* Relógios das instâncias precisam estar sincronizados. O Clock UTC é injetável.
+* Instâncias distintas ainda precisam de relógios sincronizados. A autoridade
+  temporal para execução distribuída segue em aberto no ADR 0004.
 * O timeout transacional limita operações de banco; não é interrupção forçada de
   código Java arbitrário. O caminho atual executa apenas validações locais e persistência.
 * Não há reprocessamento administrativo, retenção ou remoção automática. Falhas

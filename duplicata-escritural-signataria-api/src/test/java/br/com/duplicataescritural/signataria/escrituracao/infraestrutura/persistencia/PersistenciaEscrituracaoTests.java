@@ -1,8 +1,10 @@
 package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia;
 
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaEscrituracaoAgenda;
@@ -19,7 +21,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -35,7 +41,10 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 @Testcontainers
 @SpringBootTest(properties = "signataria.escrituracao.processamento.habilitado=false")
+@Import(PersistenciaEscrituracaoTests.RelogioTeste.class)
 class PersistenciaEscrituracaoTests {
+    private static final Instant ADMISSAO_LEGADA = Instant.parse("2026-11-12T15:00:00Z");
+
 
     @Container
     @ServiceConnection
@@ -89,21 +98,24 @@ class PersistenciaEscrituracaoTests {
                 """.formatted(sacador.id());
         jdbc.sql("""
                 INSERT INTO escrituradora.processamento_escrituracao
-                    (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento, recebido_em, estado)
+                    (id, sacador_id, operacao, chave_idempotencia, dados, sacador_no_recebimento,
+                     recebido_em, proxima_execucao_em, estado)
                 VALUES (:id, :sacador, 'ESCRITURACAO_MANUAL', 'formato-anterior', CAST(:dados AS jsonb),
-                    CAST(:fotografia AS jsonb), TIMESTAMPTZ '2026-11-12 15:00:00+00', 'PENDENTE')
+                    CAST(:fotografia AS jsonb), :admissao, :admissao, 'PENDENTE')
                 """).param("id", id).param("sacador", sacador.id()).param("dados", dadosAnteriores)
-                .param("fotografia", fotografiaAnterior).update();
+                .param("fotografia", fotografiaAnterior).param("admissao", ADMISSAO_LEGADA.atOffset(ZoneOffset.UTC)).update();
 
         var recuperado = processamentos.findByIdAndSacadorId(id, sacador.id()).orElseThrow();
         assertThat(recuperado.dados()).isEqualTo(ExemploEscrituracao.dados());
         assertThat(recuperado.sacadorNoRecebimento()).isEqualTo(sacador.fotografia());
-        assertThat(recuperado.recebidoEm()).isEqualTo(Instant.parse("2026-11-12T15:00:00Z"));
+        assertThat(recuperado.recebidoEm()).isEqualTo(ADMISSAO_LEGADA);
+        assertThat(recuperado.proximaExecucaoEm()).isEqualTo(ADMISSAO_LEGADA);
         assertThat(recuperado.estado()).isEqualTo(ProcessamentoEscrituracao.Estado.PENDENTE);
         worker.processarProximo();
         var concluido = processamentos.findById(id).orElseThrow();
         assertThat(concluido.estado()).isEqualTo(ProcessamentoEscrituracao.Estado.CONCLUIDO);
         assertThat(concluido.tentativas()).isEqualTo(1);
+        assertThat(concluido.escrituradaEm()).isEqualTo(ADMISSAO_LEGADA);
         assertThat(concluido.dados()).isEqualTo(recuperado.dados());
         assertThat(concluido.sacadorNoRecebimento()).isEqualTo(recuperado.sacadorNoRecebimento());
         assertThat(duplicatas.findById(concluido.idDuplicata()).orElseThrow().dados()).isEqualTo(recuperado.dados());
@@ -194,5 +206,14 @@ class PersistenciaEscrituracaoTests {
         assertThat(sacadores.findById(outroSacador)).isEmpty();
         assertThat(sacadores.count()).isEqualTo(1);
         assertThat(processamentos.count()).isZero();
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class RelogioTeste {
+        @Bean
+        @Primary
+        Clock relogioFixo() {
+            return Clock.fixed(ADMISSAO_LEGADA, ZoneOffset.UTC);
+        }
     }
 }

@@ -1,6 +1,7 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -26,6 +27,11 @@ public record ConfiguracaoProcessamento(@DefaultValue("false") boolean habilitad
         if (timeoutExecucao.getNano() != 0 || timeoutExecucao.getSeconds() > Integer.MAX_VALUE
                 || duracaoReserva.compareTo(timeoutExecucao) <= 0) {
             throw new IllegalArgumentException("Timeout exige segundos inteiros e deve ser menor que a reserva");
+        }
+        for (var prazo : new Duration[]{esperaSegundaTentativa, esperaTerceiraTentativa, duracaoReserva}) {
+            if (!prazo.equals(prazo.truncatedTo(ChronoUnit.MICROS))) {
+                throw new IllegalArgumentException("Duração da reserva e esperas exigem microssegundos inteiros");
+            }
         }
     }
 

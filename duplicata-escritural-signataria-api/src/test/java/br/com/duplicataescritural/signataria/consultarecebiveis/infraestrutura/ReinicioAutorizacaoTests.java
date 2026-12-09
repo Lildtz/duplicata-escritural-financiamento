@@ -54,7 +54,7 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV9() {
+    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV10() {
         var fonte = new DriverManagerDataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword());
         var jdbc = JdbcClient.create(fonte);
         var v2 = Flyway.configure().dataSource(fonte).schemas("escrituradora").target("2").load();
@@ -131,21 +131,36 @@ class ReinicioAutorizacaoTests {
         var v8 = migrar(fonte, 8, checksums(v7));
         var checksumsV8 = checksums(v8);
         var duplicatasV8 = linhas(jdbc, "duplicata");
+        var v9 = migrar(fonte, 9, checksumsV8);
+        var checksumsV9 = checksums(v9);
+        assertThat(linhas(jdbc, "duplicata")).isEqualTo(duplicatasV8);
+        incluirFotografiasV9(jdbc, optIn, sacador, idNumerico, decidida);
+        var agendasV9 = linhas(jdbc, "processamento_agenda");
+        var itensV9 = jdbc.sql("SELECT to_jsonb(i)::text FROM escrituradora.item_agenda i").query(String.class).list();
 
         List<String> iudsHistoricos;
         UUID idNova;
         String iudNova;
         try (var contexto = iniciar(financiador.id())) {
             var flyway = contexto.getBean(Flyway.class);
-            verificarMigracoes(flyway, 9, checksumsV8);
+            verificarMigracoes(flyway, 10, checksumsV9);
             assertThat(linhas(jdbc, "sacador")).isEqualTo(sacadores);
             assertThat(linhas(jdbc, "processamento_escrituracao")).isEqualTo(pedidos);
             assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacoes);
             assertThat(linhas(jdbc, "opt_in_rde")).isEqualTo(optInsV7);
             assertThat(linhas(jdbc, "processamento_opt_in")).isEqualTo(processamentosOptIn);
             assertThat(linhas(jdbc, "duplicata")).isEqualTo(duplicatasV8);
-            assertThat(linhas(jdbc, "processamento_agenda")).isEmpty();
-            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.item_agenda").query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("""
+                    SELECT (to_jsonb(a) - 'versao_financeira')::text
+                    FROM escrituradora.processamento_agenda a ORDER BY id
+                    """).query(String.class).list()).isEqualTo(agendasV9);
+            assertThat(jdbc.sql("""
+                    SELECT (to_jsonb(i) - 'evidencia_financeira')::text FROM escrituradora.item_agenda i
+                    """).query(String.class).list()).isEqualTo(itensV9);
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.processamento_agenda WHERE versao_financeira IS NULL")
+                    .query(Long.class).single()).isEqualTo(2);
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.item_agenda WHERE evidencia_financeira IS NULL")
+                    .query(Long.class).single()).isOne();
             assertThat(jdbc.sql("""
                     SELECT (to_jsonb(d) - 'iud')::text FROM escrituradora.duplicata d ORDER BY id
                     """).query(String.class).list()).isEqualTo(duplicatas);
@@ -185,7 +200,7 @@ class ReinicioAutorizacaoTests {
         try (var reiniciado = iniciar(financiador.id())) {
             var flyway = reiniciado.getBean(Flyway.class);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            verificarMigracoes(flyway, 9, checksumsV8);
+            verificarMigracoes(flyway, 10, checksumsV9);
             assertThat(linhas(jdbc, "processamento_opt_in")).isEqualTo(processamentosOptIn);
             var repositorio = reiniciado.getBean(DuplicataRepository.class);
             assertThat(repositorio.findAllById(List.of(idNumerico, idAlfanumerico, idNova)))
@@ -195,6 +210,37 @@ class ReinicioAutorizacaoTests {
             assertThat(reiniciado.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, idAutorizacao).estado())
                     .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
         }
+    }
+
+    private void incluirFotografiasV9(JdbcClient jdbc, OptIn optIn, Sacador sacador, UUID duplicata, Instant referencia) {
+        var idComItem = UUID.randomUUID();
+        for (var id : List.of(idComItem, UUID.randomUUID())) {
+            jdbc.sql("""
+                    INSERT INTO escrituradora.processamento_agenda
+                        (id, opt_in_id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
+                         nome, abrangencia, termos_aceitos, estado, tentativas, recebido_em,
+                         tentativa_iniciada_em, referencia_recebiveis_em, materializada_em,
+                         autorizacao_decidida_em, finalizado_em)
+                    VALUES (:id, :optIn, :financiador, :finCnpj, :sacador, :sacCnpj,
+                        'Fotografia legada', 'AGENDA_ATIVA', true, 'CONCLUIDO', 1,
+                        :referencia, :referencia, :referencia, :referencia, :referencia, :referencia)
+                    """).param("id", id).param("optIn", optIn.id()).param("financiador", optIn.dados().financiador().id())
+                    .param("finCnpj", optIn.dados().financiador().documento().valor())
+                    .param("sacador", sacador.id()).param("sacCnpj", sacador.cnpj().valor())
+                    .param("referencia", referencia.atOffset(ZoneOffset.UTC)).update();
+        }
+        jdbc.sql("""
+                INSERT INTO escrituradora.item_agenda
+                    (processamento_id, duplicata_id, iud, sacado_cnpj, faturamento, vencimento, valor_face, escriturada_em,
+                     evidencia_origem, evidencia_versao, evidencia_origem_escrituracao, evidencia_referencia_em,
+                     evidencia_valida_ate, evidencia_pagamento, evidencia_comprometimento,
+                     evidencia_bloqueio_sacador, evidencia_bloqueio_judicial)
+                SELECT :agenda, id, iud, '12ABC34501DE35', DATE '2024-01-10', DATE '2024-02-10', 100, escriturada_em,
+                    'CENARIO_V9', '1', 'SIGNATARIA_LOCAL', escriturada_em, :fim,
+                    'EM_ABERTO', 'DESCONHECIDO', 'DESCONHECIDO', 'DESCONHECIDO'
+                FROM escrituradora.duplicata WHERE id = :duplicata
+                """).param("agenda", idComItem).param("duplicata", duplicata)
+                .param("fim", referencia.plusSeconds(60).atOffset(ZoneOffset.UTC)).update();
     }
 
     private UUID inserirDuplicataHistorica(JdbcClient jdbc, Sacador sacador) {

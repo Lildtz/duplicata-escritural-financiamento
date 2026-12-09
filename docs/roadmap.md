@@ -55,6 +55,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.5   | Agenda Online                            | Integrada pelo PR #14 em `68b937e`. Fotografia durável, quatro rotas locais e V9 |
 | 5.4.6.1 | Especificação das consultas financeiras  | Concluída e aprovada arquiteturalmente |
 | 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Implementada em `eb0f666` somente na feature |
+| 5.4.6.3 | Evidências financeiras da Agenda | Implementação aprovada em Code Review na feature local. V10 e consulta interna por Carteira e Unidade representada |
 
 ---
 
@@ -799,12 +800,44 @@ V8 → V9. A integração à `main` permanece pendente.
 
 Na reconciliação local com a `main`, o clean build aprovou 1.069 testes Java e a validação PromQL aprovou seis casos.
 
+### Evidências financeiras e fotografia da Agenda — 5.4.6.3
+
+A V10 registra a versão financeira no processamento e preserva um documento
+tipado por item na transação de conclusão. A consulta interna distingue
+fotografias legadas, medidas comprovadas, desconhecidas e contraditórias,
+além de erros de persistência. O saldo é explícito e independente do nominal.
+Os efeitos exigem cobertura, alocação e consolidação atestadas pela fonte.
+A Carteira e as Unidades representadas divulgam totais internos somente
+quando há cobertura integral para a medida. A 5.4.6.2 mantém sua consulta
+nominal.
+
+**Validação local.** O clean build aprovou 1.089 testes Java, com 497 no
+Banco DUP e 592 na Signatária, e os seis casos PromQL passaram. Os testes
+com PostgreSQL real verificaram a evolução V9 → V10 com dados legados,
+o rollback da fotografia e do marcador, os dois fluxos de concorrência
+com Opt-out e a imutabilidade após alteração do catálogo. Os casos
+financeiros também cobriram pertença indeterminada, montantes sobrepostos
+e suficiência por medida.
+
+**Validação local das correções de revisão.** O clean build aprovou
+1.100 testes Java e a validação PromQL aprovou seis casos. A suíte
+focada aprovou 130 testes, incluindo os oito casos que reproduziram
+falhas de coerência dos consolidados e de integridade na leitura.
+
+Implementação aprovada em Code Review na feature local `feat/consultas-carteira-rde`. Transporte HTTP
+e correspondência com campos públicos da B3 pertencem à 5.4.6.4. As
+propostas para **Fluxo da duplicata**, **Capacidades e contratos** e
+**Estado e roadmap** partem da Wiki em `692211d` e dependem de integração
+e autorização específica para publicação.
+[Fotografia financeira](agenda-online.md#fotografia-financeira) ·
+[ADR 0008](adr/0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
+
 ### Próximos incrementos da 5.4
 
 | Frente | Escopo e situação |
 | --- | --- |
 | Correção temporal da Escrituração | Integrada pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). |
-| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | A projeção estrutural da 5.4.6.2 está versionada somente na feature local. A 5.4.6.3, de evidências financeiras e enriquecimento da fotografia, permanece pendente de autorização própria. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado. A integração da 5.4.6 sucede esses aceites. |
+| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | As projeções da 5.4.6.2 e da 5.4.6.3 estão implementadas somente na feature local. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado e de autorização própria. A integração da 5.4.6 sucede esses aceites. |
 | 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
 
 #### Correção temporal da Escrituração

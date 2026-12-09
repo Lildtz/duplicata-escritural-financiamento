@@ -203,18 +203,20 @@ class AgendaHttpTests {
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
     }
 
-    enum LeituraProtegida { LISTA, DETALHE, CARTEIRA_NOMINAL }
+    enum LeituraProtegida { LISTA, DETALHE, CARTEIRA_NOMINAL, CARTEIRA_FINANCEIRA }
 
     @ParameterizedTest
     @EnumSource(LeituraProtegida.class)
     void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(LeituraProtegida consulta) throws Exception {
         var idOptIn = optInAprovado();
-        if (consulta == LeituraProtegida.CARTEIRA_NOMINAL) {
+        boolean carteiraInterna = consulta == LeituraProtegida.CARTEIRA_NOMINAL
+                || consulta == LeituraProtegida.CARTEIRA_FINANCEIRA;
+        if (carteiraInterna) {
             var evidencia = evidencia(escriturar(SAC, 0, "10.00"));
             doReturn(Optional.of(evidencia)).when(catalogo).buscar(evidencia.duplicata());
         }
         var agenda = concluirAgenda(idOptIn);
-        var idCarteira = consulta == LeituraProtegida.CARTEIRA_NOMINAL
+        var idCarteira = carteiraInterna
                 ? carteira(agenda.recibo()).path("idCarteira").asString() : null;
         var financiador = new Financiador(FIN.id(), new Cnpj(FIN.cnpj()));
         var optOut = enviar("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null, 202);
@@ -238,6 +240,12 @@ class AgendaHttpTests {
                         var nominal = agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira).orElseThrow();
                         assertThat(nominal.quantidadeDuplicatas()).isOne();
                         assertThat(nominal.valorNominalTotal()).isEqualTo(new BigDecimal("10.00"));
+                    }
+                    case CARTEIRA_FINANCEIRA -> {
+                        var financeira = agendas.consultarCarteiraFinanceira(financiador, agenda.id(), idCarteira)
+                                .orElseThrow();
+                        assertThat(financeira.unidadesRepresentadas()).hasSize(1);
+                        assertThat(financeira.totais().saldoRemanescente().itensDesconhecidos()).isOne();
                     }
                 }
                 return null;
@@ -264,6 +272,11 @@ class AgendaHttpTests {
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
         if (consulta == LeituraProtegida.CARTEIRA_NOMINAL) {
             assertThatThrownBy(() -> agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira))
+                    .isInstanceOfSatisfying(AcessoOptIn.class,
+                            erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        }
+        if (consulta == LeituraProtegida.CARTEIRA_FINANCEIRA) {
+            assertThatThrownBy(() -> agendas.consultarCarteiraFinanceira(financiador, agenda.id(), idCarteira))
                     .isInstanceOfSatisfying(AcessoOptIn.class,
                             erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
         }

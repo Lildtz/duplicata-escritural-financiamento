@@ -1,4 +1,4 @@
-# Agenda Online — Entregas 5.4.5.2 a 5.4.5.4
+# Agenda Online
 
 A fundação interna da Agenda Online está no módulo `registro.agenda` da
 Signatária simulada. A aplicação recebe um comando local e mantém seu
@@ -217,7 +217,7 @@ representáveis em microssegundos no PostgreSQL, preservando os fatos
 sem arredondamento. Comprometimento confirmado em um título
 cancelado ou integralmente liquidado torna a pertença indeterminada.
 
-Evidência ausente, incompatível ou indeterminada em qualquer candidato
+Evidência de pertença ausente, incompatível ou indeterminada em qualquer candidato
 relevante gera rejeição explícita, sem retentativa para ausência no
 catálogo estático. A conclusão com zero itens exige ausência de
 candidatos relevantes ou exclusão comprovada de todos. A classificação
@@ -260,8 +260,90 @@ do cálculo.
 Uma Carteira vazia tem zero duplicatas e zero Unidades representadas.
 Essa contagem descreve apenas os itens materializados. Unidades sem
 duplicatas e eventuais efeitos registrais sobre elas ficam fora da
-projeção. Saldo remanescente, montante comprometido, disponibilidade
-financeira e elegibilidade permanecem fora desta consulta interna.
+projeção. A consulta nominal permanece voltada a quantidades e valor de
+face. As medidas comprovadas têm uma consulta interna própria.
+
+### Fotografia financeira
+
+A 5.4.6.3 está implementada localmente nesta feature. O worker existente
+materializa os itens e os documentos financeiros na mesma transação.
+Na conclusão, a V10 registra `versao_financeira = 1` no processamento.
+Pertença indeterminada continua rejeitando a Agenda. Insuficiência ou
+contradição exclusivamente financeira permite concluir com a medida
+marcada e sem quantia. [ADR 0008](adr/0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
+
+Um saldo positivo contradiz a exclusão baseada somente em quitação.
+Saldo desconhecido e zero comprovado, sem fato de quitação, não alteram
+por si sós a pertença.
+
+| Fato ou medida | Evidência necessária |
+| --- | --- |
+| Saldo remanescente | `PRINCIPAL_REMANESCENTE`, principal ainda em aberto segundo a evidência da referência. Quantia explícita em BRL e centavos exatos, independente do valor de face. |
+| Pagamento acumulado | `PRINCIPAL_PAGO`, montante de principal pago atestado até a referência. Quantia explícita em BRL e centavos exatos. A fotografia não reconstrói pagamentos ou estornos e não usa a diferença entre nominal e saldo como evidência. |
+| Efeitos | Identidade do efeito, natureza, alvo e validade. O alvo é uma Duplicata ou uma Unidade com CNPJs completos e vencimento. O valor no escopo, quando comprovado, limita a soma das alocações registradas para o mesmo efeito. |
+| Comprometimento e conjunto dos efeitos | Ambos usam `PRINCIPAL_REMANESCENTE`. Cada medida exige cobertura atestada do conjunto ativo pertinente, alocações válidas e quantia consolidada pela fonte. A soma das parcelas fornece um limite de consistência, pois parcelas sobrepostas podem atingir o mesmo saldo. |
+
+As bases quantificam apenas principal. Juros, multas e outros encargos
+ficam fora desses valores.
+
+Quando os dois consolidados estão comprovados, o conjunto dos efeitos
+deve estar entre o comprometimento e o comprometimento acrescido da soma
+das alocações comprovadas dos demais efeitos, com limites inclusivos.
+Se só houver comprometimentos, os dois valores devem coincidir.
+Uma incompatibilidade entre as declarações torna ambas contraditórias.
+
+O item do catálogo mantém a evidência categórica e aceita a declaração
+financeira opcional `financeira`. A declaração tem identificador, mesma
+origem e identidade do item, início inclusivo e fim exclusivo. A
+declaração e a alocação à Duplicata exigem referência desde a emissão.
+Um efeito de Unidade pode ser anterior à emissão e a alocação também
+exige que o próprio efeito já exista. Exemplo para um item de catálogo
+classificado como `PARCIALMENTE_LIQUIDADA`, com saldo e pagamento atestados.
+
+```yaml
+financeira:
+  id: evidencia-financeira-exemplo
+  referencia-em: 2026-12-09T12:00:00Z
+  valida-ate: 2026-12-10T12:00:00Z
+  pagamento: PARCIALMENTE_LIQUIDADA
+  saldo-remanescente:
+    moeda: BRL
+    base: PRINCIPAL_REMANESCENTE
+    quantia: 72.50
+  pago-acumulado:
+    moeda: BRL
+    base: PRINCIPAL_PAGO
+    quantia: 30.00
+```
+
+Neste exemplo, efeitos e consolidações ficam desconhecidos. Com ausência
+atestada de efeitos, a fonte declara `efeitos: []`, cobertura
+`COMPLETA` e quantia comprovada zero para cada consolidação aplicável.
+A pertença e as medidas consideram também os fatos categóricos do item.
+
+`ServicoAgenda.consultarCarteiraFinanceira` exige o Opt-in original,
+identidade completa e revalidação transacional, como a consulta nominal.
+A Carteira e suas Unidades representadas têm totais separados para saldo,
+pagamento, comprometimento e conjunto dos efeitos. A contagem de itens
+por estado acompanha cada total. Uma contradição prevalece sobre a
+insuficiência. Somar exige que todos os itens tenham prova para a
+medida. Uma fotografia nova e comprovadamente vazia tem total zero
+para o recorte vazio. Uma fotografia legada usa o motivo
+`FOTOGRAFIA_LEGADA`, inclusive quando vazia. Documento desconhecido da
+V10 tem versão e motivo explícitos. Documento ausente em processo
+versionado, inválido ou com versão incompatível gera inconsistência
+técnica. A leitura valida a compatibilidade entre as medidas comprovadas
+e as evidências categóricas persistidas, entre os dois consolidados e
+entre alocações compartilhadas e o alcance atestado do efeito. Ela
+preserva estados legítimos e usa somente os dados materializados.
+Uma nova solicitação pode capturar fatos diferentes.
+
+A V10 preserva V1 a V9 e a consulta nominal, sem preencher dados antigos.
+A projeção cobre os membros da fotografia e o subconjunto de Unidades
+que esses membros representam. A equivalência das bases ou dos totais
+internos com campos públicos da B3 ainda não foi comprovada e será
+avaliada na 5.4.6.4. A decisão de crédito permanece no
+Banco DUP e os fatos históricos não garantem disponibilidade atual.
 
 ## Contrato HTTP local
 

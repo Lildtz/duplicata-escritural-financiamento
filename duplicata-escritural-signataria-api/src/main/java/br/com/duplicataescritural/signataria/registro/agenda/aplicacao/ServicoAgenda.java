@@ -77,6 +77,14 @@ public class ServicoAgenda {
     }
 
     @Transactional(timeout = 10)
+    public Optional<CarteiraFinanceira> consultarCarteiraFinanceira(Financiador financiador, String idAgenda,
+            String idCarteira) {
+        return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).map(agenda ->
+                consultarComOptInOriginal(financiador, agenda,
+                        fotografia -> CarteiraFinanceira.projetar(fotografia, agendas.consultarRecorteFinanceiro(fotografia))));
+    }
+
+    @Transactional(timeout = 10)
     public Optional<SelecaoDuplicata> consultarDuplicataDaCarteira(Financiador financiador, String idAgenda,
             String idCarteira, String iud) {
         return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).flatMap(agenda ->

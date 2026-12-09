@@ -173,7 +173,7 @@ flowchart TB
     subgraph signataria["Signatária · signataria-api"]
         agenda["Agenda<br/>e fotografia"] -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
         agenda -->|"projeta fatos da emissão"| escritura["Escrituração<br/>e cadastro"]
-        agenda -->|"consulta catálogo de evidências"| disponibilidade["Disponibilidade"]
+        agenda -->|"consulta evidência categórica e financeira (local)"| disponibilidade["Disponibilidade"]
         opt -->|"cadastro"| escritura
         disponibilidade -.->|"depende do tipo Cnpj"| escritura
         legado["Consulta<br/>legada"] -->|"projeção"| escritura
@@ -186,9 +186,10 @@ A seta tracejada representa dependência de código no tipo `Cnpj`. A
 Disponibilidade usa referências de identidade ao consultar seu catálogo.
 A colaboração com Opt-in ocorre na mesma transação PostgreSQL, inclusive
 sob Opt-out concorrente. A Carteira lógica é referenciada pela Agenda na
-main. A projeção nominal da 5.4.6.2 pertence à Agenda e está implementada
-somente nesta feature, sobre a fotografia já persistida.
+`main`. As projeções internas nominal e financeira pertencem à Agenda
+e estão implementadas somente nesta feature.
 [Projeção estrutural](agenda-online.md#projeção-estrutural-da-carteira-e-unidades) ·
+[Fotografia financeira](agenda-online.md#fotografia-financeira) ·
 [Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 

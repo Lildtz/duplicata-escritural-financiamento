@@ -1,6 +1,6 @@
 # Modelo de domínio e dados
 
-O mapa serve à leitura da jornada. Os diagramas entidade-relacionamento (ERDs) descrevem a persistência do simulador no schema PostgreSQL `escrituradora`, após as migrations V1 a V9. Veja também a [jornada no README](../README.md#negócio-e-produto) e as [visões de arquitetura](arquitetura.md).
+O mapa serve à leitura da jornada. Os diagramas entidade-relacionamento (ERDs) descrevem a persistência do simulador no schema PostgreSQL `escrituradora`. A base integrada aplica as migrations V1 a V9. A V10 é local da feature e está sinalizada no ERD da Agenda. Veja também a [jornada no README](../README.md#negócio-e-produto) e as [visões de arquitetura](arquitetura.md).
 
 ## Mapa conceitual
 
@@ -18,11 +18,13 @@ flowchart TB
     duplicata -->|"pode compor itens da fotografia"| agenda
     agenda -->|"expõe referência à"| carteira["Carteira · representação lógica"]
     duplicata -.->|"chave por Sacador, Sacado e vencimento"| unidade["Unidade de Duplicatas · agrupamento"]
-    carteira -.->|"projeção nominal da 5.4.6.2 · só na feature local"| unidade
+    carteira -.->|"projeções internas · feature local"| unidade
+    agenda -->|"captura por item · 5.4.6.3 local"| evidencias["Evidência financeira simulada"]
+    evidencias -.->|"fundamenta os totais comprovados"| carteira
 ```
 
 - **Implementado e integrado.** Há cadastro de Sacador, fato escritural com IUD simulado, autorização RDE e fotografia da Agenda. A autorização legada usada pelo Banco DUP tem seu próprio fluxo. O Sacado aparece nos fatos da emissão. O Financiador é provisionado no ambiente local e referenciado nas autorizações e processos.
-- **Conceitos e projeções.** A Unidade de Duplicatas é identificada pelo CNPJ completo do Sacador, CNPJ completo do Sacado e vencimento no recorte do projeto. A Carteira da Agenda tem referência persistida no processamento. A projeção nominal da 5.4.6.2, implementada somente na feature local, agrupa os itens da fotografia. Unidades sem Duplicatas emitidas ficam fora da projeção. Consultas financeiras de Carteira e Unidades continuam planejadas. A fotografia registra fatos conhecidos na referência da Agenda, com limites descritos no guia.
+- **Conceitos e projeções.** A Unidade de Duplicatas é identificada pelo CNPJ completo do Sacador, CNPJ completo do Sacado e vencimento no recorte do projeto. A Carteira da Agenda tem referência persistida no processamento. As projeções internas nominal e financeira da feature local cobrem as Unidades representadas pelos itens da fotografia. A evidência financeira é um documento que registra fatos e sua suficiência na referência da Agenda. [Fotografia financeira](agenda-online.md#fotografia-financeira)
 - **Base pública.** A Convenção de Duplicatas Escriturais disponibilizada pelo Banco Central e o Manual de Normas da B3 orientam papéis e identidade escritural. O Manual de Operações B3 v5.1, de 03/08/2026, §§ 8.1.1–8.1.6 e 8.2.1–8.2.5, orienta os recortes de Opt-in, Agenda e Carteira. A materialização local, as referências persistidas e o escopo da projeção são escolhas do simulador. Os schemas oficiais restritos seguem sem verificação. [Referências de Opt-in](opt-in-rde.md#referências-e-nível-de-evidência) · [Referências da Agenda](agenda-online.md#referências-da-especificação) · [Contrato legado](autorizacao-consulta.md#contrato-rest-próprio-do-simulador)
 
 ## ERD da Escrituração e da autorização legada
@@ -115,7 +117,7 @@ erDiagram
 
 ## ERD da Agenda Online
 
-A V9 cria as duas tabelas da Agenda e liga o processo à concessão original e ao Sacador. Os itens materializados conservam a FK da Duplicata e os fatos e evidências capturados. As entidades `sacador`, `duplicata` e `opt_in_rde` abaixo são as mesmas dos recortes anteriores.
+A V9 cria as duas tabelas da Agenda e liga o processo à concessão original e ao Sacador. Os itens materializados conservam a FK da Duplicata e os fatos e evidências capturados. A V10 local adiciona duas colunas anuláveis e preserva chaves e relacionamentos. As entidades `sacador`, `duplicata` e `opt_in_rde` abaixo são as mesmas dos recortes anteriores.
 
 ```mermaid
 erDiagram
@@ -145,6 +147,7 @@ erDiagram
         timestamptz referencia_recebiveis_em
         timestamptz materializada_em
         timestamptz autorizacao_decidida_em
+        smallint versao_financeira "V10 local, nulo para legado"
     }
     item_agenda {
         uuid processamento_id PK, FK
@@ -157,11 +160,12 @@ erDiagram
         text evidencia_versao
         timestamptz evidencia_referencia_em
         timestamptz evidencia_valida_ate
+        jsonb evidencia_financeira "V10 local, documento tipado"
     }
 ```
 
-A chave primária composta de `item_agenda` identifica um item por processo e Duplicata. A V9 também garante IUD único por processo. `valor_face` é o valor nominal capturado. As evidências da fotografia preservam sua origem e vigência, com os limites do catálogo simulado. A Carteira é identificada por uma coluna do processo e as Unidades são agrupamentos. [Fronteiras e identidades](agenda-online.md#fronteiras-e-identidades) · [Materialização](agenda-online.md#materialização-e-próximos-incrementos)
+A chave primária composta de `item_agenda` identifica um item por processo e Duplicata. A V9 também garante IUD único por processo. `valor_face` é o nominal capturado. O documento financeiro preserva a proveniência, a vigência, os efeitos e a suficiência das medidas. A Carteira é identificada por uma coluna do processo e as Unidades são agrupamentos. [Fronteiras e identidades](agenda-online.md#fronteiras-e-identidades) · [Materialização](agenda-online.md#materialização-e-próximos-incrementos) · [ADR 0008](adr/0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
 
 ## Referência física
 
-Os diagramas selecionam colunas para leitura. As [migrations V1 a V9](../duplicata-escritural-signataria-api/src/main/resources/db/migration) são a referência para tipos completos, nulabilidade, defaults, restrições e índices. Sacado e Financiador aparecem como identidades ou referências nos fatos e processos. Carteira e Unidade são representações lógicas do recorte, e o catálogo simulado de evidências é configurado localmente.
+Os diagramas selecionam colunas para leitura. As [migrations V1 a V10](../duplicata-escritural-signataria-api/src/main/resources/db/migration) são a referência para tipos completos, nulabilidade, defaults, restrições e índices. Sacado e Financiador aparecem como identidades ou referências nos fatos e processos. Carteira e Unidade são representações lógicas do recorte, e o catálogo simulado de evidências é configurado localmente.

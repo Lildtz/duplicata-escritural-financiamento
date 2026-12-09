@@ -6,7 +6,7 @@ Antecipar recebíveis exige identificar as Duplicatas Escriturais, obter acesso 
 
 - **Negócio e produto** — [Jornada da Duplicata](#negócio-e-produto) e [Wiki do projeto](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki).
 - **Recrutadores e gestores** — [Desafios de engenharia e evidências](#recrutadores-e-gestores).
-- **Engenharia e arquitetura** — [Fronteiras e tecnologias](#engenharia-e-arquitetura), [ADRs](docs/adr/README.md), [execução e testes](#execução-e-testes) e [roadmap](docs/roadmap.md).
+- **Engenharia e arquitetura** — [Fronteiras e tecnologias](#engenharia-e-arquitetura), [visões de arquitetura](docs/arquitetura.md), [ADRs](docs/adr/README.md), [execução e testes](#execução-e-testes) e [roadmap](docs/roadmap.md).
 
 ## Negócio e produto
 

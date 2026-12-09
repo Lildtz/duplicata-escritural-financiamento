@@ -789,9 +789,15 @@ O contrato local disponibiliza solicitação, acompanhamento, listagem e detalhe
 
 | Frente | Escopo e situação |
 | --- | --- |
-| Correção temporal da Escrituração | Futura atividade independente, antes da 5.4.6.3. A incorporação da decisão temporal e de suas referências à `main` acompanha a correção. |
+| Correção temporal da Escrituração | Futura atividade independente, antes da 5.4.6.3. Política aprovada no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md), com implementação pendente. |
 | 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | A projeção estrutural da 5.4.6.2 está versionada somente na feature local. A 5.4.6.3, de evidências financeiras e enriquecimento da fotografia, depende da correção temporal. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado. A integração da 5.4.6 sucede esses aceites. |
 | 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
+
+#### Correção temporal da Escrituração
+
+O diagnóstico reproduziu dois mecanismos com PostgreSQL real. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa. A 1 ns do limite, a seleção SQL e a decisão Java divergiram. A atribuição causal de episódios históricos específicos permanece indeterminada. A decisão aprovada para a Escrituração atual está no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
+
+O aceite da futura implementação deve cobrir agendamento antes, no instante e após a decisão, diferenças de relógio nos dois sentidos e normalização a microssegundos. Deve reproduzir o caso de 1 ns, provar coerência SQL/Java e preservar estados, idempotência, expiração, recuperação, tentativas, data comercial e ausência de efeito de reserva obsoleta. A verificação futura inclui testes focados, regressões do JSON legado e da migration V8 → V9, build completo e PromQL. A autoridade temporal distribuída segue em aberto.
 
 ## Evoluções previstas
 
@@ -822,6 +828,8 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Após a 5.4.6, piloto de Kafka exclusivamente interno à Signatária, com Escrituração, Transactional Outbox por polling, entrega at-least-once e idempotência dos efeitos. O PostgreSQL permanece autoridade de processamento e de retentativas de negócio. A autoridade temporal da coordenação distribuída requer decisão antes de operar publishers e consumers distribuídos.
 - Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
+
+O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) formaliza as fronteiras institucionais. O [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) detalha o piloto e o [ADR 0007](adr/0007-topologia-operacional-api-worker.md) descreve os critérios para os papéis e as condições de revisão antes de avaliar artefatos distintos.
 
 ### MCP Server
 

@@ -56,6 +56,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.1 | Especificação das consultas financeiras  | Concluída e aprovada arquiteturalmente |
 | 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Implementada em `eb0f666` somente na feature |
 | 5.4.6.3 | Evidências financeiras da Agenda | Implementação aprovada em Code Review na feature local. V10 e consulta interna por Carteira e Unidade representada |
+| 5.4.6.4 | Consultas HTTP locais da Carteira | Implementação aprovada em Code Review na feature local. Subconjunto dos §§ 8.2.4–8.2.5, com ADR 0009 |
 
 ---
 
@@ -824,20 +825,38 @@ e suficiência por medida.
 focada aprovou 130 testes, incluindo os oito casos que reproduziram
 falhas de coerência dos consolidados e de integridade na leitura.
 
-Implementação aprovada em Code Review na feature local `feat/consultas-carteira-rde`. Transporte HTTP
-e correspondência com campos públicos da B3 pertencem à 5.4.6.4. As
-propostas para **Fluxo da duplicata**, **Capacidades e contratos** e
-**Estado e roadmap** partem da Wiki em `692211d` e dependem de integração
-e autorização específica para publicação.
+Implementação aprovada em Code Review na feature local `feat/consultas-carteira-rde`.
+A 5.4.6.4 reaproveita a fotografia financeira no subconjunto HTTP local.
 [Fotografia financeira](agenda-online.md#fotografia-financeira) ·
 [ADR 0008](adr/0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
+
+### Consultas HTTP locais da Carteira — 5.4.6.4
+
+A feature local expõe o resumo da Carteira e a busca de Duplicata por IUD
+com totais da Unidade representada. As duas rotas compõem dados nominais
+e financeiros na transação protegida pelo Opt-in original. O subconjunto
+adota os §§ 8.2.4–8.2.5 do Manual de Operações B3 v5.1 como referência
+e expõe medidas de principal com nomes próprios. Preserva V1 a V10 e
+os contratos anteriores. O adapter do Banco DUP pertence à 5.4.7.
+
+**Validação local.** O clean build aprovou 1.107 testes Java, com 497 no
+Banco DUP e 610 na Signatária. Passaram também os seis casos PromQL e
+97 testes focados. As suítes com PostgreSQL real verificaram o OpenAPI,
+as seis rotas da Agenda, os estados financeiros, a paginação vazia e
+a concorrência entre as novas consultas e o Opt-out.
+
+As propostas de **Fluxo da duplicata**, **Capacidades e contratos** e
+**Estado e roadmap** partem da Wiki em `692211d`. A publicação depende
+de integração, atualização do estado e autorização específica.
+[Consultas de Carteira](agenda-online.md#consultas-de-carteira) ·
+[ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 
 ### Próximos incrementos da 5.4
 
 | Frente | Escopo e situação |
 | --- | --- |
 | Correção temporal da Escrituração | Integrada pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). |
-| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | As projeções da 5.4.6.2 e da 5.4.6.3 estão implementadas somente na feature local. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado e de autorização própria. A integração da 5.4.6 sucede esses aceites. |
+| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | As projeções e o subconjunto HTTP estão aprovados na feature local. A integração da 5.4.6 permanece pendente. |
 | 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
 
 #### Correção temporal da Escrituração

@@ -112,8 +112,9 @@ entregues.
 
 ### Sequência de leitura concorrente com Opt-out
 
-Nível comportamento · **As-Is** · Consulta do detalhe quando a leitura
-adquire primeiro o lock no PostgreSQL da Signatária. O Opt-out já foi
+Nível comportamento · **As-Is** · Consulta do detalhe da Agenda ou das
+duas rotas de Carteira da feature local, com a leitura adquirindo primeiro
+o lock no PostgreSQL da Signatária. O Opt-out já foi
 recebido pelo contrato HTTP assíncrono. O worker só efetiva a revogação
 após obter o lock exclusivo.
 
@@ -132,10 +133,13 @@ sequenceDiagram
     participant A as API<br/>Signatária
     participant P as PostgreSQL<br/>Signatária
     participant W as Worker<br/>de Opt-out
-    F->>A: GET detalhe da Agenda
+    F->>A: GET detalhe, Carteira ou duplicatas da Carteira
     A->>P: FOR SHARE no Opt-in original<br/>JDBC na mesma transação
     P-->>A: Concessão sob lock compartilhado
     A->>P: Valida cadastro e lê fotografia autorizada
+    opt Carteira ou duplicatas na feature local
+        A->>A: Compõe nominal e financeiro da fotografia
+    end
     W->>P: T1 reserva o processamento durável
     W->>P: T2 bloqueia o processamento<br/>e pede FOR UPDATE no Opt-in
     Note over P,W: Opt-out aguarda o FOR SHARE
@@ -146,7 +150,7 @@ sequenceDiagram
     W->>P: Commit de revogação, auditoria e conclusão
     A-->>F: HTTP 200 da leitura admitida anteriormente
     Note over F,A: Entrega HTTP antes ou depois da revogação
-    F->>A: Novo GET detalhe
+    F->>A: Novo GET protegido
     A->>P: Revalida o Opt-in original
     P-->>A: Concessão revogada
     A-->>F: HTTP 404
@@ -156,7 +160,8 @@ Se o Opt-out confirmar primeiro, a primeira leitura já observa a
 revogação. A listagem exclui a Agenda e o polling administrativo próprio
 segue disponível. Uma nova concessão não muda o vínculo com o Opt-in
 original. [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
-[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md) ·
+[ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 
 ## Processamento assíncrono
 
@@ -235,7 +240,8 @@ reconstroem transações confirmadas posteriormente.
 
 ### Projeção estrutural da Carteira e Unidades
 
-A 5.4.6.2 está implementada somente nesta feature e permanece fora do contrato HTTP integrado à `main`.
+A 5.4.6.2 está implementada nesta feature. As consultas HTTP da 5.4.6.4
+reutilizam a projeção e permanecem fora da `main`.
 
 A consulta interna resolve o par `idAgenda`–`idCarteira` da Agenda
 concluída pelo UUID e CNPJ completo do Financiador. Ela usa o Opt-in
@@ -340,14 +346,14 @@ Uma nova solicitação pode capturar fatos diferentes.
 
 A V10 preserva V1 a V9 e a consulta nominal, sem preencher dados antigos.
 A projeção cobre os membros da fotografia e o subconjunto de Unidades
-que esses membros representam. A equivalência das bases ou dos totais
-internos com campos públicos da B3 ainda não foi comprovada e será
-avaliada na 5.4.6.4. A decisão de crédito permanece no
-Banco DUP e os fatos históricos não garantem disponibilidade atual.
+que esses membros representam. A 5.4.6.4 expõe as bases e os totais com
+nomes locais. A equivalência com campos públicos da B3 permanece sem
+comprovação. A decisão de crédito permanece no Banco DUP e os fatos
+históricos não garantem disponibilidade atual.
 
 ## Contrato HTTP local
 
-As quatro operações exigem perfil `local` e Bearer de Financiador provisionado
+As operações exigem perfil `local` e Bearer de Financiador provisionado
 com UUID e CNPJ completo. `SIGNATARIA_LOCAL` identifica a Escrituração neste
 cenário, e `SIGNATARIA_SIMULADA` identifica a autoridade da evidência. As
 respostas da Agenda usam `Cache-Control: no-store`. O OpenAPI local fica em
@@ -359,6 +365,8 @@ respostas da Agenda usam `Cache-Control: no-store`. O OpenAPI local fica em
 | `GET /agnd/v1/agenda/processamento/{idProcessamento}` | `200` com `data.idProcessamento`, `data.status`, `data.dataHoraSolicitacao` e `meta.dataHoraConsulta`. O titular mantém acesso administrativo após perda da concessão. |
 | `GET /agnd/v1/agenda` | `200` com a página de Agendas autorizadas em `data`, navegação em `links` e totais em `meta`. Estados `EM_PROCESSAMENTO` e `DISPONIVEL`, tipo `ONLINE`. |
 | `GET /agnd/v1/agenda/{idAgenda}` | `200` para uma fotografia concluída com autorização vigente. `data.carteiraRecebiveis` pagina a Carteira lógica do estabelecimento, com `idCarteira`, `qtdDuplicatas`, `documentoSacador` e `documentosSacado`. |
+| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}` | `200` com totais da fotografia inteira. Disponível na feature 5.4.6.4. |
+| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}/duplicatas` | `200` com até uma Duplicata por IUD e totais da Unidade representada. Disponível na feature 5.4.6.4. |
 
 O [Manual de Operações B3, v5.1, §§ 8.1.3, 8.2.1 e 8.2.6](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf)
 documenta 36 caracteres em `idOptIn` no Opt-in, 37 em `idOptin` na
@@ -425,6 +433,58 @@ ou, na admissão, concessão própria sem autorização vigente. `404` também
 se aplica ao Opt-in ou ao processamento ausente ou alheio. `406` indica
 representação incompatível, `415` mídia de entrada incompatível,
 `500` falha interna e `503` indisponibilidade transitória.
+
+### Consultas de Carteira
+
+As duas rotas são o subconjunto local da Agenda ativa aprovado na 5.4.6.4.
+As referências opacas `idAgenda` e `idCarteira` vêm da própria Agenda.
+Cada consulta protege a composição nominal e financeira, e a revalidação,
+com um único lock compartilhado no Opt-in original na mesma transação.
+O Banco DUP segue usando seu contrato legado. [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
+
+| Campo ou regra | Projeção local |
+| --- | --- |
+| Resumo da Carteira | Objeto em `data.carteiraRecebiveis` com Sacador e detalhes. Contagem de Duplicatas e Unidades representadas e soma de `valor_face` em `valorNominalTotal`. Sem parâmetros de consulta. |
+| Detalhe da Duplicata | `data` é uma lista de zero ou um item. A identificação do Sacado, o IUD, o vencimento e o valor de face vêm do item. `unidadeDuplicata` contém os totais de todos os membros da Unidade na fotografia. |
+| Medidas financeiras | `saldoRemanescente`, `principalPago`, `principalComprometido` e `principalSobEfeitos`. Cada medida informa seu `estado`. Somente `COMPROVADO` publica `valor` em BRL com centavos exatos. |
+| Metadados | Ambas as rotas informam `referenciaRecebiveisEm` da fotografia, `dataHoraConsulta` e `fotografiaFinanceira` com `LEGADA` ou `VERSIONADA`. |
+
+O IUD é obrigatório na segunda rota. Usar `IdentificadorUnicoDuplicata`
+com 20 dígitos, preservando zeros à esquerda. `dataVencimento`, quando
+enviado, compara a data exata em `AAAA-MM-DD`. `pagina` e
+`tamanhoPagina` seguem os padrões 1 e 20, com tamanho máximo 100. Parâmetros
+duplicados, desconhecidos ou inválidos resultam em `400`. IUD fora da
+fotografia ou vencimento divergente produzem `200` com `data: []`,
+`totalRegistros: 0`, `totalPaginas: 0` e apenas `links.self`. Quando o
+IUD corresponde e a página está além do fim, `data` continua vazia e os
+totais de paginação são um. `first`, `last` e `prev` apontam para a
+primeira página. Os links conservam os filtros e usam a origem local
+confiável. Seleção e paginação somente limitam os itens devolvidos.
+
+Exemplo de chamada após consultar o detalhe da Agenda:
+
+```http
+GET /agnd/v1/agenda/q7K2fN4mX6DdA9sY3wQp/carteira/c8L3gP5nY7EeB0tZ4xRr/duplicatas?IdentificadorUnicoDuplicata=00000000000000000001&pagina=1&tamanhoPagina=20
+Authorization: Bearer <token local do Financiador>
+```
+
+Fotografia legada retorna `200` com valores nominais e medidas
+desconhecidas sem `valor`. Uma fotografia versionada legível também
+retorna `200` quando há insuficiência ou contradição por medida. Uma
+fotografia versionada vazia tem contagens e medidas zero para o próprio
+recorte. Corrupção, incompatibilidade de versão ou falha interna
+retornam `500`, e indisponibilidade transitória retorna `503`, sem
+totais parciais. Par incongruente, inexistente, alheio, não concluído,
+revogado ou expirado tem o mesmo `404`.
+
+Os totalizadores públicos de Duplicatas livres e comprometidas, os
+enums públicos de disponibilidade e o inventário de UDs sem Duplicatas
+emitidas ficam fora do subconjunto. O pagamento parcial e efeitos
+simultâneos têm medidas próprias no recorte histórico. Os campos
+de liquidação por evento, contratos e extensões exigem evidências
+adicionais. O OpenAPI local documenta o subconjunto e distingue as
+três variantes de medida. [Manual B3 v5.1, §§ 8.2.4–8.2.5](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=62) ·
+[Portal RDE Agenda](https://developers.b3.com.br/api-details?Itemid=171&apiId=a640060b-0ce3-4e92-8821-c589da824e41&managerId=1&swaggerVersion=3.0&type=rest&usage=api)
 
 ### Jornada de exemplo
 

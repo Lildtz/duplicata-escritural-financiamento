@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.SelecaoDuplicata;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.FotografiaFinanceira;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda;
@@ -80,8 +81,7 @@ public class ServicoAgenda {
     public Optional<CarteiraFinanceira> consultarCarteiraFinanceira(Financiador financiador, String idAgenda,
             String idCarteira) {
         return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).map(agenda ->
-                consultarComOptInOriginal(financiador, agenda,
-                        fotografia -> CarteiraFinanceira.projetar(fotografia, agendas.consultarRecorteFinanceiro(fotografia))));
+                consultarComOptInOriginal(financiador, agenda, this::projetarCarteiraFinanceira));
     }
 
     @Transactional(timeout = 10)
@@ -91,6 +91,36 @@ public class ServicoAgenda {
                 consultarComOptInOriginal(financiador, agenda, fotografia ->
                         agendas.buscarDuplicataMaterializada(fotografia.id(), fotografia.sacador().cnpj(), iud)
                                 .map(duplicata -> new SelecaoDuplicata(projetarCarteiraNominal(fotografia), duplicata))));
+    }
+
+    @Transactional(timeout = 10)
+    public Optional<ConsultaCarteira> consultarCarteira(Financiador financiador, String idAgenda, String idCarteira,
+            Optional<String> iud) {
+        return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).map(agenda ->
+                consultarComOptInOriginal(financiador, agenda, fotografia -> {
+                    var nominal = projetarCarteiraNominal(fotografia);
+                    var financeira = projetarCarteiraFinanceira(fotografia);
+                    var selecao = iud.flatMap(referencia -> agendas.buscarDuplicataMaterializada(
+                            fotografia.id(), fotografia.sacador().cnpj(), referencia))
+                            .map(item -> comporDuplicata(nominal, financeira, item));
+                    return new ConsultaCarteira(nominal, financeira, selecao);
+                }));
+    }
+
+    private CarteiraFinanceira projetarCarteiraFinanceira(ProcessamentoAgenda agenda) {
+        return CarteiraFinanceira.projetar(agenda, agendas.consultarRecorteFinanceiro(agenda));
+    }
+
+    private static DuplicataDaCarteira comporDuplicata(CarteiraNominal nominal, CarteiraFinanceira financeira,
+            CarteiraNominal.DuplicataMaterializada duplicata) {
+        var unidadeNominal = nominal.unidades().stream().filter(u -> u.chave().equals(duplicata.unidade())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Unidade nominal ausente na fotografia"));
+        var unidadeFinanceira = financeira.unidadesRepresentadas().stream()
+                .filter(u -> u.chave().equals(duplicata.unidade())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Unidade financeira ausente na fotografia"));
+        var itemFinanceiro = unidadeFinanceira.itens().stream().filter(i -> i.iud().equals(duplicata.iud())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Item financeiro ausente na fotografia"));
+        return new DuplicataDaCarteira(duplicata, unidadeNominal, unidadeFinanceira.totais(), itemFinanceiro.evidencia());
     }
 
     private CarteiraNominal projetarCarteiraNominal(ProcessamentoAgenda agenda) {
@@ -124,4 +154,8 @@ public class ServicoAgenda {
 
     public record Pagina(List<ProcessamentoAgenda> agendas, int total) { }
     public record Detalhe(ProcessamentoAgenda agenda, FotografiaCarteira carteira) { }
+    public record ConsultaCarteira(CarteiraNominal nominal, CarteiraFinanceira financeira,
+            Optional<DuplicataDaCarteira> duplicata) { }
+    public record DuplicataDaCarteira(CarteiraNominal.DuplicataMaterializada item, CarteiraNominal.Unidade unidade,
+            CarteiraFinanceira.Totais totaisUnidade, FotografiaFinanceira evidencia) { }
 }

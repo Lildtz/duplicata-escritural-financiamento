@@ -1,0 +1,310 @@
+# Agenda Online — Entregas 5.4.5.2 a 5.4.5.4
+
+A fundação interna da Agenda Online está no módulo `registro.agenda` da
+Signatária simulada. A aplicação recebe um comando local e mantém seu
+processamento. O worker materializa a fotografia, com agendamento local
+opcional. O transporte HTTP local disponibiliza solicitação, acompanhamento,
+listagem e detalhe da Agenda ativa.
+
+## Referências da especificação
+
+| Evidência pública reaproveitada da 5.4.5.1 | Uso nesta etapa |
+| --- | --- |
+| Manual de Operações B3, v5.1 de 03/08/2026, §§ 8.2.1–8.2.5, pp. 59–67 | Solicitação, processamento, listagem, detalhe, Carteira e duplicatas da Carteira. As referências externas e o IUD orientam o desenho interno. [Manual de Operações](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf#page=58) |
+| Manual de Normas B3, edição de 30/06/2026 indicada no arquivo, e Convenção de Duplicatas Escriturais | Referências normativas para o acesso pelo Financiador, a Agenda e a identidade escritural. [Manual de Normas](https://www.b3.com.br/data/files/A4/93/09/70/05510A1094DCD8F9AC094EA8/Manual%20de%20Normas%20de%20Duplicata%20Escritural%20-%2030062026%201.pdf) · [Convenção](https://www.bcb.gov.br/content/estabilidadefinanceira/spb_docs/convencoes/Conven%C3%A7%C3%A3o%20entre%20Entidades%20Registradoras%2C%20Deposit%C3%A1rios%20Centrais%20e%20Escrituradores%20-%20Duplicatas%20Escriturais.pdf) |
+| Catálogo de APIs, pacote Duplicata Escritural | Referência de transporte. Os schemas oficiais restritos ficaram sem verificação. [Catálogo](https://developers.b3.com.br/apis?tag=DUPLICATA+ESCRITURAL) · [API de Agenda](https://developers.b3.com.br/api-details?Itemid=171&apiId=a640060b-0ce3-4e92-8821-c589da824e41&managerId=1&swaggerVersion=3.0&type=rest&usage=api) |
+
+A hipótese local é uma Agenda ativa, pontual e materializada para um
+Financiador específico de um Sacador PJ, isolado pelo CNPJ completo. O
+comando exige aceite positivo dos termos pelo Financiador. Recorrência,
+intermediação e seleção de Sacados ficam fora do subconjunto. Os filtros
+opcionais de vencimento e valor de face têm limites inclusivos e unilaterais
+ou bilaterais. Os valores são expressos em reais, com precisão de centavos,
+e aplicados ao valor de face na materialização.
+
+O transporte usa o valor documentado `B3` para `registradoraOrigem` no
+cenário simulado. A autoridade da evidência local
+continua sendo `SIGNATARIA_SIMULADA`. A evidência é produzida pelo simulador.
+Não há integração real ou homologação com B3 ou Núclea.
+
+## Fronteiras e identidades
+
+- **Escrituração** fornece os fatos das duplicatas em um único comando SQL,
+  filtrado por UUID e CNPJ completo do Sacador e por `escriturada_em <= referência`.
+  A projeção inclui UUID, IUD, CNPJ do Sacado, vencimento, faturamento,
+  valor de face e instante de Escrituração. A referência limita as linhas
+  visíveis no snapshot da instrução. Ela não reconstrói retroativamente
+  transações concluídas depois da consulta.
+- **Opt-in** é proprietário da autorização. A Agenda conserva a FK do
+  Opt-in original e as identidades completas das partes. Uma concessão
+  posterior não autoriza uma Agenda ligada a uma concessão anterior.
+- **Disponibilidade** mantém as evidências e suas regras. A Agenda é
+  responsável pela solicitação e pela fotografia dos membros.
+  A análise de crédito continua com o Banco DUP.
+
+A V9 cria `escrituradora.processamento_agenda` e `escrituradora.item_agenda`.
+O processamento começa em `PENDENTE` e tem espaço para reserva, tentativa,
+recuperação, diagnóstico e resultado. O PostgreSQL gera na inserção as
+referências distintas por tipo de recurso para processamento, Agenda e
+Carteira, reutilizando a técnica do Opt-in com UUID aleatório e Base64 URL
+em 20 caracteres. Cada coluna é única e sensível à caixa. O UUID interno
+é a chave primária. As referências são reservadas no recebimento. No
+contrato local, `idAgenda` identifica a Agenda administrativamente
+e pode aparecer na listagem em `EM_PROCESSAMENTO` para uma solicitação
+autorizada. O conteúdo financeiro exige materialização concluída e
+autorização vigente. O detalhe da Agenda disponível usará `idCarteira`.
+A consulta de processamento não incluirá `idAgenda` quando o contrato de
+referência não documentar o campo. A referência da Carteira é uma hipótese
+local. Um estabelecimento tem uma Carteira lógica por Agenda.
+A chave de uma Unidade de Duplicatas é CNPJ do Sacador, CNPJ do Sacado e
+vencimento. O IUD vem exclusivamente da Escrituração.
+
+O JDBC insere o comando e reconstitui o estado por referência, UUID e CNPJ
+do Financiador. Essa leitura acompanha o processamento do próprio
+Financiador. Ela não libera itens da Agenda. As constraints da V9 protegem
+referências, parâmetros, reservas, resultados e a unicidade por UUID e
+IUD na fotografia. O executor grava os itens e o resultado na mesma
+transação. Os estados internos são `PENDENTE`, `EM_EXECUCAO`,
+`CONCLUIDO`, `REJEITADO` e `FALHA_DEFINITIVA`. O eventual mapeamento para
+`PROCESSANDO`, `CONCLUIDO` e `ERRO` é responsabilidade do transporte.
+
+## Autorização e concorrência
+
+A operação de Opt-in exige uma transação existente com escrita permitida.
+O JDBC participa da mesma conexão. O primeiro acesso busca a referência
+pública sob o UUID e o CNPJ completo do Financiador, adquire `FOR SHARE` e
+confere o CNPJ completo do Sacador. A operação pelo Opt-in original
+preserva também o UUID do Sacador. Cada decisão protegida consulta o
+cadastro atual pela Escrituração, na mesma transação, e exige que o
+Sacador exista, corresponda ao UUID e ao CNPJ completo do Opt-in e esteja
+habilitado. Depois da aquisição do lock, `OptIn.autoriza()` decide com o
+relógio da aplicação truncado a microssegundos. A vigência inclui o início
+e exclui o fim.
+
+O chamador mantém a mesma transação durante a operação protegida. Na
+admissão, a aplicação captura o recebimento antes de buscar o lock,
+insere o comando sob o lock e revalida antes de retornar. Se a vigência
+expirar antes dessa decisão final, a transação desfaz a inserção. Para a
+materialização, o ponto final de decisão fica após inserir os itens e
+antes de concluir, ainda sob o lock. Uma operação
+admitida na vigência pode confirmar fisicamente depois dela. O instante
+de decisão não é o instante físico do commit. Cada leitura de dados
+protegidos revalida a concessão original, inclusive a cada página.
+
+A ordem é linha do processamento, quando existente, linha do Opt-in e
+então as leituras ou escritas do resultado. Consultas que usam múltiplos
+Opt-ins os adquirem em ordem determinística de UUID. A
+transação tem timeout limitado e os caminhos sob lock só usam fontes
+locais. As operações seguem o isolamento `READ COMMITTED` existente.
+A serialização proporcionada pelos locks de linha cobre Opt-in e Opt-out.
+A leitura do cadastro observa os dados visíveis na instrução e não
+serializa alterações cadastrais concorrentes.
+
+No Opt-out, os dois comandos adquirem `FOR UPDATE` antes de capturar o
+instante de efetivação. Após a espera, o worker verifica a reserva e o
+agregado recarregado. A evidência de impedimento exigida pelo Opt-out do
+Sacador usa o mesmo instante da efetivação e da auditoria. Cancelamento,
+auditoria e conclusão confirmam juntos. A versão otimista continua
+protegendo as alterações. Um Opt-out confirmado primeiro é observado
+pela Agenda. Se a Agenda adquire o lock primeiro, o Opt-out aguarda.
+O cancelamento posterior bloqueia novos acessos e não revoga dados já
+entregues.
+
+## Processamento assíncrono
+
+No perfil `local`, habilite `signataria.agenda.processamento.habilitado=true`
+para o agendador. O padrão é desabilitado. O prefixo também aceita
+`polling` (1 s), `maximo-tentativas` (3), `espera-segunda-tentativa` (5 s),
+`espera-terceira-tentativa` (30 s), `duracao-reserva` (60 s) e
+`timeout-execucao` (10 s). Essa política é local ao simulador. Uma falha
+em um ciclo de polling é registrada e deixa o banco disponível para o
+ciclo seguinte.
+
+- **Reserva e recuperação.** A primeira transação seleciona com
+  `FOR UPDATE SKIP LOCKED`, prioriza reservas expiradas e ordena cada
+  seleção por vencimento da reserva ou próxima execução, seguido do UUID
+  interno. A reserva muda `PENDENTE` para `EM_EXECUCAO`, incrementa a
+  tentativa e grava um novo token. Uma reserva expirada volta a
+  `PENDENTE` com backoff ou termina em `FALHA_DEFINITIVA` quando esgota
+  as tentativas. A recuperação usa as linhas duráveis após reinício.
+- **Execução.** A segunda transação bloqueia o processamento, verifica
+  estado, token, tentativa e vigência da reserva, registra o início e
+  busca autorização pelo Opt-in original. Após a espera pelo lock
+  compartilhado, revalida a reserva. Cada tentativa captura uma única
+  `referenciaRecebiveisEm` para a projeção e para avaliar todos os
+  candidatos. A transação classifica os itens, grava o lote, marca
+  `materializadaEm`, revalida autorização e reserva e confirma
+  `CONCLUIDO` com a fotografia. O executor verifica o prazo novamente
+  após a operação de conclusão e antes do retorno da transação.
+- **Rejeição e falha.** Exceções atravessam o proxy `MANDATORY` e a
+  execução sofre rollback integral antes de registrar o desfecho.
+  Uma terceira transação bloqueia novamente o processamento e só
+  registra o diagnóstico com a reserva ainda vigente e o mesmo token e
+  tentativa. Se a reserva expirou, o próximo polling faz a recuperação.
+  A rejeição termina em `REJEITADO`. Uma falha recuperável programa novo
+  processamento com backoff, ou termina em `FALHA_DEFINITIVA` quando
+  esgotam as tentativas. Uma falha técnica definitiva encerra a tentativa.
+
+As transações usam `READ COMMITTED`. O token e o número da tentativa
+protegem as escritas da fotografia e as transições. Uma falha entre o
+primeiro INSERT e a conclusão reverte todos os itens. Os identificadores
+atribuídos no recebimento permanecem estáveis. As transições duráveis são
+registradas após o commit, sem incluir o token da reserva, CNPJs, valores
+ou evidências.
+
+## Materialização e próximos incrementos
+
+Pertença à Agenda ativa, disponibilidade registral, saldo remanescente e
+elegibilidade financeira são decisões independentes. Uma duplicata ativa
+em aberto pertence. Uma ativa parcialmente liquidada, comprometida ou
+bloqueada pode pertencer. Canceladas ou integralmente liquidadas ficam
+fora quando a exclusão é comprovada. O catálogo configurado em
+`signataria.disponibilidade` é a fonte simulada. A Agenda usa
+`SIGNATARIA_LOCAL` da Escrituração como origem esperada e busca evidência
+pela referência completa. O recorte por vencimento e valor de face é
+aplicado antes da consulta de evidência. A avaliação confere identidade,
+proveniência, origem, referência entre a Escrituração e a fotografia, e
+validade com fim exclusivo. Os instantes da evidência devem ser
+representáveis em microssegundos no PostgreSQL, preservando os fatos
+sem arredondamento. Comprometimento confirmado em um título
+cancelado ou integralmente liquidado torna a pertença indeterminada.
+
+Evidência ausente, incompatível ou indeterminada em qualquer candidato
+relevante gera rejeição explícita, sem retentativa para ausência no
+catálogo estático. A conclusão com zero itens exige ausência de
+candidatos relevantes ou exclusão comprovada de todos. A classificação
+garante a situação `ATIVA` para os membros, que permanece implícita na
+fotografia. A fotografia preserva
+integralmente os fatos capturados, incluindo pagamento, comprometimento e
+bloqueios pelo Sacador e por constrição judicial, além da identidade,
+origem, versão, origem de Escrituração, referência temporal e validade.
+Estados desconhecidos são preservados sem preenchimento favorável padrão.
+A referência representa fatos da fotografia e a decisão de autorização
+ocorre mais tarde, antes da conclusão. A fotografia concluída permanece
+inalterada. Uma nova solicitação produz uma nova fotografia. Os fatos
+capturados não garantem disponibilidade atual para contratação e não
+reconstroem transações confirmadas posteriormente.
+
+- **5.4.6** tratará Carteiras, Unidades, disponibilidade e representação
+  financeira. O valor de face da projeção não representa saldo remanescente.
+
+## Contrato HTTP local
+
+As quatro operações exigem perfil `local` e Bearer de Financiador provisionado
+com UUID e CNPJ completo. `SIGNATARIA_LOCAL` identifica a Escrituração neste
+cenário, e `SIGNATARIA_SIMULADA` identifica a autoridade da evidência. As
+respostas da Agenda usam `Cache-Control: no-store`. O OpenAPI local fica em
+`/v3/api-docs`.
+
+| Operação | Sucesso e conteúdo |
+| --- | --- |
+| `POST /agnd/v1/agenda` | `202` com `data.idProcessamento` e `Location` para polling. O worker trata o comando depois do recebimento durável. |
+| `GET /agnd/v1/agenda/processamento/{idProcessamento}` | `200` com `data.idProcessamento`, `data.status`, `data.dataHoraSolicitacao` e `meta.dataHoraConsulta`. O titular mantém acesso administrativo após perda da concessão. |
+| `GET /agnd/v1/agenda` | `200` com a página de Agendas autorizadas em `data`, navegação em `links` e totais em `meta`. Estados `EM_PROCESSAMENTO` e `DISPONIVEL`, tipo `ONLINE`. |
+| `GET /agnd/v1/agenda/{idAgenda}` | `200` para uma fotografia concluída com autorização vigente. `data.carteiraRecebiveis` pagina a Carteira lógica do estabelecimento, com `idCarteira`, `qtdDuplicatas`, `documentoSacador` e `documentosSacado`. |
+
+O [Manual de Operações B3, v5.1, §§ 8.1.3, 8.2.1 e 8.2.6](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf)
+documenta 36 caracteres em `idOptIn` no Opt-in, 37 em `idOptin` na
+solicitação online e 36 na consulta histórica. O histórico da solicitação
+online registra a mudança de 20 para 37. O POST local exige `idOptin` no
+formato UUID de 36 caracteres emitido pelo Opt-in local, recebido como foi
+emitido. A validação sintática antecede a resolução da referência e a
+verificação transacional do beneficiário e da concessão. O consumo direto
+da referência mantém a continuidade da jornada local.
+
+O POST exige `aceiteTermosCondicoes: "S"`, nome com até 100 caracteres,
+`abrangenciaAgenda: "DUPLICATAS_ATIVAS"` e
+`identificacaoSacador.numeroDocumento` como CNPJ completo sem formatação.
+`tipoDocumento`, quando enviado, deve ser `CNPJ`. Em `parametrosConsulta`,
+o simulador aceita os objetos opcionais `periodoVencimentoDuplicatas` e
+`faixaValorDuplicatas`. O manual marca ambos os limites como obrigatórios
+dentro desses objetos. A API local aceita cada limite independentemente,
+para expor a regra de domínio aprovada. Cada limite enviado é inclusivo.
+A omissão deixa o respectivo lado aberto. Um objeto vazio deixa todo o
+filtro aberto. Limites iguais selecionam aquela data ou valor exato e
+intervalo invertido retorna `400`. Datas usam `AAAA-MM-DD`, e valores
+de face são números JSON em reais, com precisão de centavos. O valor
+`500.25` representa R$ 500,25. A decisão se aplica
+somente a esses filtros. O schema oficial da API requer acesso ao pacote
+e segue sem verificação.
+
+O polling usa `PROCESSANDO` para pendência ou execução, `CONCLUIDO`
+para conclusão e `ERRO` para rejeição ou falha definitiva. O envelope
+publica o estado administrativo e não inclui `idAgenda` nem diagnóstico
+interno. Uma tentativa com evidência insuficiente aparece como `ERRO`.
+
+As consultas paginadas aceitam `pagina` e `tamanhoPagina`, com padrões
+locais 1 e 20 e tamanho máximo 100. Os links de paginação contêm URIs
+completas em `http://localhost:<porta local da Signatária>` e preservam
+esses parâmetros. A origem segue o acesso HTTP do perfil local, com a porta
+do conector. Os cabeçalhos `Host`, `Forwarded` e `X-Forwarded-*` não
+definem o destino dos links. A listagem ordena por recebimento
+e UUID interno decrescentes.
+Filtra pela concessão original vigente antes de contar e paginar e observa
+uma nova decisão a cada chamada. As datas de atualização da lista usam o
+recebimento enquanto a Agenda está em processamento e a conclusão quando
+fica disponível. No detalhe, a Carteira lógica ocupa a
+primeira página inclusive para uma fotografia de zero duplicatas. A
+quantidade vem dos itens persistidos e os documentos dos Sacados são
+distintos. Páginas além do fim retornam coleção vazia com os totais reais.
+Os metadados de paginação são inteiros na listagem e strings no detalhe,
+conforme a descrição do manual para essas respostas.
+
+A listagem consulta os comandos próprios numa instrução e adquire os locks
+compartilhados das concessões distintas em ordem de UUID. A vigência é
+avaliada num instante comum após obter os locks. A autorização define a
+visibilidade de toda a página, incluindo os totais. A leitura de todos os
+comandos candidatos antes de paginar é adequada ao volume local. Seu custo
+cresce com o histórico do Financiador e o número de concessões distintas.
+No detalhe, o lock da
+concessão original cobre a leitura da fotografia e a revalidação final.
+Uma revogação efetivada exclui a Agenda da lista e faz o detalhe retornar
+`404`. O corpo desse erro é o mesmo de uma Agenda ausente ou alheia.
+
+Os erros síncronos usam `application/problem+json` com `status` e
+`title`. `400` indica entrada inválida ou parâmetro fora do subconjunto.
+`401` indica credencial ausente ou inválida. `403` indica papel inadequado
+ou, na admissão, concessão própria sem autorização vigente. `404` também
+se aplica ao Opt-in ou ao processamento ausente ou alheio. `406` indica
+representação incompatível, `415` mídia de entrada incompatível,
+`500` falha interna e `503` indisponibilidade transitória.
+
+### Jornada de exemplo
+
+Use o Bearer do Financiador que obteve o UUID após o Informe de Opt-in e
+a confirmação pelo Sacador. Habilite o [agendador local](#processamento-assíncrono)
+e carregue evidência para as duplicatas candidatas.
+
+```http
+POST /agnd/v1/agenda
+Authorization: Bearer <token local do Financiador>
+Content-Type: application/json
+
+{
+  "data": {
+    "idOptin": "4d7bb724-7098-463f-9cb2-2959be3b481e",
+    "aceiteTermosCondicoes": "S",
+    "nomeAgenda": "Agenda de dezembro",
+    "abrangenciaAgenda": "DUPLICATAS_ATIVAS",
+    "identificacaoSacador": {"tipoDocumento": "CNPJ", "numeroDocumento": "12ABC34501DE35"},
+    "parametrosConsulta": {
+      "periodoVencimentoDuplicatas": {"dataInicialVencimento": "2026-12-18"},
+      "faixaValorDuplicatas": {"valorMaximoDuplicata": 500.25}
+    }
+  }
+}
+```
+
+1. Guarde o `Location` da resposta `202`, por exemplo
+   `/agnd/v1/agenda/processamento/q7K2fN4mX6DdA9sY3wQp`.
+2. Faça GET nesse caminho com o mesmo Bearer. Aguarde `data.status` igual a
+   `CONCLUIDO`. `ERRO` encerra a tentativa observável.
+3. Faça `GET /agnd/v1/agenda?pagina=1&tamanhoPagina=20`. Localize o item
+   pelo `idProcessamento` e guarde seu `idAgenda` quando `DISPONIVEL`.
+4. Faça `GET /agnd/v1/agenda/{idAgenda}`. Leia a Carteira e seus
+   documentos em `data.carteiraRecebiveis[0]`.
+5. Após Opt-out efetivado, o GET do processamento próprio continua
+   retornando o estado administrativo. A Agenda desaparece da lista e
+   o detalhe retorna `404`.
+
+[Opt-in e processamento durável](opt-in-rde.md) · [Escrituração e IUD local](escrituracao-manual.md#identificador-único-da-duplicata--entrega-5442)

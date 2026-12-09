@@ -1,5 +1,5 @@
 springdoc:
-  paths-to-match: /api/v1/**,/opt/**,/sacador/**,/solicitacao/v1/processamentos
+  paths-to-match: /api/v1/**,/opt/**,/sacador/**,/solicitacao/v1/processamentos,/agnd/v1/agenda,/agnd/v1/agenda/**
   api-docs:
     enabled: true
   swagger-ui:

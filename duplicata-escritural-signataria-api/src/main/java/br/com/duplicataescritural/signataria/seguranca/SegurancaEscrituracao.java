@@ -3,6 +3,7 @@ package br.com.duplicataescritural.signataria.seguranca;
 import java.io.IOException;
 
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.agenda.api.RotasAgenda;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -31,7 +32,9 @@ import static br.com.duplicataescritural.signataria.registro.optin.api.RotasOptI
 public class SegurancaEscrituracao {
     private static final PathPatternRequestMatcher.Builder CAMINHOS = PathPatternRequestMatcher.withDefaults();
     private static final RequestMatcher RDE_FINANCIADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.POST, INFORME),
-            CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_FINANCIADOR));
+            CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_FINANCIADOR),
+            CAMINHOS.matcher(HttpMethod.POST, RotasAgenda.AGENDAS), CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.AGENDAS),
+            CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.ACOMPANHAMENTO), CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.DETALHE));
     private static final RequestMatcher RDE_SACADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, DETALHE),
             CAMINHOS.matcher(HttpMethod.PATCH, ACEITE), CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_SACADOR));
     private static final RequestMatcher RDE_AMBOS = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, LISTA),
@@ -45,7 +48,7 @@ public class SegurancaEscrituracao {
         return web -> web.requestRejectedHandler((request, response, falha) -> {
             var caminho = request.getRequestURI().substring(request.getContextPath().length());
             if (caminho.startsWith("/opt/") || caminho.startsWith("/sacador/v1/sacador/opt-in/")
-                    || caminho.equals(PROCESSAMENTOS)) {
+                    || caminho.equals(PROCESSAMENTOS) || caminho.startsWith("/agnd/")) {
                 response.setHeader("Cache-Control", "no-store");
                 erro(response, 400);
             } else {

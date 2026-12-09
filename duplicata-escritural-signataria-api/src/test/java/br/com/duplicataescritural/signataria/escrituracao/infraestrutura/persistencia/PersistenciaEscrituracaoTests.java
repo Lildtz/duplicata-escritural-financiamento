@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaEscrituracaoAgenda;
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoConsultaDuplicatas;
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
@@ -42,6 +44,8 @@ class PersistenciaEscrituracaoTests {
     @Autowired SacadorRepository sacadores;
     @Autowired ProcessamentoEscrituracaoRepository processamentos;
     @Autowired ServicoEscrituracao servico;
+    @Autowired ConsultaEscrituracaoAgenda consultaAgenda;
+    @Autowired ServicoConsultaDuplicatas consultaLegada;
     @Autowired ServicoProcessamentoEscrituracao worker;
     @Autowired DuplicataRepository duplicatas;
     @Autowired JdbcClient jdbc;
@@ -126,6 +130,40 @@ class PersistenciaEscrituracaoTests {
         verificarIudInvalido(nova.id(), "0000000000000000000１", "23514");
         duplicatas.saveAndFlush(nova);
         assertThat(duplicatas.findById(nova.id()).orElseThrow().iud()).isEqualTo(iud);
+    }
+
+    @Test
+    void forneceFatosDaAgendaNoInstanteDeReferenciaESomenteDoEstabelecimentoSolicitado() {
+        var matriz = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
+        var filial = sacadores.saveAndFlush(new Sacador(UUID.randomUUID(), new Cnpj("11222333000262"),
+                "Filial fictícia", matriz.domicilio(), matriz.inicioOperacao(), true));
+        var alfanumerico = sacadores.saveAndFlush(new Sacador(UUID.randomUUID(), new Cnpj("12ABC34501DE35"),
+                "Alfanumérico fictício", matriz.domicilio(), matriz.inicioOperacao(), true));
+        var referencia = Instant.parse("2026-11-12T15:00:00.123456Z");
+        var matrizEscriturada = escriturar(matriz, referencia);
+        var filialEscriturada = escriturar(filial, referencia);
+        var alfaEscriturada = escriturar(alfanumerico, referencia.plusNanos(1_000));
+        var dados = matrizEscriturada.dados();
+
+        assertThat(consultaAgenda.consultar(matriz.id(), matriz.cnpj(), referencia.minusNanos(1_000))).isEmpty();
+        assertThat(consultaAgenda.consultar(matriz.id(), filial.cnpj(), referencia)).isEmpty();
+        assertThat(consultaAgenda.consultar(filial.id(), matriz.cnpj(), referencia)).isEmpty();
+        assertThat(consultaAgenda.consultar(matriz.id(), matriz.cnpj(), referencia)).containsExactly(
+                new ConsultaEscrituracaoAgenda.FatosDuplicata(matrizEscriturada.id(), matrizEscriturada.iud(),
+                        matriz.id(), matriz.cnpj(), new Cnpj(dados.sacado().cnpj()), dados.dataFaturamento(),
+                        dados.dataVencimento(), dados.valorDuplicata(), referencia));
+        assertThat(consultaAgenda.consultar(filial.id(), filial.cnpj(), referencia))
+                .extracting(ConsultaEscrituracaoAgenda.FatosDuplicata::duplicataId).containsExactly(filialEscriturada.id());
+        assertThat(consultaAgenda.consultar(alfanumerico.id(), alfanumerico.cnpj(), referencia)).isEmpty();
+        assertThat(consultaAgenda.consultar(alfanumerico.id(), alfanumerico.cnpj(), referencia.plusNanos(1_000)))
+                .extracting(ConsultaEscrituracaoAgenda.FatosDuplicata::iud).containsExactly(alfaEscriturada.iud());
+        assertThat(consultaLegada.consultar(matriz.id(), matriz.cnpj(), 0, 10).getContent())
+                .singleElement().satisfies(item -> assertThat(item.idDuplicata()).isEqualTo(matrizEscriturada.id()));
+    }
+
+    private Duplicata escriturar(Sacador sacador, Instant instante) {
+        var pedido = servico.receber(sacador.fotografia(), new ChaveIdempotencia("projecao-agenda"), ExemploEscrituracao.dados());
+        return duplicatas.saveAndFlush(Duplicata.escriturar(pedido, instante));
     }
 
     private void verificarIudInvalido(UUID id, String iud, String sqlState) {

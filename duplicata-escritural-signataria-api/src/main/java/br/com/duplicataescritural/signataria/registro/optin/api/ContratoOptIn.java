@@ -1,5 +1,7 @@
 package br.com.duplicataescritural.signataria.registro.optin.api;
 
+import br.com.duplicataescritural.signataria.registro.api.PadroesRde;
+
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;

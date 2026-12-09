@@ -265,7 +265,14 @@ public class ServicoProcessamentoOptIn {
 
     private void executarAlteracao(ProcessamentoOptIn processo, Reserva reserva) {
         var comando = processo.alteracao();
-        var leitura = optIns.buscarPorId(comando.optInAlvoId()).orElseThrow();
+        var leitura = switch (processo.tipo()) {
+            case OPT_OUT_SACADOR, OPT_OUT_FINANCIADOR -> {
+                var bloqueada = optIns.bloquearParaCancelamento(comando.optInAlvoId()).orElseThrow();
+                exigirReserva(processo, reserva, agora());
+                yield bloqueada;
+            }
+            default -> optIns.buscarPorId(comando.optInAlvoId()).orElseThrow();
+        };
         var optIn = leitura.optIn();
         if (!optIn.dados().financiador().equals(comando.financiador()) || !optIn.dados().sacador().equals(comando.sacador())) {
             throw new RejeicaoComando(Diagnostico.PARTES_INCOMPATIVEIS);

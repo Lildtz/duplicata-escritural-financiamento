@@ -9,4 +9,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface SacadorRepository extends JpaRepository<Sacador, UUID> {
     Optional<Sacador> findByCnpj(Cnpj cnpj);
+
+    boolean existsByIdAndCnpjAndHabilitadoTrue(UUID id, Cnpj cnpj);
 }

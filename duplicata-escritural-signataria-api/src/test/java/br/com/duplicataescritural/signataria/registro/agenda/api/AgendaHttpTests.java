@@ -1,0 +1,627 @@
+package br.com.duplicataescritural.signataria.registro.agenda.api;
+
+import java.math.BigDecimal;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaCadastroSacador;
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.DadosEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestrutura.CatalogoDisponibilidadeSimulado;
+import br.com.duplicataescritural.signataria.registro.optin.api.RotasOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static br.com.duplicataescritural.signataria.registro.agenda.api.RotasAgenda.AGENDAS;
+import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.UUID_PUBLICO;
+import static br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.*;
+
+@Testcontainers
+@ActiveProfiles("local")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "signataria.agenda.processamento.habilitado=true", "signataria.agenda.processamento.polling=50ms",
+        "signataria.opt-in.processamento.habilitado=false"
+})
+@Import(AgendaHttpTests.Configuracao.class)
+@DirtiesContext
+class AgendaHttpTests {
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+
+    private static final Ator FIN = new Ator("F".repeat(48), UUID.randomUUID(), "11222333000181");
+    private static final Ator OUTRO = new Ator("O".repeat(48), UUID.randomUUID(), "11444777000161");
+    private static final Ator SAC = new Ator("S".repeat(48), UUID.randomUUID(), "12ABC34501DE35");
+    private static final Ator FILIAL = new Ator("B".repeat(48), UUID.randomUUID(), "12ABC34501DF16");
+    private static final List<String> DOCUMENTOS = List.of("11444777000161", "12ABC34501DF16", "12345678000195");
+    private static final Instant AGORA = Instant.parse("2026-12-08T15:00:00.123456Z");
+    private static final Instant FIM_VIGENCIA = Instant.parse("2026-12-11T03:00:00Z");
+    private static final AtomicReference<Instant> RELOGIO = new AtomicReference<>(AGORA);
+    private static final JsonMapper JSON = new JsonMapper();
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+    @LocalServerPort int porta;
+    @Autowired JdbcClient jdbc;
+    @Autowired SacadorRepository sacadores;
+    @Autowired DuplicataRepository duplicatas;
+    @Autowired ServicoEscrituracao escrituracao;
+    @Autowired ServicoProcessamentoOptIn optIn;
+    @MockitoSpyBean CatalogoDisponibilidadeSimulado catalogo;
+    @MockitoSpyBean ConsultaCadastroSacador cadastro;
+
+    @DynamicPropertySource
+    static void provisionar(DynamicPropertyRegistry registro) {
+        token(registro, 0, FIN, "financiador");
+        token(registro, 1, OUTRO, "financiador");
+        token(registro, 2, SAC, "sacador");
+        anuencia(registro, 0, "AGENDA-HTTP");
+        anuencia(registro, 1, "AGENDA-HTTP-OUTRA");
+        anuencia(registro, 2, "AGENDA-HTTP-NOVA");
+    }
+
+    private static void anuencia(DynamicPropertyRegistry registro, int indice, String codigo) {
+        var prefixo = "signataria.opt-in.anuencias[" + indice + "].";
+        registro.add(prefixo + "financiador-id", FIN.id()::toString);
+        registro.add(prefixo + "financiador-cnpj", FIN::cnpj);
+        registro.add(prefixo + "sacador-id", SAC.id()::toString);
+        registro.add(prefixo + "sacador-cnpj", SAC::cnpj);
+        registro.add(prefixo + "codigo-autorizacao", () -> codigo);
+        registro.add(prefixo + "data-autorizacao", () -> "2026-12-07");
+        registro.add(prefixo + "abrangencia", () -> "AGENDA_ATIVA");
+        registro.add(prefixo + "inicio-vigencia", () -> "2026-12-08T03:00:00Z");
+        registro.add(prefixo + "fim-vigencia", FIM_VIGENCIA::toString);
+    }
+
+    @BeforeEach
+    void preparar() {
+        RELOGIO.set(AGORA);
+        jdbc.sql("TRUNCATE escrituradora.opt_in_rde, escrituradora.sacador CASCADE").update();
+        for (var ator : List.of(SAC, FILIAL)) {
+            sacadores.saveAndFlush(new Sacador(ator.id(), new Cnpj(ator.cnpj()), "Estabelecimento de teste",
+                    ExemploEscrituracao.endereco(), LocalDate.of(2025, 1, 1), true));
+        }
+    }
+
+    @Test
+    void paginaAposFiltrarConcessoesOriginaisEOutraConcessaoNaoRestauraARevogada() throws Exception {
+        var revogada = optInAprovado();
+        var vigente = optInAprovado("AGENDA-HTTP-OUTRA");
+        assertThat(vigente).isNotEqualTo(revogada);
+        var primeiraRevogada = concluirAgenda(revogada);
+        var primeiraVigente = concluirAgenda(vigente);
+        var segundaRevogada = concluirAgenda(revogada);
+        var segundaVigente = concluirAgenda(vigente);
+        var listaAntes = get(AGENDAS, FIN, 200).path("data");
+        var ordem = new ArrayList<String>();
+        listaAntes.forEach(item -> ordem.add(item.path("idProcessamento").asString()));
+        assertThat(ordem).containsExactly(segundaVigente.recibo().id(), segundaRevogada.recibo().id(),
+                primeiraVigente.recibo().id(), primeiraRevogada.recibo().id());
+
+        optInHttp("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", revogada), FIN, null);
+        var primeira = get(AGENDAS + "?tamanhoPagina=1", FIN, 200);
+        var segunda = get(primeira.at("/links/next").asString(), FIN, 200);
+        for (var pagina : List.of(primeira, segunda)) {
+            assertThat(pagina.path("data").size()).isEqualTo(1);
+            assertThat(pagina.at("/meta/totalRegistros").asInt()).isEqualTo(2);
+            assertThat(pagina.at("/meta/totalPaginas").asInt()).isEqualTo(2);
+        }
+        assertThat(primeira.at("/data/0/idAgenda").asString()).isEqualTo(segundaVigente.id());
+        assertThat(segunda.at("/data/0/idAgenda").asString()).isEqualTo(primeiraVigente.id());
+        assertThat(segunda.at("/links/next").isMissingNode()).isTrue();
+        assertThat(get(AGENDAS + "?pagina=3&tamanhoPagina=1", FIN, 200).path("data").size()).isZero();
+        for (var autorizada : List.of(primeiraVigente, segundaVigente)) {
+            get(autorizada.detalhe(), FIN, 200);
+        }
+        for (var antiga : List.of(primeiraRevogada, segundaRevogada)) {
+            get(antiga.detalhe(), FIN, 404);
+            assertThat(get(antiga.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+        }
+
+        var nova = optInAprovado("AGENDA-HTTP-NOVA");
+        assertThat(nova).isNotIn(revogada, vigente);
+        var novaAgenda = concluirAgenda(nova);
+        get(novaAgenda.detalhe(), FIN, 200);
+        get(primeiraRevogada.detalhe(), FIN, 404);
+        get(segundaRevogada.detalhe(), FIN, 404);
+        assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isEqualTo(3);
+    }
+
+    @Test
+    void expiraConcessaoOriginalSemOcultarProcessamentoProprio() throws Exception {
+        var agenda = concluirAgenda(optInAprovado());
+        RELOGIO.set(FIM_VIGENCIA.minusNanos(1_000));
+        assertThat(get(AGENDAS, FIN, 200).at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
+        get(agenda.detalhe(), FIN, 200);
+
+        RELOGIO.set(FIM_VIGENCIA);
+        assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
+        get(agenda.detalhe(), FIN, 404);
+        assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(boolean detalhe) throws Exception {
+        var idOptIn = optInAprovado();
+        var agenda = concluirAgenda(idOptIn);
+        var consulta = detalhe ? agenda.detalhe() : AGENDAS;
+        var optOut = enviar("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null, 202);
+        var pidLeitura = new CompletableFuture<Integer>();
+        var liberarLeitura = new CountDownLatch(1);
+        doAnswer(invocacao -> {
+            if (!pidLeitura.isDone()) {
+                pidLeitura.complete(jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+                assertThat(liberarLeitura.await(8, TimeUnit.SECONDS)).isTrue();
+            }
+            return invocacao.callRealMethod();
+        }).when(AopTestUtils.<ConsultaCadastroSacador>getUltimateTargetObject(cadastro))
+                .habilitado(SAC.id(), new Cnpj(SAC.cnpj()));
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var leitura = executor.submit(() -> get(consulta, FIN, 200));
+            try {
+                int bloqueador = pidLeitura.get(5, TimeUnit.SECONDS);
+                var revogacao = executor.submit(optIn::processarProximo);
+                await().atMost(Duration.ofSeconds(4)).until(() -> jdbc.sql("""
+                        SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND :pid = ANY(pg_blocking_pids(pid)))
+                        """).param("pid", bloqueador).query(Boolean.class).single());
+                assertThat(revogacao.isDone()).isFalse();
+                liberarLeitura.countDown();
+                var resultado = leitura.get(5, TimeUnit.SECONDS);
+                if (detalhe) {
+                    assertThat(resultado.at("/data/carteiraRecebiveis").size()).isEqualTo(1);
+                } else {
+                    assertThat(resultado.at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
+                }
+                revogacao.get(5, TimeUnit.SECONDS);
+            } finally {
+                liberarLeitura.countDown();
+            }
+        }
+        var processamentoOptOut = optOut.headers().firstValue("Location").orElseThrow();
+        assertThat(get(processamentoOptOut, FIN, 200).at("/data/0/status").asString()).isEqualTo("4");
+        assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
+        get(agenda.detalhe(), FIN, 404);
+        assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+    }
+
+    @Test
+    void linksAbsolutosUsamOrigemLocalMesmoComCabecalhosExternos() throws Exception {
+        var agenda = concluirAgenda(optInAprovado());
+        for (var caminho : List.of(AGENDAS, agenda.detalhe())) {
+            try (var conexao = new Socket("localhost", porta)) {
+                conexao.setSoTimeout(10_000);
+                var pedido = String.join("\r\n",
+                        "GET " + caminho + " HTTP/1.1",
+                        "Host: host-do-cliente.invalid:9876",
+                        "Forwarded: host=origem-forwarded.invalid;proto=https",
+                        "X-Forwarded-Host: origem-x-forwarded.invalid",
+                        "X-Forwarded-Proto: https",
+                        "X-Forwarded-Port: 443",
+                        "Authorization: Bearer " + FIN.token(),
+                        "Connection: close", "", "");
+                conexao.getOutputStream().write(pedido.getBytes(StandardCharsets.US_ASCII));
+                var resposta = new String(conexao.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                assertThat(resposta).startsWith("HTTP/1.1 200")
+                        .contains("\"self\":\"" + uri(caminho + "?pagina=1&tamanhoPagina=20") + "\"")
+                        .doesNotContain(".invalid");
+            }
+        }
+    }
+
+    @Test
+    void percorreOptInAgendaAutomaticaPaginacaoERevogacao() throws Exception {
+        var idOptIn = optInAprovado();
+        assertThat(idOptIn).matches(UUID_PUBLICO);
+        var duplicata = escriturar(SAC, 0, "10.00");
+        escriturar(FILIAL, 1, "20.00");
+        var entradaNoCatalogo = new CountDownLatch(1);
+        var liberarCatalogo = new CountDownLatch(1);
+        var evidencia = evidencia(duplicata);
+        doAnswer(chamada -> {
+            entradaNoCatalogo.countDown();
+            if (!liberarCatalogo.await(8, TimeUnit.SECONDS)) throw new IllegalStateException("Prazo do teste");
+            return Optional.of(evidencia);
+        }).when(catalogo).buscar(evidencia.duplicata());
+
+        var recibo = solicitar(idOptIn, "");
+        String idAgenda;
+        try {
+            assertThat(entradaNoCatalogo.await(8, TimeUnit.SECONDS)).isTrue();
+            assertThat(get(recibo.location(), FIN, 200).at("/data/status").asString()).isEqualTo("PROCESSANDO");
+            assertThat(get(recibo.location(), FIN, 200).path("data").has("idAgenda")).isFalse();
+            var emProcessamento = item(recibo, FIN);
+            assertThat(emProcessamento.path("status").asString()).isEqualTo("EM_PROCESSAMENTO");
+            idAgenda = emProcessamento.path("idAgenda").asString();
+            assertThat(get(AGENDAS + "/" + idAgenda, FIN, 404).path("status").asInt()).isEqualTo(404);
+        } finally {
+            liberarCatalogo.countDown();
+        }
+        aguardar(recibo, "CONCLUIDO");
+        var disponivel = item(recibo, FIN);
+        assertThat(disponivel.path("idAgenda").asString()).isEqualTo(idAgenda);
+        assertThat(disponivel.path("status").asString()).isEqualTo("DISPONIVEL");
+        assertThat(disponivel.path("registradoraOrigem").asString()).isEqualTo("B3");
+        var caminhoDetalhe = AGENDAS + "/" + idAgenda;
+        var detalhe = get(caminhoDetalhe, FIN, 200);
+        var carteira = detalhe.at("/data/carteiraRecebiveis/0");
+        assertThat(carteira.path("idCarteira").asString()).matches("[A-Za-z0-9_-]{20}");
+        assertThat(carteira.path("qtdDuplicatas").asString()).isEqualTo("1");
+        assertThat(carteira.at("/documentoSacador/numeroDocumento").asString()).isEqualTo(SAC.cnpj());
+        assertThat(documentos(carteira)).containsExactly(DOCUMENTOS.getFirst());
+        assertThat(carteira.has("valorTotalDuplicatas")).isFalse();
+        assertThat(jdbc.sql("SELECT iud FROM escrituradora.item_agenda").query(String.class).single()).isEqualTo(duplicata.iud());
+        assertThat(get(caminhoDetalhe + "?pagina=2", FIN, 200).at("/data/carteiraRecebiveis").size()).isZero();
+
+        var segundo = solicitar(idOptIn, "");
+        aguardar(segundo, "CONCLUIDO");
+        assertThat(item(segundo, FIN).path("idAgenda").asString()).isNotEqualTo(idAgenda);
+        var primeira = get(AGENDAS + "?tamanhoPagina=1", FIN, 200);
+        var proxima = primeira.at("/links/next").asString();
+        assertThat(proxima).isEqualTo(uri(AGENDAS + "?pagina=2&tamanhoPagina=1").toString());
+        var segunda = get(proxima, FIN, 200);
+        assertThat(primeira.at("/meta/totalRegistros").asInt()).isEqualTo(2);
+        assertThat(primeira.at("/meta/totalPaginas").asInt()).isEqualTo(2);
+        assertThat(primeira.at("/data/0/idAgenda").asString()).isNotEqualTo(segunda.at("/data/0/idAgenda").asString());
+        assertThat(get(AGENDAS + "?pagina=3&tamanhoPagina=1", FIN, 200).path("data").size()).isZero();
+
+        var ausente = get(AGENDAS + "/aaaaaaaaaaaaaaaaaaaa", FIN, 404);
+        assertThat(get(caminhoDetalhe, OUTRO, 404)).isEqualTo(ausente);
+        assertThat(get(recibo.location(), OUTRO, 404)).isEqualTo(get(AGENDAS + "/processamento/aaaaaaaaaaaaaaaaaaaa", FIN, 404));
+        assertThat(get(AGENDAS, OUTRO, 200).at("/meta/totalRegistros").asInt()).isZero();
+        optInHttp("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null);
+        assertThat(get(recibo.location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+        assertThat(get(caminhoDetalhe, FIN, 404)).isEqualTo(ausente);
+        var aposRevogacao = get(proxima, FIN, 200);
+        assertThat(aposRevogacao.path("data").size()).isZero();
+        assertThat(aposRevogacao.at("/meta/totalRegistros").asInt()).isZero();
+        assertThat(post(FIN, pedido(idOptIn, SAC.cnpj(), ""), 403).path("status").asInt()).isEqualTo(403);
+    }
+
+    @Test
+    void distingueFotografiaVaziaRejeicaoEFalhaDefinitiva() throws Exception {
+        var id = optInAprovado();
+        var vazia = solicitar(id, "");
+        aguardar(vazia, "CONCLUIDO");
+        var carteira = carteira(vazia);
+        assertThat(carteira.path("qtdDuplicatas").asString()).isEqualTo("0");
+        assertThat(documentos(carteira)).isEmpty();
+        assertThat(carteira.at("/documentoSacador/numeroDocumento").asString()).isEqualTo(SAC.cnpj());
+
+        var semEvidencia = escriturar(SAC, 0, "10.00");
+        var rejeitada = solicitar(id, "");
+        aguardar(rejeitada, "ERRO");
+        assertThat(estadoPersistido(rejeitada)).isEqualTo("REJEITADO");
+        var referencia = evidencia(semEvidencia).duplicata();
+        doThrow(new IllegalStateException("Falha de teste")).when(catalogo).buscar(referencia);
+        var falhaDefinitiva = solicitar(id, "");
+        aguardar(falhaDefinitiva, "ERRO");
+        assertThat(estadoPersistido(falhaDefinitiva)).isEqualTo("FALHA_DEFINITIVA");
+        assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void protegeAsQuatroRotasEValidaTitularidadeDoOptIn() throws Exception {
+        var id = optInAprovado();
+        var corpo = pedido(id, SAC.cnpj(), "");
+        post(null, corpo, 401);
+        for (var caminho : List.of(AGENDAS, AGENDAS + "/aaaaaaaaaaaaaaaaaaaa", AGENDAS + "/processamento/aaaaaaaaaaaaaaaaaaaa")) {
+            get(caminho, null, 401);
+            get(caminho, SAC, 403);
+        }
+        post(SAC, corpo, 403);
+        var inexistente = post(FIN, pedido(UUID.randomUUID().toString(), SAC.cnpj(), ""), 404);
+        assertThat(post(OUTRO, corpo, 404)).isEqualTo(inexistente);
+        assertThat(post(FIN, pedido(id, FILIAL.cnpj(), ""), 404)).isEqualTo(inexistente);
+        post(FIN, corpo.replace("\"idOptin\":\"" + id + "\",", ""), 400);
+        post(FIN, pedido("x" + id, SAC.cnpj(), ""), 400);
+        get(AGENDAS + "?pagina=0", FIN, 400);
+        get(AGENDAS + "?pagina=1&pagina=2", FIN, 400);
+        get(AGENDAS + "/processamento/curto", FIN, 400);
+        assertThat(HTTP.send(HttpRequest.newBuilder(uri(AGENDAS)).header("Authorization", "Bearer " + FIN.token())
+                .header("Accept", "text/plain").GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(406);
+        assertThat(HTTP.send(HttpRequest.newBuilder(uri(AGENDAS)).header("Authorization", "Bearer " + FIN.token())
+                .header("Content-Type", "text/plain").POST(HttpRequest.BodyPublishers.ofString(corpo)).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(415);
+        assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.processamento_agenda").query(Long.class).single()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "vencimento,2026-12-16,,12", "vencimento,,2026-12-16,01", "vencimento,2026-12-15,2026-12-16,01",
+        "vencimento,,,012", "vencimento,2026-12-16,2026-12-16,1", "vencimento,2026-12-17,2026-12-16,INV",
+        "valor,20.00,,12", "valor,,20.00,01", "valor,10.00,20.00,01", "valor,,,012",
+        "valor,20.00,20.00,1", "valor,30.00,20.00,INV"
+    })
+    void aplicaLimitesOpcionaisInclusivosNaFotografia(String filtro, String inicio, String fim, String esperados) throws Exception {
+        var id = optInAprovado();
+        var parametros = filtro(filtro, inicio, fim);
+        if ("INV".equals(esperados)) {
+            post(FIN, pedido(id, SAC.cnpj(), parametros), 400);
+            return;
+        }
+        for (int indice = 0; indice < DOCUMENTOS.size(); indice++) {
+            var evidencia = evidencia(escriturar(SAC, indice, Integer.toString((indice + 1) * 10)));
+            doReturn(Optional.of(evidencia)).when(catalogo).buscar(evidencia.duplicata());
+        }
+        var recibo = solicitar(id, parametros);
+        aguardar(recibo, "CONCLUIDO");
+        var carteira = carteira(recibo);
+        assertThat(carteira.path("qtdDuplicatas").asString()).isEqualTo(Integer.toString(esperados.length()));
+        assertThat(documentos(carteira)).containsExactlyInAnyOrderElementsOf(
+                esperados.chars().mapToObj(indice -> DOCUMENTOS.get(indice - '0')).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"faixaValorDuplicatas\":{\"valorMinimoDuplicata\":\"10.00\"}",
+        "\"faixaValorDuplicatas\":{\"valorMaximoDuplicata\":10.000000000000000001}",
+        "\"faixaValorDuplicatas\":{\"valorMaximoDuplicata\":-0.01}",
+        "\"periodoVencimentoDuplicatas\":{\"dataInicialVencimento\":\"2026-02-31\"}",
+        "\"periodoVencimentoDuplicatas\":{\"dataInicialVencimento\":null}",
+        "\"periodoEmissaoDuplicatas\":{}"
+    })
+    void rejeitaValoresInvalidosOuFiltrosForaDoSubconjunto(String parametro) throws Exception {
+        post(FIN, pedido(UUID.randomUUID().toString(), SAC.cnpj(), ",\"parametrosConsulta\":{" + parametro + "}"), 400);
+    }
+
+    @Test
+    void publicaOpenApiComAsRotasOUuidEOsLimitesIndependentes() throws Exception {
+        var api = JSON.readTree(HTTP.send(HttpRequest.newBuilder(uri("/v3/api-docs")).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).body());
+        var paths = api.path("paths");
+        var post = paths.path(AGENDAS).path("post");
+        assertThat(post.at("/security/0").has("BearerLocal")).isTrue();
+        assertThat(post.at("/responses/202/headers").has("Location")).isTrue();
+        assertThat(post.at("/responses/415").isObject()).isTrue();
+        for (var caminho : List.of(AGENDAS, RotasAgenda.ACOMPANHAMENTO, RotasAgenda.DETALHE)) {
+            var get = paths.path(caminho).path("get");
+            assertThat(get.at("/security/0").has("BearerLocal")).isTrue();
+            assertThat(get.at("/responses/200/content/application~1json/schema").isObject()).isTrue();
+        }
+        assertThat(paths.has(RotasAgenda.DETALHE + "/carteira/{idCarteira}")).isFalse();
+        var schemas = api.at("/components/schemas");
+        var entrada = schemas.path("EntradaAgenda");
+        assertThat(entrada.path("required").toString()).contains("\"idOptin\"");
+        assertThat(entrada.at("/properties/idOptin/format").asString()).isEqualTo("uuid");
+        assertThat(entrada.at("/properties/idOptin/pattern").asString()).isEqualTo(UUID_PUBLICO);
+        assertThat(entrada.at("/properties/idOptin/maxLength").asInt()).isEqualTo(36);
+        assertThat(schemas.path("PeriodoVencimentoAgenda").path("required").size()).isZero();
+        assertThat(schemas.path("FaixaValorAgenda").path("required").size()).isZero();
+        assertThat(schemas.at("/FaixaValorAgenda/description").asString()).startsWith("Valor de face em reais, com precisão de centavos.");
+        assertThat(schemas.at("/FaixaValorAgenda/properties/valorMinimoDuplicata/type").asString()).isEqualTo("number");
+        assertThat(schemas.at("/DadosProcessamentoAgenda/properties/status/enum").toString()).contains(
+                "\"PROCESSANDO\"", "\"CONCLUIDO\"", "\"ERRO\"");
+    }
+
+    private String optInAprovado() throws Exception {
+        return optInAprovado("AGENDA-HTTP");
+    }
+
+    private String optInAprovado(String codigo) throws Exception {
+        var id = optInHttp("POST", RotasOptIn.INFORME, FIN, """
+                {"data":{"dadosInteressado":{"tipoDocumento":"CNPJ","numeroDocumento":"%s"},
+                    "codigoAutorizacao":"%s","dataAutorizacao":"2026-12-07","parametrosOptIn":{
+                        "dadosSacador":{"tipoDocumento":"CNPJ","numeroDocumento":"%s","indicadorCnpjBase":"N"},
+                        "abrangenciaAgenda":"ATIVA","frequenciaAgenda":"SEM_RECORRENCIA",
+                        "vigenciaOptin":{"dataInicioVigencia":"2026-12-08","dataFimVigencia":"2026-12-10"}}}}
+                """.formatted(FIN.cnpj(), codigo, SAC.cnpj())).path("idUnicosolicitacao").asString();
+        optInHttp("PATCH", RotasOptIn.ACEITE.replace("{idOptIn}", id), SAC, "{\"data\":{\"aceiteRecusaOptin\":\"ACEITAR\"}}");
+        return id;
+    }
+
+    private JsonNode optInHttp(String metodo, String caminho, Ator ator, String corpo) throws Exception {
+        var resposta = enviar(metodo, caminho, ator, corpo, 202);
+        optIn.processarProximo();
+        var resultado = get(resposta.headers().firstValue("Location").orElseThrow(), ator, 200).at("/data/0");
+        assertThat(resultado.path("status").asString()).isEqualTo("4");
+        return resultado;
+    }
+
+    private Duplicata escriturar(Ator ator, int indice, String valor) {
+        var modelo = ExemploEscrituracao.dados();
+        var sacado = new DadosEscrituracao.Sacado(DOCUMENTOS.get(indice), "Sacado de teste", modelo.sacado().domicilio());
+        var numero = "AGENDA-HTTP-" + indice;
+        var face = new BigDecimal(valor).setScale(2);
+        var dados = new DadosEscrituracao(sacado, modelo.tipoDuplicata(), numero, numero, 1, LocalDate.of(2026, 12, 7),
+                LocalDate.of(2026, 12, 15).plusDays(indice), face, face, modelo.documentoFiscal());
+        var sacador = sacadores.findById(ator.id()).orElseThrow();
+        var pedido = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia(numero), dados);
+        return duplicatas.saveAndFlush(Duplicata.escriturar(pedido, AGORA.minusSeconds(1)));
+    }
+
+    private EvidenciaDisponibilidade evidencia(Duplicata duplicata) {
+        var referencia = new ReferenciaDuplicata("SIGNATARIA_LOCAL", duplicata.id(), duplicata.sacadorId(), duplicata.sacadorCnpj());
+        return new EvidenciaDisponibilidade(referencia, catalogo.fonte(), duplicata.escrituradaEm(), AGORA.plusSeconds(60),
+                SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO, Comprometimento.DESCONHECIDO,
+                Bloqueio.DESCONHECIDO, Bloqueio.DESCONHECIDO);
+    }
+
+    private static String filtro(String filtro, String inicio, String fim) {
+        var vencimento = "vencimento".equals(filtro);
+        var propriedades = new ArrayList<String>();
+        if (inicio != null) propriedades.add(vencimento ? "\"dataInicialVencimento\":\"" + inicio + "\"" : "\"valorMinimoDuplicata\":" + inicio);
+        if (fim != null) propriedades.add(vencimento ? "\"dataFinalVencimento\":\"" + fim + "\"" : "\"valorMaximoDuplicata\":" + fim);
+        var nome = vencimento ? "periodoVencimentoDuplicatas" : "faixaValorDuplicatas";
+        return ",\"parametrosConsulta\":{\"" + nome + "\":{" + String.join(",", propriedades) + "}}";
+    }
+
+    private static String pedido(String id, String sacador, String parametros) {
+        return """
+                {"data":{"idOptin":"%s","aceiteTermosCondicoes":"S","nomeAgenda":"Agenda de teste",
+                    "abrangenciaAgenda":"DUPLICATAS_ATIVAS","identificacaoSacador":{"tipoDocumento":"CNPJ","numeroDocumento":"%s"}%s}}
+                """.formatted(id, sacador, parametros);
+    }
+
+    private JsonNode carteira(Recibo recibo) throws Exception {
+        var idAgenda = item(recibo, FIN).path("idAgenda").asString();
+        return get(AGENDAS + "/" + idAgenda, FIN, 200).at("/data/carteiraRecebiveis/0");
+    }
+
+    private AgendaCapturada concluirAgenda(String idOptIn) throws Exception {
+        RELOGIO.updateAndGet(agora -> agora.plusSeconds(1));
+        var recibo = solicitar(idOptIn, "");
+        aguardar(recibo, "CONCLUIDO");
+        return new AgendaCapturada(recibo, item(recibo, FIN).path("idAgenda").asString());
+    }
+
+    private static List<String> documentos(JsonNode carteira) {
+        var documentos = new ArrayList<String>();
+        carteira.path("documentosSacado").forEach(documento -> documentos.add(documento.path("numeroDocumento").asString()));
+        return documentos;
+    }
+
+    private JsonNode item(Recibo recibo, Ator ator) throws Exception {
+        for (var item : get(AGENDAS, ator, 200).path("data")) {
+            if (recibo.id().equals(item.path("idProcessamento").asString())) return item;
+        }
+        throw new AssertionError("Agenda ausente na lista");
+    }
+
+    private String estadoPersistido(Recibo recibo) {
+        return jdbc.sql("SELECT estado FROM escrituradora.processamento_agenda WHERE referencia_processamento = :referencia")
+                .param("referencia", recibo.id()).query(String.class).single();
+    }
+
+    private Recibo solicitar(String id, String parametros) throws Exception {
+        var resposta = enviar("POST", AGENDAS, FIN, pedido(id, SAC.cnpj(), parametros), 202);
+        var idProcesso = JSON.readTree(resposta.body()).at("/data/idProcessamento").asString();
+        assertThat(idProcesso).matches("[A-Za-z0-9_-]{20}");
+        var location = resposta.headers().firstValue("Location").orElseThrow();
+        assertThat(location).isEqualTo(AGENDAS + "/processamento/" + idProcesso);
+        return new Recibo(idProcesso, location);
+    }
+
+    private void aguardar(Recibo recibo, String esperado) throws Exception {
+        var prazo = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        do {
+            var dados = get(recibo.location(), FIN, 200).path("data");
+            assertThat(dados.path("idProcessamento").asString()).isEqualTo(recibo.id());
+            assertThat(dados.has("diagnostico") || dados.has("idAgenda")).isFalse();
+            var estado = dados.path("status").asString();
+            if (!"PROCESSANDO".equals(estado)) {
+                assertThat(estado).isEqualTo(esperado);
+                return;
+            }
+            Thread.sleep(Duration.ofMillis(40));
+        } while (System.nanoTime() < prazo);
+        throw new AssertionError("Processamento não chegou ao estado " + esperado);
+    }
+
+    private JsonNode get(String caminho, Ator ator, int status) throws Exception {
+        return JSON.readTree(enviar("GET", caminho, ator, null, status).body());
+    }
+
+    private JsonNode post(Ator ator, String corpo, int status) throws Exception {
+        return JSON.readTree(enviar("POST", AGENDAS, ator, corpo, status).body());
+    }
+
+    private HttpResponse<String> enviar(String metodo, String caminho, Ator ator, String corpo, int status) throws Exception {
+        var pedido = HttpRequest.newBuilder(uri(caminho)).timeout(Duration.ofSeconds(12))
+                .header("Accept", "application/problem+json, application/json;q=0.5")
+                .method(metodo, corpo == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(corpo));
+        if (ator != null) pedido.header("Authorization", "Bearer " + ator.token());
+        if (corpo != null) pedido.header("Content-Type", "application/json");
+        var resposta = HTTP.send(pedido.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(resposta.statusCode()).as("%s %s: %s", metodo, caminho, resposta.body()).isEqualTo(status);
+        assertThat(resposta.headers().firstValue("Content-Type").orElseThrow())
+                .startsWith(status < 400 ? "application/json" : "application/problem+json");
+        assertThat(resposta.headers().firstValue("Cache-Control")).contains("no-store");
+        return resposta;
+    }
+
+    private URI uri(String caminho) {
+        return URI.create("http://localhost:" + porta).resolve(caminho);
+    }
+
+    private static void token(DynamicPropertyRegistry registro, int indice, Ator ator, String papel) {
+        var prefixo = "signataria.autenticacao-local.tokens[" + indice + "].";
+        registro.add(prefixo + "sha256", () -> {
+            try {
+                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(ator.token().getBytes(StandardCharsets.US_ASCII)));
+            } catch (NoSuchAlgorithmException falha) {
+                throw new AssertionError(falha);
+            }
+        });
+        registro.add(prefixo + papel + "-id", ator.id()::toString);
+        if ("financiador".equals(papel)) registro.add(prefixo + "financiador-cnpj", ator::cnpj);
+    }
+
+    private record Ator(String token, UUID id, String cnpj) { }
+    private record Recibo(String id, String location) { }
+    private record AgendaCapturada(Recibo recibo, String id) {
+        String detalhe() { return AGENDAS + "/" + id; }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Configuracao {
+        @Bean
+        @Primary
+        Clock relogioAgenda() {
+            return new Clock() {
+                @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+                @Override public Clock withZone(ZoneId zona) { return Clock.fixed(instant(), zona); }
+                @Override public Instant instant() { return RELOGIO.get(); }
+            };
+        }
+    }
+}

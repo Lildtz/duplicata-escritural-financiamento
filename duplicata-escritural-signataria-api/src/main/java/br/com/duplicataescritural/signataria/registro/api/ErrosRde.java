@@ -1,5 +1,8 @@
-package br.com.duplicataescritural.signataria.registro.optin.api;
+package br.com.duplicataescritural.signataria.registro.api;
 
+import br.com.duplicataescritural.signataria.registro.agenda.api.AgendaController;
+import br.com.duplicataescritural.signataria.registro.optin.api.OptInController;
+import br.com.duplicataescritural.signataria.registro.optin.api.ProcessamentoRdeController;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -13,7 +16,7 @@ import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = {OptInController.class, ProcessamentoRdeController.class})
+@RestControllerAdvice(assignableTypes = {OptInController.class, ProcessamentoRdeController.class, AgendaController.class})
 @Profile("local")
 public class ErrosRde {
     @ExceptionHandler(PadroesRde.Rejeicao.class)
@@ -35,7 +38,7 @@ public class ErrosRde {
     @ExceptionHandler(Exception.class)
     ResponseEntity<Problema> inesperado(Exception falha) {
         LoggerFactory.getLogger(ErrosRde.class).atError().addKeyValue("tipoFalha", falha.getClass().getSimpleName())
-                .log("Falha inesperada no transporte de Opt-in");
+                .log("Falha inesperada no transporte RDE");
         return problema(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 

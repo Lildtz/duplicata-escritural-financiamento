@@ -93,6 +93,8 @@ class OpenApiHttpTests {
                 "/solicitacao/v1/processamentos", "get");
         var caminhos = new java.util.HashSet<>(operacoes.keySet());
         caminhos.addAll(rde.keySet());
+        caminhos.addAll(List.of("/agnd/v1/agenda", "/agnd/v1/agenda/processamento/{idProcessamento}",
+                "/agnd/v1/agenda/{idAgenda}"));
         assertThat(nomes(doc.get("paths"))).containsExactlyInAnyOrderElementsOf(caminhos);
         for (var entrada : rde.entrySet()) {
             assertThat(nomes(doc.get("paths").get(entrada.getKey()))).containsExactly(entrada.getValue());
@@ -197,7 +199,8 @@ class OpenApiHttpTests {
                 var respostas = operacao(doc, caminho, metodo).get("responses");
                 var esperadas = new ArrayList<>(List.of("401", "403", "500", "503"));
                 if (!caminho.startsWith("/api/v1/")) {
-                    esperadas.addAll(List.of("400", "404", "406", metodo.equals("get") ? "200" : "202"));
+                    esperadas.addAll(List.of("400", "406", metodo.equals("get") ? "200" : "202"));
+                    if (!caminho.equals("/agnd/v1/agenda") || !metodo.equals("get")) esperadas.add("404");
                     if (metodo.equals("post") || caminho.endsWith("/aceite")) esperadas.add("415");
                     assertThat(nomes(respostas)).as(caminho + " " + metodo).containsExactlyInAnyOrderElementsOf(esperadas);
                     continue;

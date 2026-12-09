@@ -81,11 +81,31 @@ public class RepositorioOptIn {
     }
 
     public Optional<Leitura> buscarDoTitular(IdentidadeOptIn titular, String referencia) {
+        return buscarDoTitular(titular, referencia, "");
+    }
+
+    public Optional<Leitura> compartilharDoTitular(IdentidadeOptIn titular, String referencia) {
+        return buscarDoTitular(titular, referencia, " FOR SHARE OF o");
+    }
+
+    private Optional<Leitura> buscarDoTitular(IdentidadeOptIn titular, String referencia, String lock) {
         return vincularTitular(jdbc.sql("""
                 SELECT o.* FROM escrituradora.opt_in_rde o
                 WHERE o.identificador_externo = :referencia AND
-                """ + predicadoTitular(titular)), titular)
+                """ + predicadoTitular(titular) + lock), titular)
                 .param("referencia", referencia).query(RepositorioOptIn::ler).optional();
+    }
+
+    public Optional<Leitura> compartilharDoTitular(IdentidadeOptIn titular, UUID id) {
+        return vincularTitular(jdbc.sql("""
+                SELECT o.* FROM escrituradora.opt_in_rde o WHERE o.id = :id AND
+                """ + predicadoTitular(titular) + " FOR SHARE OF o"), titular)
+                .param("id", id).query(RepositorioOptIn::ler).optional();
+    }
+
+    public Optional<Leitura> bloquearParaCancelamento(UUID id) {
+        return jdbc.sql("SELECT * FROM escrituradora.opt_in_rde WHERE id = :id FOR UPDATE")
+                .param("id", id).query(RepositorioOptIn::ler).optional();
     }
 
     public Pagina listarDoTitular(IdentidadeOptIn titular, Filtros filtros) {

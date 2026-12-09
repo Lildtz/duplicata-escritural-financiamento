@@ -6,15 +6,18 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import br.com.duplicataescritural.signataria.SignatariaApplication;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
@@ -96,6 +99,7 @@ class ProcessamentoInformeOptInTests {
     private static final String TABELA = "escrituradora.processamento_opt_in";
 
     @Autowired ServicoProcessamentoOptIn servico;
+    @Autowired ServicoAutorizacaoAgenda autorizacaoAgenda;
     @Autowired RepositorioProcessamentoOptIn processamentos;
     @Autowired RepositorioOptIn optIns;
     @Autowired SacadorRepository sacadores;
@@ -568,17 +572,16 @@ class ProcessamentoInformeOptInTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"CONFIRMACAO_RECUSA", "DUAS_CONFIRMACOES", "DOIS_OPT_OUTS"})
+    @ValueSource(strings = {"CONFIRMACAO_RECUSA", "DUAS_CONFIRMACOES"})
     void concorrenciaReverteVersaoObsoletaEReavaliaComAgregadoAtual(String disputa) throws Exception {
-        var cancelamentos = disputa.equals("DOIS_OPT_OUTS");
-        var alvo = cancelamentos ? criarAprovado() : criarPendente();
+        var alvo = criarPendente();
         var ator = sacadorAutenticado();
-        var vencedor = cancelamentos ? servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo) : servico.confirmar(ator, alvo);
+        var vencedor = servico.confirmar(ator, alvo);
         var primeira = servico.reservarProximo().orElseThrow();
         var perdedor = switch (disputa) {
             case "DUAS_CONFIRMACOES" -> servico.confirmar(ator, alvo);
             case "CONFIRMACAO_RECUSA" -> servico.recusar(ator, alvo, MotivoRecusa.NAO_AUTORIZADO);
-            default -> servico.solicitarOptOutPeloSacador(ator, alvo);
+            default -> throw new AssertionError(disputa);
         };
         var segunda = servico.reservarProximo().orElseThrow();
         var leu = new CountDownLatch(1);
@@ -613,7 +616,234 @@ class ProcessamentoInformeOptInTests {
         assertThat(buscar(perdedor).tentativas()).isEqualTo(2);
         assertThat(buscar(perdedor).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
         assertThat(versaoDe(alvo)).isEqualTo(versao);
-        assertThat(ler(alvo).estado()).isEqualTo(cancelamentos ? OptIn.Estado.CANCELADO : OptIn.Estado.APROVADO);
+        assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"OPT_OUT_SACADOR,false", "OPT_OUT_FINANCIADOR,false", "OPT_OUT_SACADOR,true", "OPT_OUT_FINANCIADOR,true"})
+    void aguardaAgendaAntesDeEfetivarOptOutERevalidaReserva(Tipo tipo, boolean expirar) throws Exception {
+        var alvo = criarAprovado();
+        var optIn = ler(alvo);
+        var id = solicitarOptOut(tipo, alvo);
+        var reserva = servico.reservarProximo().orElseThrow();
+        var pidAgenda = new CompletableFuture<Integer>();
+        var pidOptOut = new CompletableFuture<Integer>();
+        var liberar = new CountDownLatch(1);
+        var repositorio = observarEsperaOptOut(alvo, pidOptOut);
+        var worker = worker(repositorio, processamentos, anuencias, impedimentos);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var agenda = executor.submit(() -> transacaoAgenda().execute(status ->
+                    autorizacaoAgenda.comOptInAutorizado(optIn.identificadorExterno().orElseThrow(), optIn.dados().financiador(),
+                            CNPJ_SACADOR, Abrangencia.AGENDA_ATIVA, autorizacao -> {
+                                pidAgenda.complete(pidDaConexao());
+                                aguardar(liberar);
+                                return autorizacao.revalidar();
+                            })));
+            try {
+                var leitor = pidAgenda.get(5, TimeUnit.SECONDS);
+                var optOut = executor.submit(() -> worker.executar(reserva));
+                verificarEsperaNoPostgres(pidOptOut.get(5, TimeUnit.SECONDS), leitor);
+                assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+                assertThat(buscar(id).efetivadoEm()).isNull();
+                RELOGIO.definir(expirar ? buscar(id).reservaExpiraEm() : RECEBIDO.plusSeconds(1));
+                liberar.countDown();
+                assertThat(agenda.get(5, TimeUnit.SECONDS)).isEqualTo(RELOGIO.instant());
+                optOut.get(5, TimeUnit.SECONDS);
+            } finally {
+                liberar.countDown();
+            }
+        }
+        var resultado = buscar(id);
+        if (expirar) {
+            assertThat(resultado.estado()).isEqualTo(Estado.EM_EXECUCAO);
+            assertThat(resultado.efetivadoEm()).isNull();
+            assertThat(resultado.evidencia()).isNull();
+            assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+            assertThat(servico.reservarProximo()).isEmpty();
+            assertThat(buscar(id).diagnostico()).isEqualTo(Diagnostico.RESERVA_EXPIRADA);
+        } else {
+            verificarOptOutConcluido(tipo, alvo, resultado);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"OPT_OUT_SACADOR,false", "OPT_OUT_FINANCIADOR,false", "OPT_OUT_SACADOR,true", "OPT_OUT_FINANCIADOR,true"})
+    void agendaAguardaOptOutELeSomenteOResultadoConfirmado(Tipo tipo, boolean reverter) throws Exception {
+        var alvo = criarAprovado();
+        var optIn = ler(alvo);
+        var id = solicitarOptOut(tipo, alvo);
+        var reserva = servico.reservarProximo().orElseThrow();
+        var pidAgenda = new CompletableFuture<Integer>();
+        var pidOptOut = new CompletableFuture<Integer>();
+        var liberar = new CountDownLatch(1);
+        var fila = spy(new RepositorioProcessamentoOptIn(jdbc));
+        doAnswer(chamada -> {
+            chamada.callRealMethod();
+            verificarOptOutConcluido(tipo, alvo, buscar(id));
+            pidOptOut.complete(pidDaConexao());
+            aguardar(liberar);
+            if (reverter) {
+                throw new TransientDataAccessResourceException("Rollback controlado depois dos efeitos");
+            }
+            return null;
+        }).when(fila).concluir(eq(reserva), any(), any(), any());
+        RELOGIO.definir(RECEBIDO.plusSeconds(1));
+        var worker = worker(optIns, fila, anuencias, impedimentos);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var optOut = executor.submit(() -> worker.executar(reserva));
+            try {
+                var escritor = pidOptOut.get(5, TimeUnit.SECONDS);
+                var agenda = executor.submit(() -> {
+                    try {
+                        return transacaoAgenda().execute(status -> {
+                            pidAgenda.complete(pidDaConexao());
+                            return autorizacaoAgenda.comOptInOriginal(alvo, optIn.dados().financiador(), optIn.dados().sacador(),
+                                    Abrangencia.AGENDA_ATIVA, autorizacao -> true);
+                        });
+                    } catch (AcessoOptIn erro) {
+                        assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO);
+                        return false;
+                    }
+                });
+                verificarEsperaNoPostgres(pidAgenda.get(5, TimeUnit.SECONDS), escritor);
+                assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+                assertThat(buscar(id).efetivadoEm()).isNull();
+                liberar.countDown();
+                assertThat(agenda.get(5, TimeUnit.SECONDS)).isEqualTo(reverter);
+                optOut.get(5, TimeUnit.SECONDS);
+            } finally {
+                liberar.countDown();
+            }
+        }
+        var resultado = buscar(id);
+        if (reverter) {
+            assertThat(ler(alvo).estado()).isEqualTo(OptIn.Estado.APROVADO);
+            assertThat(resultado.estado()).isEqualTo(Estado.PENDENTE);
+            assertThat(resultado.diagnostico()).isEqualTo(Diagnostico.FALHA_TRANSITORIA);
+            assertThat(resultado.efetivadoEm()).isNull();
+            assertThat(resultado.evidencia()).isNull();
+        } else {
+            verificarOptOutConcluido(tipo, alvo, resultado);
+        }
+    }
+
+    @Test
+    void doisOptOutsConcorrentesReavaliamOAgregadoSobLockDeEscrita() throws Exception {
+        var alvo = criarAprovado();
+        var vencedor = solicitarOptOut(Tipo.OPT_OUT_FINANCIADOR, alvo);
+        var primeira = servico.reservarProximo().orElseThrow();
+        var perdedor = solicitarOptOut(Tipo.OPT_OUT_SACADOR, alvo);
+        var segunda = servico.reservarProximo().orElseThrow();
+        var pidVencedor = new CompletableFuture<Integer>();
+        var pidConcorrente = new CompletableFuture<Integer>();
+        var liberar = new CountDownLatch(1);
+        var fila = spy(new RepositorioProcessamentoOptIn(jdbc));
+        doAnswer(chamada -> {
+            chamada.callRealMethod();
+            pidVencedor.complete(pidDaConexao());
+            aguardar(liberar);
+            return null;
+        }).when(fila).concluir(eq(primeira), any(), any(), any());
+        var workerVencedor = worker(optIns, fila, anuencias, impedimentos);
+        var concorrente = worker(observarEsperaOptOut(alvo, pidConcorrente), processamentos, anuencias,
+                (financiador, raiz, instante) -> { throw new AssertionError("Opt-in já cancelado"); });
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var optOut = executor.submit(() -> workerVencedor.executar(primeira));
+            try {
+                var escritor = pidVencedor.get(5, TimeUnit.SECONDS);
+                var outro = executor.submit(() -> concorrente.executar(segunda));
+                verificarEsperaNoPostgres(pidConcorrente.get(5, TimeUnit.SECONDS), escritor);
+                liberar.countDown();
+                optOut.get(5, TimeUnit.SECONDS);
+                outro.get(5, TimeUnit.SECONDS);
+            } finally {
+                liberar.countDown();
+            }
+        }
+        verificarOptOutConcluido(Tipo.OPT_OUT_FINANCIADOR, alvo, buscar(vencedor));
+        assertThat(buscar(perdedor).estado()).isEqualTo(Estado.REJEITADO);
+        assertThat(buscar(perdedor).diagnostico()).isEqualTo(Diagnostico.ESTADO_INCOMPATIVEL);
+        assertThat(buscar(perdedor).tentativas()).isOne();
+        assertThat(buscar(perdedor).evidencia()).isNull();
+    }
+
+    @Test
+    void reavaliacaoSobLockObservaUltimoMicrossegundoEExpiracaoDaVigencia() {
+        var optIn = ler(criarAprovado());
+        RELOGIO.definir(FIM.minusNanos(1_000));
+        transacaoAgenda().executeWithoutResult(status -> autorizacaoAgenda.comOptInOriginal(
+                optIn.id(), optIn.dados().financiador(), optIn.dados().sacador(), Abrangencia.AGENDA_ATIVA, autorizacao -> {
+                    assertThat(autorizacao.revalidar()).isEqualTo(FIM.minusNanos(1_000));
+                    RELOGIO.definir(FIM);
+                    assertThatThrownBy(autorizacao::revalidar).isInstanceOfSatisfying(AcessoOptIn.class,
+                            erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+                    return null;
+                }));
+    }
+
+    private UUID solicitarOptOut(Tipo tipo, UUID alvo) {
+        return switch (tipo) {
+            case OPT_OUT_SACADOR -> servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
+            case OPT_OUT_FINANCIADOR -> servico.solicitarOptOutPeloFinanciador(FINANCIADOR, alvo);
+            default -> throw new AssertionError(tipo);
+        };
+    }
+
+    private void verificarOptOutConcluido(Tipo tipo, UUID alvo, ProcessamentoOptIn resultado) {
+        assertThat(resultado.estado()).isEqualTo(Estado.CONCLUIDO);
+        var cancelamento = ler(alvo).cancelamento().orElseThrow();
+        assertThat(cancelamento.efetivadoEm()).isEqualTo(RELOGIO.instant().truncatedTo(ChronoUnit.MICROS));
+        assertThat(resultado.efetivadoEm()).isEqualTo(cancelamento.efetivadoEm());
+        if (tipo == Tipo.OPT_OUT_SACADOR) {
+            assertThat(cancelamento.autor()).isEqualTo(OptIn.AutorCancelamento.SACADOR);
+            assertThat(resultado.evidencia().impedimento().referenciaEm()).isEqualTo(cancelamento.efetivadoEm());
+            assertThat(resultado.evidencia().origem()).isEqualTo("catalogo-local:consulta-ficticia");
+        } else {
+            assertThat(cancelamento.autor()).isEqualTo(OptIn.AutorCancelamento.FINANCIADOR);
+            assertThat(resultado.evidencia()).isNull();
+        }
+    }
+
+    private RepositorioOptIn observarEsperaOptOut(UUID alvo, CompletableFuture<Integer> pid) {
+        var repositorio = spy(new RepositorioOptIn(jdbc));
+        doAnswer(chamada -> {
+            pid.complete(pidDaConexao());
+            return chamada.callRealMethod();
+        }).when(repositorio).bloquearParaCancelamento(alvo);
+        return repositorio;
+    }
+
+    private int pidDaConexao() {
+        return jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
+    }
+
+    private void verificarEsperaNoPostgres(int bloqueado, int bloqueador) {
+        var prazo = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        do {
+            if (jdbc.sql("SELECT :bloqueador = ANY(pg_blocking_pids(:bloqueado))")
+                    .param("bloqueador", bloqueador).param("bloqueado", bloqueado).query(Boolean.class).single()) {
+                return;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        } while (System.nanoTime() < prazo);
+        throw new AssertionError("PostgreSQL não observou a espera pelo lock");
+    }
+
+    private static void aguardar(CountDownLatch sinal) {
+        try {
+            assertThat(sinal.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException interrupcao) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupcao);
+        }
+    }
+
+    private TransactionTemplate transacaoAgenda() {
+        var transacao = new TransactionTemplate(transactionManager);
+        transacao.setTimeout(10);
+        return transacao;
     }
 
     @ParameterizedTest

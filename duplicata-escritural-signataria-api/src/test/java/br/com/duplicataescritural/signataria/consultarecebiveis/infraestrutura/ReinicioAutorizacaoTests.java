@@ -25,6 +25,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV8() {
+    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV9() {
         var fonte = new DriverManagerDataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword());
         var jdbc = JdbcClient.create(fonte);
         var v2 = Flyway.configure().dataSource(fonte).schemas("escrituradora").target("2").load();
@@ -116,18 +117,26 @@ class ReinicioAutorizacaoTests {
 
         var v7 = migrar(fonte, 7, checksums(v5));
         var optInsV7 = linhas(jdbc, "opt_in_rde");
-        var checksumsV7 = checksums(v7);
+        new RepositorioProcessamentoOptIn(jdbc).incluir(UUID.randomUUID(), UUID.randomUUID(), optIn.dados(), optIn.informadoEm());
+        var processamentosOptIn = linhas(jdbc, "processamento_opt_in");
+        var v8 = migrar(fonte, 8, checksums(v7));
+        var checksumsV8 = checksums(v8);
+        var duplicatasV8 = linhas(jdbc, "duplicata");
 
         List<String> iudsHistoricos;
         UUID idNova;
         String iudNova;
         try (var contexto = iniciar(financiador.id())) {
             var flyway = contexto.getBean(Flyway.class);
-            verificarMigracoes(flyway, 8, checksumsV7);
+            verificarMigracoes(flyway, 9, checksumsV8);
             assertThat(linhas(jdbc, "sacador")).isEqualTo(sacadores);
             assertThat(linhas(jdbc, "processamento_escrituracao")).isEqualTo(pedidos);
             assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacoes);
             assertThat(linhas(jdbc, "opt_in_rde")).isEqualTo(optInsV7);
+            assertThat(linhas(jdbc, "processamento_opt_in")).isEqualTo(processamentosOptIn);
+            assertThat(linhas(jdbc, "duplicata")).isEqualTo(duplicatasV8);
+            assertThat(linhas(jdbc, "processamento_agenda")).isEmpty();
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.item_agenda").query(Long.class).single()).isZero();
             assertThat(jdbc.sql("""
                     SELECT (to_jsonb(d) - 'iud')::text FROM escrituradora.duplicata d ORDER BY id
                     """).query(String.class).list()).isEqualTo(duplicatas);
@@ -153,7 +162,7 @@ class ReinicioAutorizacaoTests {
 
             var escrituracao = contexto.getBean(ServicoEscrituracao.class);
             assertThat(escrituracao.consultar(idPendente, sacador.id()).orElseThrow().idDuplicata()).isNull();
-            var nova = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia("depois-v8"), ExemploEscrituracao.dados());
+            var nova = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia("depois-v9"), ExemploEscrituracao.dados());
             contexto.getBean(ServicoProcessamentoEscrituracao.class).processarProximo();
             var concluida = escrituracao.consultar(nova.id(), sacador.id()).orElseThrow();
             assertThat(concluida.estado()).isEqualTo(ProcessamentoEscrituracao.Estado.CONCLUIDO);
@@ -164,7 +173,8 @@ class ReinicioAutorizacaoTests {
         try (var reiniciado = iniciar(financiador.id())) {
             var flyway = reiniciado.getBean(Flyway.class);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            verificarMigracoes(flyway, 8, checksumsV7);
+            verificarMigracoes(flyway, 9, checksumsV8);
+            assertThat(linhas(jdbc, "processamento_opt_in")).isEqualTo(processamentosOptIn);
             var repositorio = reiniciado.getBean(DuplicataRepository.class);
             assertThat(repositorio.findAllById(List.of(idNumerico, idAlfanumerico, idNova)))
                     .extracting(Duplicata::id, Duplicata::iud)
@@ -250,7 +260,6 @@ class ReinicioAutorizacaoTests {
                 "--spring.datasource.url=" + POSTGRESQL.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRESQL.getUsername(),
                 "--spring.datasource.password=" + POSTGRESQL.getPassword(),
-                "--spring.flyway.target=8",
                 "--signataria.escrituracao.processamento.habilitado=false",
                 "--signataria.autenticacao-local.tokens[0].sha256=" + "a".repeat(64),
                 "--signataria.autenticacao-local.tokens[0].financiador-id=" + financiador);

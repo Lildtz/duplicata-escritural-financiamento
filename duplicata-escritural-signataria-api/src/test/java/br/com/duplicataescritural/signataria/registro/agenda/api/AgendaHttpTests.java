@@ -36,15 +36,19 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscritu
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ServicoAgenda;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestrutura.CatalogoDisponibilidadeSimulado;
 import br.com.duplicataescritural.signataria.registro.optin.api.RotasOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -71,6 +75,7 @@ import static br.com.duplicataescritural.signataria.registro.agenda.api.RotasAge
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.UUID_PUBLICO;
 import static br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
@@ -104,6 +109,7 @@ class AgendaHttpTests {
     @Autowired DuplicataRepository duplicatas;
     @Autowired ServicoEscrituracao escrituracao;
     @Autowired ServicoProcessamentoOptIn optIn;
+    @Autowired ServicoAgenda agendas;
     @MockitoSpyBean CatalogoDisponibilidadeSimulado catalogo;
     @MockitoSpyBean ConsultaCadastroSacador cadastro;
 
@@ -197,12 +203,20 @@ class AgendaHttpTests {
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
     }
 
+    enum LeituraProtegida { LISTA, DETALHE, CARTEIRA_NOMINAL }
+
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(boolean detalhe) throws Exception {
+    @EnumSource(LeituraProtegida.class)
+    void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(LeituraProtegida consulta) throws Exception {
         var idOptIn = optInAprovado();
+        if (consulta == LeituraProtegida.CARTEIRA_NOMINAL) {
+            var evidencia = evidencia(escriturar(SAC, 0, "10.00"));
+            doReturn(Optional.of(evidencia)).when(catalogo).buscar(evidencia.duplicata());
+        }
         var agenda = concluirAgenda(idOptIn);
-        var consulta = detalhe ? agenda.detalhe() : AGENDAS;
+        var idCarteira = consulta == LeituraProtegida.CARTEIRA_NOMINAL
+                ? carteira(agenda.recibo()).path("idCarteira").asString() : null;
+        var financiador = new Financiador(FIN.id(), new Cnpj(FIN.cnpj()));
         var optOut = enviar("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null, 202);
         var pidLeitura = new CompletableFuture<Integer>();
         var liberarLeitura = new CountDownLatch(1);
@@ -216,7 +230,18 @@ class AgendaHttpTests {
                 .habilitado(SAC.id(), new Cnpj(SAC.cnpj()));
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var leitura = executor.submit(() -> get(consulta, FIN, 200));
+            var leitura = executor.submit(() -> {
+                switch (consulta) {
+                    case LISTA -> assertThat(get(AGENDAS, FIN, 200).at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
+                    case DETALHE -> assertThat(get(agenda.detalhe(), FIN, 200).at("/data/carteiraRecebiveis").size()).isOne();
+                    case CARTEIRA_NOMINAL -> {
+                        var nominal = agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira).orElseThrow();
+                        assertThat(nominal.quantidadeDuplicatas()).isOne();
+                        assertThat(nominal.valorNominalTotal()).isEqualTo(new BigDecimal("10.00"));
+                    }
+                }
+                return null;
+            });
             try {
                 int bloqueador = pidLeitura.get(5, TimeUnit.SECONDS);
                 var revogacao = executor.submit(optIn::processarProximo);
@@ -226,12 +251,7 @@ class AgendaHttpTests {
                         """).param("pid", bloqueador).query(Boolean.class).single());
                 assertThat(revogacao.isDone()).isFalse();
                 liberarLeitura.countDown();
-                var resultado = leitura.get(5, TimeUnit.SECONDS);
-                if (detalhe) {
-                    assertThat(resultado.at("/data/carteiraRecebiveis").size()).isEqualTo(1);
-                } else {
-                    assertThat(resultado.at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
-                }
+                leitura.get(5, TimeUnit.SECONDS);
                 revogacao.get(5, TimeUnit.SECONDS);
             } finally {
                 liberarLeitura.countDown();
@@ -242,6 +262,11 @@ class AgendaHttpTests {
         assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
         get(agenda.detalhe(), FIN, 404);
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+        if (consulta == LeituraProtegida.CARTEIRA_NOMINAL) {
+            assertThatThrownBy(() -> agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira))
+                    .isInstanceOfSatisfying(AcessoOptIn.class,
+                            erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        }
     }
 
     @Test

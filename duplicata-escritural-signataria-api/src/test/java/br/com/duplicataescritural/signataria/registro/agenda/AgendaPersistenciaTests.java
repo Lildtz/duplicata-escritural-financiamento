@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -19,6 +20,8 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.ChaveUnidade;
 import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ServicoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
@@ -324,6 +327,151 @@ class AgendaPersistenciaTests {
         }
     }
 
+    @Test
+    void agregaPorEstabelecimentoEVencimentoSemLimitarATotalizacaoAoMaximoIndividual() {
+        var matrizSacado = new Cnpj("12ABC34501DE35");
+        var filialSacado = new Cnpj("12ABC34501DF16");
+        var optIn = optIn(Cenario.APROVADO);
+        var agenda = agendaConcluida(optIn);
+        var primeira = escriturar(matriz, "1", matrizSacado, DATA, "999999999999.99");
+        var segunda = escriturar(matriz, "2", matrizSacado, DATA, "0.02");
+        var terceiro = escriturar(matriz, "3", matrizSacado, DATA.plusDays(1), "0.10");
+        var quarto = escriturar(matriz, "4", filialSacado, DATA, "0.20");
+        for (var duplicata : List.of(primeira, segunda, terceiro, quarto)) {
+            incluirItemMaterializado(agenda, duplicata);
+        }
+        var novaFotografia = agendaConcluida(optIn);
+        incluirItemMaterializado(novaFotografia, segunda);
+
+        var filial = sacadores.saveAndFlush(new br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador(
+                UUID.randomUUID(), FILIAL, "Filial", matriz.domicilio(), matriz.inicioOperacao(), true));
+        var outraAgenda = agendaConcluida(optIn(Cenario.APROVADO, new Sacador(filial.id(), filial.cnpj())));
+        var outraDuplicata = escriturar(filial, "5", matrizSacado, DATA, "88.88");
+        incluirItemMaterializado(outraAgenda, outraDuplicata);
+
+        var carteira = carteira(agenda);
+        var unidade = new ChaveUnidade(matriz.cnpj(), matrizSacado, DATA);
+        assertThat(carteira.idAgenda()).isEqualTo(agenda.referencias().agenda());
+        assertThat(carteira.idCarteira()).isEqualTo(agenda.referencias().carteira());
+        assertThat(carteira.referenciaRecebiveisEm()).isEqualTo(AGORA);
+        assertThat(carteira.sacador()).isEqualTo(matriz.cnpj());
+        assertThat(carteira.quantidadeDuplicatas()).isEqualTo(4);
+        assertThat(carteira.quantidadeUnidadesRepresentadas()).isEqualTo(3);
+        assertThat(carteira.valorNominalTotal()).isEqualTo(new BigDecimal("1000000000000.31"));
+        assertThat(carteira.unidades()).containsExactly(
+                new CarteiraNominal.Unidade(unidade, 2, new BigDecimal("1000000000000.01")),
+                new CarteiraNominal.Unidade(new ChaveUnidade(matriz.cnpj(), matrizSacado, DATA.plusDays(1)),
+                        1, new BigDecimal("0.10")),
+                new CarteiraNominal.Unidade(new ChaveUnidade(matriz.cnpj(), filialSacado, DATA), 1, new BigDecimal("0.20")));
+        assertThat(carteira(outraAgenda).unidades()).containsExactly(
+                new CarteiraNominal.Unidade(new ChaveUnidade(FILIAL, matrizSacado, DATA), 1, new BigDecimal("88.88")));
+        assertThat(carteira(novaFotografia).unidades()).containsExactly(
+                new CarteiraNominal.Unidade(unidade, 1, new BigDecimal("0.02")));
+
+        var referencias = agenda.referencias();
+        var selecao = agendas.consultarDuplicataDaCarteira(FINANCIADOR, referencias.agenda(), referencias.carteira(),
+                segunda.iud()).orElseThrow();
+        assertThat(selecao.duplicata()).isEqualTo(
+                new CarteiraNominal.DuplicataMaterializada(segunda.iud(), unidade, new BigDecimal("0.02")));
+        assertThat(selecao.carteira()).isEqualTo(carteira);
+        assertThat(agendas.consultarDuplicataDaCarteira(FINANCIADOR, referencias.agenda(), referencias.carteira(),
+                outraDuplicata.iud())).isEmpty();
+        assertThat(agendas.consultarDuplicataDaCarteira(FINANCIADOR, referencias.agenda(), referencias.carteira(),
+                " " + segunda.iud())).isEmpty();
+
+        assertThat(jdbc.sql("""
+                UPDATE escrituradora.duplicata
+                SET dados = dados || '{"valorDuplicata": 8.88, "valorFatura": 8.88, "dataVencimento": "2027-01-31"}'::jsonb
+                WHERE id = :id
+                """).param("id", segunda.id()).update()).isOne();
+        assertThat(carteira(agenda)).isEqualTo(carteira);
+        assertThat(agendas.consultarDuplicataDaCarteira(FINANCIADOR, referencias.agenda(), referencias.carteira(),
+                segunda.iud())).contains(selecao);
+    }
+
+    @Test
+    void distingueCarteiraVaziaDeParIncompativelAgendaPendenteETitularAlheio() {
+        var optIn = optIn(Cenario.APROVADO);
+        var vazia = agendaConcluida(optIn).referencias();
+        var outra = agendaConcluida(optIn).referencias();
+        var pendente = agendas.solicitar(FINANCIADOR, referencia(optIn), parametros(matriz.cnpj())).referencias();
+
+        var carteira = agendas.consultarCarteiraNominal(FINANCIADOR, vazia.agenda(), vazia.carteira()).orElseThrow();
+        assertThat(carteira.quantidadeDuplicatas()).isZero();
+        assertThat(carteira.quantidadeUnidadesRepresentadas()).isZero();
+        assertThat(carteira.valorNominalTotal()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(agendas.consultarCarteiraNominal(FINANCIADOR, vazia.agenda(), outra.carteira())).isEmpty();
+        assertThat(agendas.consultarCarteiraNominal(FINANCIADOR, pendente.agenda(), pendente.carteira())).isEmpty();
+        for (var outro : List.of(new Financiador(UUID.randomUUID(), FINANCIADOR.documento()),
+                new Financiador(FINANCIADOR.id(), new Cnpj("12ABC34501DF16")))) {
+            assertThat(agendas.consultarCarteiraNominal(outro, vazia.agenda(), vazia.carteira())).isEmpty();
+        }
+        assertThat(agendas.consultarDuplicataDaCarteira(FINANCIADOR, vazia.agenda(), outra.carteira(),
+                "00000000000000000001")).isEmpty();
+    }
+
+    @Test
+    void exigeConcessaoOriginalMesmoAposNovaAutorizacao() {
+        var optIn = optIn(Cenario.APROVADO);
+        var antiga = agendaConcluida(optIn).referencias();
+        var leitura = optIns.buscarPorId(optIn.id()).orElseThrow();
+        leitura.optIn().cancelarPeloFinanciador(FINANCIADOR, AGORA);
+        optIns.atualizar(leitura);
+        var nova = agendaConcluida(optIn(Cenario.APROVADO));
+        assertThat(carteira(nova).idCarteira()).isEqualTo(nova.referencias().carteira());
+
+        assertThatThrownBy(() -> agendas.consultarCarteiraNominal(FINANCIADOR, antiga.agenda(), antiga.carteira()))
+                .isInstanceOfSatisfying(AcessoOptIn.class, erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        assertThatThrownBy(() -> agendas.consultarDuplicataDaCarteira(FINANCIADOR, antiga.agenda(), antiga.carteira(),
+                "00000000000000000001")).isInstanceOf(AcessoOptIn.class);
+    }
+
+    @Test
+    void revalidaVigenciaDepoisDeLerOsGrupos() {
+        var agenda = agendaConcluida(optIn(Cenario.APROVADO));
+        var referencias = agenda.referencias();
+        INSTANTE_ATUAL.set(FIM.minusNanos(1_000));
+        assertThat(carteira(agenda).referenciaRecebiveisEm()).isEqualTo(AGORA);
+        doAnswer(chamada -> {
+            var resultado = chamada.callRealMethod();
+            INSTANTE_ATUAL.set(FIM);
+            return resultado;
+        }).when(AopTestUtils.<RepositorioAgenda>getUltimateTargetObject(repositorioAgenda))
+                .agruparUnidadesNominais(agenda.id(), matriz.cnpj());
+
+        assertThatThrownBy(() -> agendas.consultarCarteiraNominal(FINANCIADOR, referencias.agenda(), referencias.carteira()))
+                .isInstanceOfSatisfying(AcessoOptIn.class, erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        assertThatThrownBy(() -> carteira(agenda)).isInstanceOf(AcessoOptIn.class);
+    }
+
+    private CarteiraNominal carteira(ProcessamentoAgenda agenda) {
+        var referencias = agenda.referencias();
+        return agendas.consultarCarteiraNominal(FINANCIADOR, referencias.agenda(), referencias.carteira()).orElseThrow();
+    }
+
+    private ProcessamentoAgenda agendaConcluida(OptIn optIn) {
+        var agenda = agendas.solicitar(FINANCIADOR, referencia(optIn), parametros(optIn.dados().sacador().cnpj()));
+        concluirComoFixture(agenda.id());
+        return agenda;
+    }
+
+    private Duplicata escriturar(br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador sacador,
+            String numero, Cnpj sacado, LocalDate vencimento, String valorNominal) {
+        var exemplo = ExemploEscrituracao.dados();
+        var valor = new BigDecimal(valorNominal);
+        var numeroComercial = "CARTEIRA-" + numero;
+        var dados = new DadosEscrituracao(new DadosEscrituracao.Sacado(sacado.valor(), "Sacado", exemplo.sacado().domicilio()),
+                exemplo.tipoDuplicata(), numeroComercial, numeroComercial, 1, exemplo.dataFaturamento(), vencimento,
+                valor, valor, exemplo.documentoFiscal());
+        var pedido = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia(numeroComercial), dados);
+        return duplicatas.saveAndFlush(Duplicata.escriturar(pedido, AGORA));
+    }
+
+    private void incluirItemMaterializado(ProcessamentoAgenda agenda, Duplicata duplicata) {
+        incluirItem(agenda.id(), duplicata.iud(), evidencia(duplicata, SituacaoPagamento.EM_ABERTO,
+                Comprometimento.DESCONHECIDO, Bloqueio.DESCONHECIDO, Bloqueio.DESCONHECIDO));
+    }
+
     private void concluirComoFixture(UUID id) {
         atualizar(id, """
                 estado = 'CONCLUIDO', tentativas = 1, proxima_tentativa_em = NULL, tentativa_iniciada_em = recebido_em,
@@ -335,7 +483,8 @@ class AgendaPersistenciaTests {
     private EvidenciaDisponibilidade evidencia(Duplicata duplicata, SituacaoPagamento pagamento,
             Comprometimento comprometimento, Bloqueio bloqueioSacador, Bloqueio bloqueioJudicial) {
         var fonte = new EvidenciaDisponibilidade.Fonte("catalogo-local", "fixture", "escrituracao-local");
-        var referencia = new ReferenciaDuplicata(fonte.origemEscrituracao(), duplicata.id(), matriz.id(), matriz.cnpj());
+        var referencia = new ReferenciaDuplicata(fonte.origemEscrituracao(), duplicata.id(),
+                duplicata.sacadorId(), duplicata.sacadorCnpj());
         return new EvidenciaDisponibilidade(referencia, fonte, AGORA, FIM, EvidenciaDisponibilidade.SituacaoDuplicata.ATIVA,
                 pagamento, comprometimento, bloqueioSacador, bloqueioJudicial);
     }
@@ -376,11 +525,14 @@ class AgendaPersistenciaTests {
     }
 
     private OptIn optIn(Cenario cenario) {
+        return optIn(cenario, new Sacador(matriz.id(), matriz.cnpj()));
+    }
+
+    private OptIn optIn(Cenario cenario, Sacador sacador) {
         var informado = AGORA.minusSeconds(120);
         var inicio = cenario == Cenario.FUTURO ? AGORA.plusSeconds(1) : AGORA.minusSeconds(60);
         var fim = cenario == Cenario.VENCIDO ? AGORA : FIM;
         var parametros = new ParametrosOptIn(Abrangencia.AGENDA_ATIVA, inicio, fim);
-        var sacador = new Sacador(matriz.id(), matriz.cnpj());
         var dados = new DadosOptIn(FINANCIADOR, sacador, "autorizacao-local", DATA, parametros);
         var anuencia = new AnuenciaOptIn(FINANCIADOR, sacador, dados.codigoAutorizacao(), DATA, parametros);
         var optIn = OptIn.informar(UUID.randomUUID(), FINANCIADOR, dados, Optional.of(anuencia), informado, AGORA.plusSeconds(30));

@@ -185,8 +185,33 @@ inalterada. Uma nova solicitação produz uma nova fotografia. Os fatos
 capturados não garantem disponibilidade atual para contratação e não
 reconstroem transações confirmadas posteriormente.
 
-- **5.4.6** tratará Carteiras, Unidades, disponibilidade e representação
-  financeira. O valor de face da projeção não representa saldo remanescente.
+### Projeção estrutural da Carteira e Unidades
+
+A consulta interna resolve o par `idAgenda`–`idCarteira` da Agenda
+concluída pelo UUID e CNPJ completo do Financiador. Ela usa o Opt-in
+original sob `FOR SHARE` e revalida a autorização após a leitura, na mesma
+transação. Uma nova concessão mantém sua própria vigência e não
+reabre acesso a fotografias de uma concessão anterior.
+
+A Carteira lógica conserva sua referência e o instante
+`referenciaRecebiveisEm`. Cada Unidade é identificada pelo CNPJ completo
+do Sacador, CNPJ completo do Sacado e vencimento. O SQL agrupa os itens
+da fotografia pelo Sacado e vencimento dentro do processamento, que
+fixa o estabelecimento do Sacador. As chaves únicas da V9 asseguram
+uma contribuição por duplicata nessa fotografia.
+
+Os totais nominais somam o valor de face em reais com precisão de
+centavos. Cada Unidade usa `SUM(NUMERIC)` e a Carteira soma os totais
+das Unidades com `BigDecimal`, inclusive acima do limite de um item.
+A busca exata por IUD usa a mesma fotografia e preserva os totais
+integrais. A Escrituração atual e o catálogo de evidências ficam fora
+do cálculo.
+
+Uma Carteira vazia tem zero duplicatas e zero Unidades representadas.
+Essa contagem descreve apenas os itens materializados. Unidades sem
+duplicatas e eventuais efeitos registrais sobre elas ficam fora da
+projeção. Saldo remanescente, montante comprometido, disponibilidade
+financeira e elegibilidade permanecem fora desta consulta interna.
 
 ## Contrato HTTP local
 

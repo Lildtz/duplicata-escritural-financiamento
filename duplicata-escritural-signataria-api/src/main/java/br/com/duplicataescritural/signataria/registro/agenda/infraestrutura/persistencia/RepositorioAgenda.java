@@ -12,6 +12,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.ChaveUnidade;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.DuplicataMaterializada;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.Unidade;
 import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ItemAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
@@ -112,6 +115,34 @@ public class RepositorioAgenda {
     }
 
     public record FotografiaCarteira(long quantidade, List<Cnpj> sacados) { }
+
+    public List<Unidade> agruparUnidadesNominais(UUID processamentoId, Cnpj sacador) {
+        return jdbc.sql("""
+                SELECT sacado_cnpj, vencimento, count(*) AS quantidade, sum(valor_face) AS valor_nominal_total
+                FROM escrituradora.item_agenda
+                WHERE processamento_id = :id
+                GROUP BY sacado_cnpj, vencimento
+                ORDER BY sacado_cnpj, vencimento
+                """).param("id", processamentoId)
+                .query((linha, numero) -> new Unidade(chaveUnidade(sacador, linha),
+                        linha.getLong("quantidade"), linha.getBigDecimal("valor_nominal_total").setScale(2)))
+                .list();
+    }
+
+    public Optional<DuplicataMaterializada> buscarDuplicataMaterializada(UUID processamentoId, Cnpj sacador, String iud) {
+        return jdbc.sql("""
+                SELECT iud, sacado_cnpj, vencimento, valor_face FROM escrituradora.item_agenda
+                WHERE processamento_id = :id AND iud = :iud
+                """).param("id", processamentoId).param("iud", iud)
+                .query((linha, numero) -> new DuplicataMaterializada(linha.getString("iud"), chaveUnidade(sacador, linha),
+                        linha.getBigDecimal("valor_face").setScale(2)))
+                .optional();
+    }
+
+    private static ChaveUnidade chaveUnidade(Cnpj sacador, ResultSet linha) throws SQLException {
+        return new ChaveUnidade(sacador, new Cnpj(linha.getString("sacado_cnpj")),
+                linha.getObject("vencimento", LocalDate.class));
+    }
 
     public Optional<ProcessamentoAgenda> buscarReservaExpirada(Instant agora) {
         return jdbc.sql("""

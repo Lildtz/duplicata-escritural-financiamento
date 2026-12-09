@@ -1,11 +1,14 @@
 package br.com.duplicataescritural.signataria.registro.agenda.aplicacao;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.CarteiraNominal.SelecaoDuplicata;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda;
@@ -63,12 +66,48 @@ public class ServicoAgenda {
     @Transactional(timeout = 10)
     public Optional<Detalhe> detalhar(Financiador financiador, String referencia) {
         return agendas.buscarAgendaConcluida(financiador, referencia).map(agenda ->
-                autorizacoes.comOptInOriginal(agenda.optInId(), financiador, agenda.sacador(),
-                        agenda.parametros().abrangencia(), autorizacao -> {
-                            var carteira = agendas.consultarCarteira(agenda.id());
-                            autorizacao.revalidar();
-                            return new Detalhe(agenda, carteira);
-                        }));
+                consultarComOptInOriginal(financiador, agenda, fotografia ->
+                        new Detalhe(fotografia, agendas.consultarCarteira(fotografia.id()))));
+    }
+
+    @Transactional(timeout = 10)
+    public Optional<CarteiraNominal> consultarCarteiraNominal(Financiador financiador, String idAgenda, String idCarteira) {
+        return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).map(agenda ->
+                consultarComOptInOriginal(financiador, agenda, this::projetarCarteiraNominal));
+    }
+
+    @Transactional(timeout = 10)
+    public Optional<SelecaoDuplicata> consultarDuplicataDaCarteira(Financiador financiador, String idAgenda,
+            String idCarteira, String iud) {
+        return buscarCarteiraConcluida(financiador, idAgenda, idCarteira).flatMap(agenda ->
+                consultarComOptInOriginal(financiador, agenda, fotografia ->
+                        agendas.buscarDuplicataMaterializada(fotografia.id(), fotografia.sacador().cnpj(), iud)
+                                .map(duplicata -> new SelecaoDuplicata(projetarCarteiraNominal(fotografia), duplicata))));
+    }
+
+    private CarteiraNominal projetarCarteiraNominal(ProcessamentoAgenda agenda) {
+        var sacador = agenda.sacador().cnpj();
+        var unidades = agendas.agruparUnidadesNominais(agenda.id(), sacador);
+        var quantidade = unidades.stream().mapToLong(CarteiraNominal.Unidade::quantidadeDuplicatas).sum();
+        var totalNominal = unidades.stream().map(CarteiraNominal.Unidade::valorNominalTotal)
+                .reduce(new BigDecimal("0.00"), BigDecimal::add);
+        return new CarteiraNominal(agenda.referencias().agenda(), agenda.referencias().carteira(), sacador,
+                agenda.referenciaRecebiveisEm(), quantidade, totalNominal, unidades);
+    }
+
+    private Optional<ProcessamentoAgenda> buscarCarteiraConcluida(Financiador financiador, String idAgenda, String idCarteira) {
+        return agendas.buscarAgendaConcluida(financiador, idAgenda)
+                .filter(agenda -> agenda.referencias().carteira().equals(idCarteira));
+    }
+
+    private <T> T consultarComOptInOriginal(Financiador financiador, ProcessamentoAgenda agenda,
+            Function<ProcessamentoAgenda, T> consulta) {
+        return autorizacoes.comOptInOriginal(agenda.optInId(), financiador, agenda.sacador(),
+                agenda.parametros().abrangencia(), autorizacao -> {
+                    var resultado = consulta.apply(agenda);
+                    autorizacao.revalidar();
+                    return resultado;
+                });
     }
 
     private static Vinculo vinculo(ProcessamentoAgenda agenda) {

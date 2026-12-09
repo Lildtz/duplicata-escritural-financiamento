@@ -16,6 +16,21 @@ Exija autorização específica para cada operação abaixo. Uma autorização v
 
 O merge na `main` pode acionar o CI e, após sucesso do CI de push, a publicação automática no GHCR. Deployment remoto exige autorização própria. Registre o estado do CI, da publicação e da implantação separadamente.
 
+## Eficiência operacional e consumo de tokens
+
+- Priorizar soluções simples, prompts concisos e execução proporcional ao risco.
+- Reutilizar decisões, ADRs, investigações e evidências existentes.
+- Não repetir validações sem alteração relevante ou evidência de necessidade.
+- Priorizar testes focados. Utilizar builds completos quando justificados pelo risco.
+- Aproveitar a CI como validação completa quando equivalente.
+- O acompanhamento de CI e GHCR é responsabilidade do usuário, salvo solicitação explícita.
+- Evitar Computer Use. Priorizar CLI, APIs e verificações automatizadas. Solicitar validação visual ao usuário quando necessário.
+- Utilizar somente as skills pertinentes à atividade.
+- Apresentar diffs incrementais e relatórios objetivos, sem reproduzir evidências anteriores.
+- Evitar abstrações, dependências, documentação e implementações desnecessárias.
+- Preservar os critérios de qualidade, segurança, Definition of Done e limites de autorização.
+
+Exceções devem ser justificadas pelo risco ou pela necessidade técnica.
 ## Segurança, credenciais e proteção de dados
 
 - Mantenha credenciais fora do código, do Git, dos artefatos e das saídas de diagnóstico. Isso inclui tokens, senhas, chaves de API, certificados privados e arquivos `.env`. Use configuração externa por ambiente. Exemplos versionados, como `.env.example`, devem conter apenas valores fictícios ou espaços para preenchimento.
@@ -76,7 +91,7 @@ A elegibilidade da 5.1 é experimental. Valor nominal não equivale a saldo disp
 - O monorepo Gradle tem dois subprojetos Spring Boot, `duplicata-escritural-financiamento-api` e `duplicata-escritural-signataria-api`. O nome lógico da raiz é `duplicata-escritural-plataforma`; o diretório do repositório permanece `duplicata-escritural-financiamento`. Após renomeação deliberada, reimporte o Gradle no IntelliJ. Metadados gerados em `.idea/` ficam fora do versionamento.
 - O Banco DUP tem integração HTTP síncrona com a Signatária para autorização e consulta paginada. A Entrega 5.1 está integrada à `main`. `MotorElegibilidade` verifica valor nominal positivo e representável em centavos e vencimento posterior à data comercial. `ServicoElegibilidade` reutiliza a consulta autorizada e avalia uma página por chamada, preservando ordem, metadados e falhas tipadas. Os beans Spring do perfil `local` usam relógio UTC injetável e uma data comercial por página em `America/Sao_Paulo`. A avaliação é interna e transitória, sem endpoint próprio ou persistência. Preserve os resultados, motivos e a precedência documentados.
 - A Signatária tem PostgreSQL/JPA/Flyway, Sacador local, CNPJ numérico e alfanumérico, recebimento durável e consulta de Escrituração Manual, idempotência transacional e processamento assíncrono que cria a Duplicata local com IUD simulado. Os agendadores exigem habilitação explícita. A consulta legada é paginada, sem snapshot entre páginas. Opt-in, Opt-out e Agenda Online materializada estão integrados no perfil `local`. A avaliação de disponibilidade é interna.
-- A projeção nominal de Carteira e Unidades da 5.4.6.2 está implementada somente nesta feature. A consulta é interna à Signatária, baseada na fotografia da Agenda. [Projeção estrutural](docs/agenda-online.md#projeção-estrutural-da-carteira-e-unidades)
+- A Signatária expõe no perfil `local` as consultas de Carteira e de Duplicata por IUD. Os totais nominais e financeiros usam somente a fotografia da Agenda e preservam o Opt-in original. O Banco DUP continua no contrato legado. [Consultas de Carteira](docs/agenda-online.md#consultas-de-carteira) · [ADR 0009](docs/adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 - Preserve a identidade legada de persistência quando tecnicamente necessária. A renomeação de `duplicata-escritural-escrituradora-api` para `duplicata-escritural-signataria-api` preservou banco e schema `escrituradora`, variáveis `ESCRITURADORA_DB_*`, serviço `postgres-escrituradora`, volume `postgres-escrituradora-data`, configuração de conexão e Flyway/JPA e porta HTTP 8081. Renomear aplicação ou package não justifica renomear a infraestrutura ou migrar dados.
 - As aplicações têm Actuator e observabilidade com logs estruturados, métricas e tracing. O CI obrigatório, o empacotamento Docker e a publicação no GHCR estão implementados. O deployment remoto da 4.5.3 foi postergado para o final do projeto, sem contratação de infraestrutura.
 - Interoperabilidade, Registro regulatório real, Kafka interno, papéis operacionais separados de API e Worker, Spring AI, MCP, agentes de IA e RAG são capacidades futuras. Kafka é exclusivamente interno a cada instituição. Banco DUP e Signatária mantêm clusters, tópicos, persistência, Outbox, Inbox e modelos internos de domínio independentes. Simulação, seleção de carteira, precificação e contratação evoluirão conforme casos de uso concretos. Use o [roadmap](docs/roadmap.md) e a [arquitetura](docs/arquitetura.md) para distinguir o que está implementado, planejado ou condicionado.

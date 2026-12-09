@@ -1,6 +1,6 @@
 # ADR 0008 — Imutabilidade da fotografia financeira da Agenda
 
-**Status:** Aceito para a Entrega 5.4.6.3. Implementação aprovada em Code Review na feature local `feat/consultas-carteira-rde`.
+**Status:** Aceito para a Entrega 5.4.6.3. A fotografia financeira da Agenda está implementada na Signatária simulada.
 
 **Data:** 2026-12-09
 
@@ -63,7 +63,7 @@ A leitura percorre todos os itens do recorte e mantém o lock compartilhado
 da concessão até a revalidação. Isso preserva a autorização durante a
 agregação e exige reavaliação de escala para fotografias maiores.
 A equivalência das bases e totais internos com campos públicos da B3
-continua sem comprovação. A 5.4.6.4 avaliará a correspondência contratual.
+continua sem comprovação. A 5.4.6.4 expõe as medidas sob nomes locais, conforme o [ADR 0009](0009-contrato-rde-local-e-limites-de-interoperabilidade.md).
 Rever esta decisão se houver consulta de
 efeitos fora da fotografia, outra fonte de evidência, necessidade de
 indexação ou escala incompatível com a leitura dos itens.

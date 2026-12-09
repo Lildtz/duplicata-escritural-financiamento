@@ -7,8 +7,8 @@
 - [ADR 0005 — Independência institucional e mensageria interna](0005-independencia-institucional-e-mensageria-interna.md) — Aceito. Fronteira vigente. Kafka interno planejado.
 - [ADR 0006 — Publicação durável, processamento e idempotência](0006-publicacao-duravel-e-idempotencia.md) — Aceito. Piloto planejado.
 - [ADR 0007 — Evolução da topologia operacional API e Worker](0007-topologia-operacional-api-worker.md) — Aceito. Separação operacional planejada. JARs independentes condicionados à revisão.
-- [ADR 0008 — Imutabilidade da fotografia financeira da Agenda](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) — Aceito. Implementação da 5.4.6.3 aprovada em Code Review na feature local.
-- [ADR 0009 — Contrato RDE local e limites de interoperabilidade](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) — Aceito. Subconjunto HTTP da 5.4.6.4 aprovado em Code Review na feature local.
+- [ADR 0008 — Imutabilidade da fotografia financeira da Agenda](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) — Aceito. A 5.4.6.3 implementa a fotografia financeira imutável com V10.
+- [ADR 0009 — Contrato RDE local e limites de interoperabilidade](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) — Aceito. A 5.4.6.4 implementa as duas consultas HTTP do subconjunto local.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

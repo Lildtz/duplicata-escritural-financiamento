@@ -113,7 +113,7 @@ entregues.
 ### Sequência de leitura concorrente com Opt-out
 
 Nível comportamento · **As-Is** · Consulta do detalhe da Agenda ou das
-duas rotas de Carteira da feature local, com a leitura adquirindo primeiro
+duas rotas de Carteira no perfil `local`, com a leitura adquirindo primeiro
 o lock no PostgreSQL da Signatária. O Opt-out já foi
 recebido pelo contrato HTTP assíncrono. O worker só efetiva a revogação
 após obter o lock exclusivo.
@@ -137,7 +137,7 @@ sequenceDiagram
     A->>P: FOR SHARE no Opt-in original<br/>JDBC na mesma transação
     P-->>A: Concessão sob lock compartilhado
     A->>P: Valida cadastro e lê fotografia autorizada
-    opt Carteira ou duplicatas na feature local
+    opt Carteira ou duplicatas da Carteira
         A->>A: Compõe nominal e financeiro da fotografia
     end
     W->>P: T1 reserva o processamento durável
@@ -240,8 +240,7 @@ reconstroem transações confirmadas posteriormente.
 
 ### Projeção estrutural da Carteira e Unidades
 
-A 5.4.6.2 está implementada nesta feature. As consultas HTTP da 5.4.6.4
-reutilizam a projeção e permanecem fora da `main`.
+As consultas HTTP da 5.4.6.4 reutilizam a projeção da 5.4.6.2.
 
 A consulta interna resolve o par `idAgenda`–`idCarteira` da Agenda
 concluída pelo UUID e CNPJ completo do Financiador. Ela usa o Opt-in
@@ -271,8 +270,7 @@ face. As medidas comprovadas têm uma consulta interna própria.
 
 ### Fotografia financeira
 
-A 5.4.6.3 está implementada localmente nesta feature. O worker existente
-materializa os itens e os documentos financeiros na mesma transação.
+Na 5.4.6.3, o worker existente materializa os itens e os documentos financeiros na mesma transação.
 Na conclusão, a V10 registra `versao_financeira = 1` no processamento.
 Pertença indeterminada continua rejeitando a Agenda. Insuficiência ou
 contradição exclusivamente financeira permite concluir com a medida
@@ -365,8 +363,8 @@ respostas da Agenda usam `Cache-Control: no-store`. O OpenAPI local fica em
 | `GET /agnd/v1/agenda/processamento/{idProcessamento}` | `200` com `data.idProcessamento`, `data.status`, `data.dataHoraSolicitacao` e `meta.dataHoraConsulta`. O titular mantém acesso administrativo após perda da concessão. |
 | `GET /agnd/v1/agenda` | `200` com a página de Agendas autorizadas em `data`, navegação em `links` e totais em `meta`. Estados `EM_PROCESSAMENTO` e `DISPONIVEL`, tipo `ONLINE`. |
 | `GET /agnd/v1/agenda/{idAgenda}` | `200` para uma fotografia concluída com autorização vigente. `data.carteiraRecebiveis` pagina a Carteira lógica do estabelecimento, com `idCarteira`, `qtdDuplicatas`, `documentoSacador` e `documentosSacado`. |
-| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}` | `200` com totais da fotografia inteira. Disponível na feature 5.4.6.4. |
-| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}/duplicatas` | `200` com até uma Duplicata por IUD e totais da Unidade representada. Disponível na feature 5.4.6.4. |
+| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}` | `200` com totais da fotografia inteira. Subconjunto local da 5.4.6.4. |
+| `GET /agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}/duplicatas` | `200` com até uma Duplicata por IUD e totais da Unidade representada. Subconjunto local da 5.4.6.4. |
 
 O [Manual de Operações B3, v5.1, §§ 8.1.3, 8.2.1 e 8.2.6](https://www.b3.com.br/data/files/B0/12/E1/EE/199CF91094DCD8F9AC094EA8/Duplicata%20Escritural%20-%20Manual%20Operacional.pdf)
 documenta 36 caracteres em `idOptIn` no Opt-in, 37 em `idOptin` na

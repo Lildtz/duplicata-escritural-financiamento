@@ -1,6 +1,6 @@
 # ADR 0009 — Contrato RDE local e limites de interoperabilidade
 
-**Status:** Aceito para a 5.4.6.4. Implementação aprovada em Code Review na feature local.
+**Status:** Aceito para a 5.4.6.4. As duas consultas HTTP do subconjunto local estão implementadas na Signatária simulada.
 
 **Data:** 2026-12-09
 

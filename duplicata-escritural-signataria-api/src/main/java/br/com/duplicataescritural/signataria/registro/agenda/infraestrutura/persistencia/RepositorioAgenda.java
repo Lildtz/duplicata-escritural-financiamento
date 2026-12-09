@@ -6,26 +6,43 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ItemAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Diagnostico;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Estado;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Referencias;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Reserva;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Sacador;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@Transactional(propagation = Propagation.MANDATORY)
 public class RepositorioAgenda {
+    private static final String CERCA = """
+            id = :id AND estado = 'EM_EXECUCAO' AND tentativas = :tentativa AND reserva_token = :token
+            """;
+    private static final String VIGENTE = CERCA + " AND reservado_em <= :agora AND reserva_expira_em > :agora";
     private final JdbcClient jdbc;
+    private final NamedParameterJdbcTemplate lote;
 
-    public RepositorioAgenda(JdbcClient jdbc) {
+    public RepositorioAgenda(JdbcClient jdbc, NamedParameterJdbcTemplate lote) {
         this.jdbc = jdbc;
+        this.lote = lote;
     }
 
     public ProcessamentoAgenda incluir(UUID id, UUID optInId, Financiador financiador, Sacador sacador,
@@ -55,6 +72,143 @@ public class RepositorioAgenda {
                 """).param("referencia", referencia)
                 .param("id", financiador.id()).param("cnpj", financiador.documento().valor())
                 .query(RepositorioAgenda::ler).optional();
+    }
+
+    public Optional<ProcessamentoAgenda> buscarReservaExpirada(Instant agora) {
+        return jdbc.sql("""
+                SELECT * FROM escrituradora.processamento_agenda
+                WHERE estado = 'EM_EXECUCAO' AND reserva_expira_em <= :agora
+                ORDER BY reserva_expira_em, id
+                LIMIT 1 FOR UPDATE SKIP LOCKED
+                """).param("agora", timestamp(agora)).query(RepositorioAgenda::ler).optional();
+    }
+
+    public Optional<ProcessamentoAgenda> buscarPendente(Instant agora) {
+        return jdbc.sql("""
+                SELECT * FROM escrituradora.processamento_agenda
+                WHERE estado = 'PENDENTE' AND proxima_tentativa_em <= :agora
+                ORDER BY proxima_tentativa_em, id
+                LIMIT 1 FOR UPDATE SKIP LOCKED
+                """).param("agora", timestamp(agora)).query(RepositorioAgenda::ler).optional();
+    }
+
+    public Optional<ProcessamentoAgenda> bloquear(UUID id) {
+        return jdbc.sql("SELECT * FROM escrituradora.processamento_agenda WHERE id = :id FOR UPDATE")
+                .param("id", id).query(RepositorioAgenda::ler).optional();
+    }
+
+    public Reserva reservar(ProcessamentoAgenda processo, Instant agora, Instant expiraEm) {
+        var token = UUID.randomUUID();
+        var linhas = jdbc.sql("""
+                UPDATE escrituradora.processamento_agenda
+                SET estado = 'EM_EXECUCAO', tentativas = tentativas + 1, proxima_tentativa_em = NULL,
+                    reserva_token = :token, reservado_em = :agora, reserva_expira_em = :expira, diagnostico = NULL
+                WHERE id = :id AND estado = 'PENDENTE' AND tentativas = :anterior AND proxima_tentativa_em <= :agora
+                """).param("id", processo.id()).param("anterior", processo.tentativas()).param("token", token)
+                .param("agora", timestamp(agora)).param("expira", timestamp(expiraEm)).update();
+        exigirLinha(linhas);
+        return new Reserva(processo.id(), token, processo.tentativas() + 1);
+    }
+
+    public void iniciar(Reserva reserva, Instant agora) {
+        exigirLinha(jdbc.sql("""
+                UPDATE escrituradora.processamento_agenda SET tentativa_iniciada_em = :agora
+                WHERE tentativa_iniciada_em IS NULL AND
+                """ + VIGENTE).paramSource(parametros(reserva, agora)).update());
+    }
+
+    public void inserirItens(Reserva reserva, List<ItemAgenda> itens, Instant agora) {
+        if (itens.isEmpty()) {
+            return;
+        }
+        var parametros = itens.stream().map(item -> parametrosItem(reserva, item, agora)).toArray(SqlParameterSource[]::new);
+        var contagens = lote.batchUpdate("""
+                INSERT INTO escrituradora.item_agenda (processamento_id, duplicata_id, iud, sacado_cnpj,
+                    faturamento, vencimento, valor_face, escriturada_em, evidencia_origem, evidencia_versao,
+                    evidencia_origem_escrituracao, evidencia_referencia_em, evidencia_valida_ate, evidencia_pagamento,
+                    evidencia_comprometimento, evidencia_bloqueio_sacador, evidencia_bloqueio_judicial)
+                SELECT id, :duplicata, :iud, :sacado, :faturamento, :vencimento, :valorFace, :escriturada,
+                    :origem, :versao, :origemEscrituracao, :referencia, :validaAte, :pagamento, :comprometimento,
+                    :bloqueioSacador, :bloqueioJudicial
+                FROM escrituradora.processamento_agenda WHERE sacador_id = :sacadorId AND sacador_cnpj = :sacadorCnpj
+                    AND tentativa_iniciada_em IS NOT NULL AND
+                """ + VIGENTE, parametros);
+        if (contagens.length != itens.size()) {
+            throw new OptimisticLockingFailureException("Lote incompleto da Agenda");
+        }
+        for (var linhas : contagens) {
+            exigirLinha(linhas);
+        }
+    }
+
+    public void concluir(Reserva reserva, Instant referencia, Instant materializada, Instant decisao, Instant agora) {
+        exigirLinha(jdbc.sql("""
+                UPDATE escrituradora.processamento_agenda
+                SET estado = 'CONCLUIDO', reserva_token = NULL, reservado_em = NULL, reserva_expira_em = NULL,
+                    referencia_recebiveis_em = :referencia, materializada_em = :materializada,
+                    autorizacao_decidida_em = :decisao, finalizado_em = :agora, diagnostico = NULL
+                WHERE tentativa_iniciada_em IS NOT NULL AND
+                """ + VIGENTE).paramSource(parametros(reserva, agora).addValue("referencia", timestamp(referencia))
+                        .addValue("materializada", timestamp(materializada)).addValue("decisao", timestamp(decisao))).update());
+    }
+
+    public void registrarFalha(Reserva reserva, Estado estado, Diagnostico diagnostico, Instant agora, Instant proxima) {
+        encerrar(reserva, estado, diagnostico, agora, proxima, VIGENTE);
+    }
+
+    public void recuperar(Reserva reserva, Estado estado, Diagnostico diagnostico, Instant agora, Instant proxima) {
+        encerrar(reserva, estado, diagnostico, agora, proxima, CERCA + " AND reserva_expira_em <= :agora");
+    }
+
+    public void esgotar(ProcessamentoAgenda processo, Instant agora) {
+        exigirLinha(jdbc.sql("""
+                UPDATE escrituradora.processamento_agenda SET estado = 'FALHA_DEFINITIVA', finalizado_em = :agora,
+                    proxima_tentativa_em = NULL, diagnostico = 'TENTATIVAS_ESGOTADAS'
+                WHERE id = :id AND estado = 'PENDENTE' AND tentativas = :tentativas
+                """).param("id", processo.id()).param("tentativas", processo.tentativas()).param("agora", timestamp(agora)).update());
+    }
+
+    private void encerrar(Reserva reserva, Estado estado, Diagnostico diagnostico, Instant agora, Instant proxima, String cerca) {
+        var pendente = estado == Estado.PENDENTE;
+        exigirLinha(jdbc.sql("""
+                UPDATE escrituradora.processamento_agenda
+                SET estado = :estado, reserva_token = NULL, reservado_em = NULL, reserva_expira_em = NULL,
+                    tentativa_iniciada_em = CASE WHEN :pendente THEN NULL ELSE tentativa_iniciada_em END,
+                    proxima_tentativa_em = :proxima, finalizado_em = :finalizado, diagnostico = :diagnostico
+                WHERE
+                """ + cerca).paramSource(parametros(reserva, agora).addValue("estado", estado.name())
+                        .addValue("pendente", pendente).addValue("diagnostico", diagnostico.name())
+                        .addValue("proxima", proxima == null ? null : timestamp(proxima))
+                        .addValue("finalizado", pendente ? null : timestamp(agora))).update());
+    }
+
+    private static MapSqlParameterSource parametrosItem(Reserva reserva, ItemAgenda item, Instant agora) {
+        var duplicata = item.duplicata();
+        var evidencia = item.evidencia();
+        return parametros(reserva, agora).addValue("duplicata", duplicata.duplicataId()).addValue("iud", duplicata.iud())
+                .addValue("sacadorId", duplicata.sacadorId()).addValue("sacadorCnpj", duplicata.sacadorCnpj().valor())
+                .addValue("sacado", duplicata.sacadoCnpj().valor()).addValue("faturamento", duplicata.faturamento())
+                .addValue("vencimento", duplicata.vencimento()).addValue("valorFace", duplicata.valorFace())
+                .addValue("escriturada", timestamp(duplicata.escrituradaEm())).addValue("origem", evidencia.fonte().origem())
+                .addValue("versao", evidencia.fonte().versao()).addValue("origemEscrituracao", evidencia.fonte().origemEscrituracao())
+                .addValue("referencia", timestamp(evidencia.referenciaEm())).addValue("validaAte", timestamp(evidencia.validaAte()))
+                .addValue("pagamento", evidencia.pagamento().name()).addValue("comprometimento", evidencia.comprometimento().name())
+                .addValue("bloqueioSacador", evidencia.bloqueioSacador().name()).addValue("bloqueioJudicial", evidencia.bloqueioJudicial().name());
+    }
+
+    private static MapSqlParameterSource parametros(Reserva reserva, Instant agora) {
+        return new MapSqlParameterSource("id", reserva.id()).addValue("token", reserva.token())
+                .addValue("tentativa", reserva.tentativa()).addValue("agora", timestamp(agora));
+    }
+
+    private static OffsetDateTime timestamp(Instant instante) {
+        return instante.atOffset(ZoneOffset.UTC);
+    }
+
+    private static void exigirLinha(int linhas) {
+        if (linhas != 1) {
+            throw new OptimisticLockingFailureException("Efeito não confirmado para a tentativa da Agenda");
+        }
     }
 
     private static ProcessamentoAgenda ler(ResultSet linha, int numero) throws SQLException {

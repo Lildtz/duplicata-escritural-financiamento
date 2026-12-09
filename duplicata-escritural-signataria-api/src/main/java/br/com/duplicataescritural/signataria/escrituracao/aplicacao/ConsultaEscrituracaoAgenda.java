@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ConsultaEscrituracaoAgenda {
+    public static final String ORIGEM_ESCRITURACAO = "SIGNATARIA_LOCAL";
+
     private final JdbcClient jdbc;
 
     public ConsultaEscrituracaoAgenda(JdbcClient jdbc) {

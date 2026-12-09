@@ -54,6 +54,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -218,7 +219,8 @@ class AgendaPersistenciaTests {
                     .param("id", inserido.id()).query(java.time.OffsetDateTime.class).single().toInstant()).isEqualTo(AGORA);
             INSTANTE_ATUAL.set(FIM);
             return inserido;
-        }).when(repositorioAgenda).incluir(any(), any(), any(), any(), any(), any());
+        }).when(AopTestUtils.<RepositorioAgenda>getUltimateTargetObject(repositorioAgenda))
+                .incluir(any(), any(), any(), any(), any(), any());
 
         assertThatThrownBy(() -> agendas.solicitar(FINANCIADOR, referencia(optIn), parametros(matriz.cnpj())))
                 .isInstanceOfSatisfying(AcessoOptIn.class, erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));

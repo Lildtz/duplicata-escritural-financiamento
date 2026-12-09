@@ -15,6 +15,22 @@ public record ProcessamentoAgenda(UUID id, Referencias referencias, UUID optInId
 
     public enum Estado { PENDENTE, EM_EXECUCAO, CONCLUIDO, REJEITADO, FALHA_DEFINITIVA }
 
+    public enum Diagnostico {
+        AUTORIZACAO_INDISPONIVEL, EVIDENCIA_AUSENTE, EVIDENCIA_INVALIDA, PERTENCA_INDETERMINADA,
+        RESERVA_EXPIRADA, FALHA_TRANSITORIA, ERRO_TECNICO, TENTATIVAS_ESGOTADAS
+    }
+
+    public record Reserva(UUID id, UUID token, int tentativa) { }
+
+    public Reserva reserva() {
+        return new Reserva(id, reservaToken, tentativas);
+    }
+
+    public boolean reservaValida(Reserva reserva, Instant agora) {
+        return estado == Estado.EM_EXECUCAO && reserva().equals(reserva)
+                && !agora.isBefore(reservadoEm) && agora.isBefore(reservaExpiraEm);
+    }
+
     public record Referencias(String processamento, String agenda, String carteira) {
         private static final Pattern FORMATO = Pattern.compile("[A-Za-z0-9_-]{20}");
 

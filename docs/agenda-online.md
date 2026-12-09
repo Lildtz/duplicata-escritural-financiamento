@@ -1,9 +1,9 @@
-# Agenda Online — Entrega 5.4.5.2
+# Agenda Online — Entregas 5.4.5.2 e 5.4.5.3
 
 A fundação interna da Agenda Online está no módulo `registro.agenda` da
 Signatária simulada. A aplicação recebe um comando local e mantém seu
-processamento. Worker, agendador, materialização e transporte HTTP estão
-previstos nos incrementos seguintes.
+processamento. O worker materializa a fotografia, com agendamento local
+opcional. O transporte HTTP está previsto no incremento seguinte.
 
 ## Referências da especificação
 
@@ -38,7 +38,7 @@ Não há integração real ou homologação com B3 ou Núclea.
   Opt-in original e as identidades completas das partes. Uma concessão
   posterior não autoriza uma Agenda ligada a uma concessão anterior.
 - **Disponibilidade** mantém as evidências e suas regras. A Agenda é
-  responsável pela solicitação e pela futura fotografia dos membros.
+  responsável pela solicitação e pela fotografia dos membros.
   A análise de crédito continua com o Banco DUP.
 
 A V9 cria `escrituradora.processamento_agenda` e `escrituradora.item_agenda`.
@@ -62,8 +62,8 @@ O JDBC insere o comando e reconstitui o estado por referência, UUID e CNPJ
 do Financiador. Essa leitura acompanha o processamento do próprio
 Financiador. Ela não libera itens da Agenda. As constraints da V9 protegem
 referências, parâmetros, reservas, resultados e a unicidade por UUID e
-IUD na fotografia. A gravação atômica dos itens com o resultado pertence
-ao futuro executor. Os estados internos são `PENDENTE`, `EM_EXECUCAO`,
+IUD na fotografia. O executor grava os itens e o resultado na mesma
+transação. Os estados internos são `PENDENTE`, `EM_EXECUCAO`,
 `CONCLUIDO`, `REJEITADO` e `FALHA_DEFINITIVA`. O eventual mapeamento para
 `PROCESSANDO`, `CONCLUIDO` e `ERRO` é responsabilidade do transporte.
 
@@ -84,8 +84,8 @@ O chamador mantém a mesma transação durante a operação protegida. Na
 admissão, a aplicação captura o recebimento antes de buscar o lock,
 insere o comando sob o lock e revalida antes de retornar. Se a vigência
 expirar antes dessa decisão final, a transação desfaz a inserção. Para a
-futura materialização, o ponto final de decisão fica após preparar os
-dados e imediatamente antes de concluir, ainda sob o lock. Uma operação
+materialização, o ponto final de decisão fica após inserir os itens e
+antes de concluir, ainda sob o lock. Uma operação
 admitida na vigência pode confirmar fisicamente depois dela. O instante
 de decisão não é o instante físico do commit. Cada leitura futura de dados
 financeiros deverá revalidar a concessão original, inclusive a cada página.
@@ -109,24 +109,81 @@ pela Agenda. Se a Agenda adquire o lock primeiro, o Opt-out aguarda.
 O cancelamento posterior bloqueia novos acessos e não revoga dados já
 entregues.
 
+## Processamento assíncrono
+
+No perfil `local`, habilite `signataria.agenda.processamento.habilitado=true`
+para o agendador. O padrão é desabilitado. O prefixo também aceita
+`polling` (1 s), `maximo-tentativas` (3), `espera-segunda-tentativa` (5 s),
+`espera-terceira-tentativa` (30 s), `duracao-reserva` (60 s) e
+`timeout-execucao` (10 s). Essa política é local ao simulador. Uma falha
+em um ciclo de polling é registrada e deixa o banco disponível para o
+ciclo seguinte.
+
+- **Reserva e recuperação.** A primeira transação seleciona com
+  `FOR UPDATE SKIP LOCKED`, prioriza reservas expiradas e ordena cada
+  seleção por vencimento da reserva ou próxima execução, seguido do UUID
+  interno. A reserva muda `PENDENTE` para `EM_EXECUCAO`, incrementa a
+  tentativa e grava um novo token. Uma reserva expirada volta a
+  `PENDENTE` com backoff ou termina em `FALHA_DEFINITIVA` quando esgota
+  as tentativas. A recuperação usa as linhas duráveis após reinício.
+- **Execução.** A segunda transação bloqueia o processamento, verifica
+  estado, token, tentativa e vigência da reserva, registra o início e
+  busca autorização pelo Opt-in original. Após a espera pelo lock
+  compartilhado, revalida a reserva. Cada tentativa captura uma única
+  `referenciaRecebiveisEm` para a projeção e para avaliar todos os
+  candidatos. A transação classifica os itens, grava o lote, marca
+  `materializadaEm`, revalida autorização e reserva e confirma
+  `CONCLUIDO` com a fotografia. O executor verifica o prazo novamente
+  após a operação de conclusão e antes do retorno da transação.
+- **Rejeição e falha.** Exceções atravessam o proxy `MANDATORY` e a
+  execução sofre rollback integral antes de registrar o desfecho.
+  Uma terceira transação bloqueia novamente o processamento e só
+  registra o diagnóstico com a reserva ainda vigente e o mesmo token e
+  tentativa. Se a reserva expirou, o próximo polling faz a recuperação.
+  A rejeição termina em `REJEITADO`. Uma falha recuperável programa novo
+  processamento com backoff, ou termina em `FALHA_DEFINITIVA` quando
+  esgotam as tentativas. Uma falha técnica definitiva encerra a tentativa.
+
+As transações usam `READ COMMITTED`. O token e o número da tentativa
+protegem as escritas da fotografia e as transições. Uma falha entre o
+primeiro INSERT e a conclusão reverte todos os itens. Os identificadores
+atribuídos no recebimento permanecem estáveis. As transições duráveis são
+registradas após o commit, sem incluir o token da reserva, CNPJs, valores
+ou evidências.
+
 ## Materialização e próximos incrementos
 
 Pertença à Agenda ativa, disponibilidade registral, saldo remanescente e
 elegibilidade financeira são decisões independentes. Uma duplicata ativa
 em aberto pertence. Uma ativa parcialmente liquidada, comprometida ou
 bloqueada pode pertencer. Canceladas ou integralmente liquidadas ficam
-fora. Evidência ausente, insuficiente ou contraditória sobre pertença
-causa falha explícita. A futura classificação verifica identidade,
-origem, validade e coerência da evidência. A classificação deverá garantir
-a situação `ATIVA`, implícita na pertença à Agenda. A fotografia preservará
+fora quando a exclusão é comprovada. O catálogo configurado em
+`signataria.disponibilidade` é a fonte simulada. A Agenda usa
+`SIGNATARIA_LOCAL` da Escrituração como origem esperada e busca evidência
+pela referência completa. O recorte por vencimento e valor de face é
+aplicado antes da consulta de evidência. A avaliação confere identidade,
+proveniência, origem, referência entre a Escrituração e a fotografia, e
+validade com fim exclusivo. Os instantes da evidência devem ser
+representáveis em microssegundos no PostgreSQL, preservando os fatos
+sem arredondamento. Comprometimento confirmado em um título
+cancelado ou integralmente liquidado torna a pertença indeterminada.
+
+Evidência ausente, incompatível ou indeterminada em qualquer candidato
+relevante gera rejeição explícita, sem retentativa para ausência no
+catálogo estático. A conclusão com zero itens exige ausência de
+candidatos relevantes ou exclusão comprovada de todos. A classificação
+garante a situação `ATIVA` para os membros, que permanece implícita na
+fotografia. A fotografia preserva
 integralmente os fatos capturados, incluindo pagamento, comprometimento e
 bloqueios pelo Sacador e por constrição judicial, além da identidade,
 origem, versão, origem de Escrituração, referência temporal e validade.
 Estados desconhecidos são preservados sem preenchimento favorável padrão.
-A fotografia não infere dados de emissão, liquidação ou saldo.
+A referência representa fatos da fotografia e a decisão de autorização
+ocorre mais tarde, antes da conclusão. A fotografia concluída permanece
+inalterada. Uma nova solicitação produz uma nova fotografia. Os fatos
+capturados não garantem disponibilidade atual para contratação e não
+reconstroem transações confirmadas posteriormente.
 
-- **5.4.5.3** implementará reserva, execução, classificação de pertença,
-  fotografia e conclusão atômica, usando as identidades já persistidas.
 - **5.4.5.4** implementará o transporte, estados públicos, segurança e
   paginação. A referência de Agenda não constitui prova de autorização.
 - **5.4.6** tratará Carteiras, Unidades, disponibilidade e representação

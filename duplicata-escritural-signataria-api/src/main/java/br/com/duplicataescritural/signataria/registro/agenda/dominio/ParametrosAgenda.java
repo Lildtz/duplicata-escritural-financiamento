@@ -26,6 +26,13 @@ public record ParametrosAgenda(Cnpj cnpjSacador, String nome, Abrangencia abrang
         }
     }
 
+    public boolean abrange(LocalDate vencimento, BigDecimal valorFace) {
+        return (vencimentoDe == null || !vencimento.isBefore(vencimentoDe))
+                && (vencimentoAte == null || !vencimento.isAfter(vencimentoAte))
+                && (valorFaceDe == null || valorFace.compareTo(valorFaceDe) >= 0)
+                && (valorFaceAte == null || valorFace.compareTo(valorFaceAte) <= 0);
+    }
+
     private static BigDecimal normalizarValor(BigDecimal valor) {
         if (valor == null) {
             return null;

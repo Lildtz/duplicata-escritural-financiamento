@@ -174,6 +174,11 @@ READ COMMITTED. Uma disputa espera a decisão da transação concorrente;
 o conteúdo vencedor é comparado estruturalmente, sem hash ou lock em memória.
 O controlador recebe o resultado somente após a confirmação transacional.
 
+Cada nova admissão captura o `Clock` injetado, trunca o instante a
+microssegundos e o usa na data comercial UTC, no recebimento e no agendamento
+inicial. A repetição preserva os valores gravados no pedido original.
+[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md)
+
 * Chave e conteúdo equivalentes: mesmo ID, instante e resposta 202, sem novo registro.
 * Chave e conteúdo diferentes: 409, sem modificar o original.
 * Mesma chave em Sacadores diferentes: solicitações independentes.

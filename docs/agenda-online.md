@@ -235,6 +235,8 @@ reconstroem transações confirmadas posteriormente.
 
 ### Projeção estrutural da Carteira e Unidades
 
+A 5.4.6.2 está implementada somente nesta feature e permanece fora do contrato HTTP integrado à `main`.
+
 A consulta interna resolve o par `idAgenda`–`idCarteira` da Agenda
 concluída pelo UUID e CNPJ completo do Financiador. Ela usa o Opt-in
 original sob `FOR SHARE` e revalida a autorização após a leitura, na mesma

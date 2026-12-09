@@ -78,3 +78,5 @@ evidência de ganho em escala, isolamento ou autonomia de implantação.
 [ADR 0004](0004-politica-temporal-da-escrituracao.md) ·
 [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0006](0006-publicacao-duravel-e-idempotencia.md)
+
+Registro original do commit local `eb4153dcd5b9b7a3c0f0ff298819f3c8197d4474`, na branch `feat/consultas-carteira-rde`.

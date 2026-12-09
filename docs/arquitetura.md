@@ -5,19 +5,38 @@ O contexto descreve sistemas e participantes, os containers representam
 unidades executáveis ou de dados e os componentes descrevem partes
 internas. A implantação mostra onde as unidades são executadas.
 Os diagramas usam Mermaid em Markdown e complementam os
-[ADRs](adr/README.md) e o [roadmap](roadmap.md).
+[ADRs](adr/README.md) e o [roadmap](roadmap.md). Para as relações de negócio e as estruturas persistidas, consulte o [mapa de domínio e os ERDs](modelo-de-dominio-e-dados.md).
 
 ## Contexto do sistema
 
-O [diagrama de contexto no README](../README.md#contexto-do-sistema) é a
-visão de entrada. As duas instituições se comunicam por contratos
-externos. Mensageria, estado e regras internas pertencem a cada
-instituição. [ADR 0003](adr/0003-consolidacao-papeis-signataria.md) ·
+Nível C4 System Context · **As-Is e visão futura** · As setas contínuas
+mostram interações existentes. As tracejadas indicam integrações planejadas.
+O Sacado é representado nos fatos da duplicata.
+
+```mermaid
+flowchart TB
+    accTitle: Contexto do financiamento de duplicatas escriturais
+    sacador["Sacador"] -->|"REST local · escrituração, aceite, recusa e Opt-out"| sig["Signatária simulada<br/>Escrituração, Registro e Agenda"]
+    fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
+    banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
+    banco -.->|"REST/HTTPS RDE futuro"| sig
+    agente["Planejado · agente de IA financiador"] -.->|"MCP de financiamento"| banco
+    agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
+    mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
+```
+
+O participante identificado como Financiador no fluxo RDE usa as rotas
+locais da Signatária. A integração atual do Banco DUP usa REST legado.
+O Sacador se manifesta sobre o Opt-in e pode solicitar Opt-out. O
+Financiador informa o Opt-in, também pode solicitar Opt-out e solicita
+ou consulta a Agenda. As duas instituições preservam seus próprios dados,
+estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
+[ADR 0003](adr/0003-consolidacao-papeis-signataria.md) ·
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md)
 
 ## Containers atuais
 
-Nível C4 Containers · **As-Is** · Baseline da 5.4.6.2. As setas indicam
+Nível C4 Containers · **As-Is** · Baseline integrada à main pelo PR #15. As setas indicam
 uso pelo chamador. Os dois JARs Spring Boot são executáveis. O worker
 de cada capacidade da Signatária é ativado por configuração dentro do
 mesmo processo.
@@ -152,22 +171,25 @@ config:
 flowchart TB
     accTitle: Componentes de escrituração e registro na Signatária
     subgraph signataria["Signatária · signataria-api"]
-        carteira["Carteira<br/>projeção nominal"] --> agenda["Agenda<br/>e fotografia"]
-        agenda -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
-        agenda -->|"emissão"| escritura["Escrituração<br/>e cadastro"]
-        agenda -->|"evidências"| disponibilidade["Disponibilidade"]
+        agenda["Agenda<br/>e fotografia"] -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
+        agenda -->|"projeta fatos da emissão"| escritura["Escrituração<br/>e cadastro"]
+        agenda -->|"consulta catálogo de evidências"| disponibilidade["Disponibilidade"]
         opt -->|"cadastro"| escritura
-        disponibilidade -->|"identidade"| escritura
+        disponibilidade -.->|"depende do tipo Cnpj"| escritura
         legado["Consulta<br/>legada"] -->|"projeção"| escritura
     end
 ```
 
-A projeção da Carteira pertence à Agenda. A colaboração com Opt-in
-ocorre na mesma transação PostgreSQL, inclusive sob Opt-out concorrente.
-Segurança, erros RDE e observabilidade também referenciam tipos ou rotas
-das capacidades que atendem. Esses vínculos podem formar ciclos entre
-pacotes de código. O grafo de imports não demonstra ciclos de beans
-Spring. [Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
+O worker da Agenda coordena as chamadas à Escrituração e ao catálogo
+simulado de Disponibilidade e aplica a regra de pertença à fotografia.
+A seta tracejada representa dependência de código no tipo `Cnpj`. A
+Disponibilidade usa referências de identidade ao consultar seu catálogo.
+A colaboração com Opt-in ocorre na mesma transação PostgreSQL, inclusive
+sob Opt-out concorrente. A Carteira lógica é referenciada pela Agenda na
+main. A projeção nominal da 5.4.6.2 pertence à Agenda e está implementada
+somente nesta feature, sobre a fotografia já persistida.
+[Projeção estrutural](agenda-online.md#projeção-estrutural-da-carteira-e-unidades) ·
+[Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
 ## Implantação local
@@ -243,3 +265,7 @@ implantação. Readiness, liveness, pools e drenagem serão verificados
 por papel antes de promover a separação.
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
+## Diagramas na Wiki
+
+Os cinco blocos Mermaid foram publicados na Wiki e a renderização foi conferida no GitHub. Cada bloco identifica a origem e aponta para a seção do Markdown versionado. Ao atualizar a Wiki, copie o bloco integral da versão integrada à `main` e confira a igualdade antes da publicação autorizada. As sequências e os ERDs completos permanecem nos guias técnicos. [Wiki visual](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki) · [Renderização de diagramas no GitHub](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)

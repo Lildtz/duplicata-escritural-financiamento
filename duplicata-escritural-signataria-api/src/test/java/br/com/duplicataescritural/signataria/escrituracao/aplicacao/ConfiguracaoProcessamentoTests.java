@@ -37,9 +37,22 @@ class ConfiguracaoProcessamentoTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"maximo-tentativas=0", "maximo-tentativas=4", "polling=0s", "duracao-reserva=10s",
-            "timeout-execucao=1ms", "espera-segunda-tentativa=-1s", "espera-terceira-tentativa=0s"})
+            "timeout-execucao=1ms", "espera-segunda-tentativa=-1s", "espera-terceira-tentativa=0s",
+            "duracao-reserva=10000000001ns", "espera-segunda-tentativa=1ns", "espera-terceira-tentativa=1501ns"})
     void rejeitaPoliticaInvalidaNaInicializacao(String propriedade) {
         contexto.withPropertyValues(PREFIXO + propriedade).run(app -> assertThat(app).hasFailed());
+    }
+
+    @Test
+    void aceitaPrazosComPrecisaoDeMicrossegundos() {
+        contexto.withPropertyValues(PREFIXO + "duracao-reserva=10000001us",
+                PREFIXO + "espera-segunda-tentativa=1us", PREFIXO + "espera-terceira-tentativa=1501us").run(app -> {
+            assertThat(app).hasNotFailed();
+            var configuracao = app.getBean(ConfiguracaoProcessamento.class);
+            assertThat(configuracao.duracaoReserva()).isEqualTo(Duration.ofSeconds(10).plusNanos(1_000));
+            assertThat(configuracao.esperaApos(1)).isEqualTo(Duration.ofNanos(1_000));
+            assertThat(configuracao.esperaApos(2)).isEqualTo(Duration.ofNanos(1_501_000));
+        });
     }
 
     @Test

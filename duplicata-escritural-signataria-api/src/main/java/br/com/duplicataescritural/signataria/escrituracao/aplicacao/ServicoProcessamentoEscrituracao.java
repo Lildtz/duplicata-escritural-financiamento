@@ -5,6 +5,8 @@ import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
 
@@ -66,7 +68,7 @@ public class ServicoProcessamentoEscrituracao {
 
     public Optional<ReservaExecucao> reservarProximo() {
         return transacao.execute(status -> {
-            var agora = relogio.instant();
+            var agora = agoraOperacional();
             var elegivel = processamentos.buscarElegivel(agora);
             if (elegivel.isEmpty()) {
                 return Optional.empty();
@@ -93,16 +95,16 @@ public class ServicoProcessamentoEscrituracao {
     public void executar(ReservaExecucao reserva) {
         transacao.executeWithoutResult(status -> {
             var processamento = processamentos.bloquear(reserva.idProcessamento()).orElseThrow();
-            if (!processamento.reservaValida(reserva, relogio.instant())) {
+            if (!processamento.reservaValida(reserva, agoraOperacional())) {
                 return;
             }
             var sacador = sacadores.findById(processamento.sacadorId()).orElseThrow();
             if (!sacador.habilitado()) {
                 throw new RejeicaoEscrituracao(CodigoResultado.SACADOR_NAO_HABILITADO);
             }
-            var duplicata = Duplicata.escriturar(processamento, relogio.instant());
+            var duplicata = Duplicata.escriturar(processamento, agoraOperacional());
             duplicatas.saveAndFlush(duplicata);
-            var agora = relogio.instant();
+            var agora = agoraOperacional();
             if (!processamento.reservaValida(reserva, agora)) {
                 throw new TransactionTimedOutException("Reserva expirada durante a execução");
             }
@@ -116,7 +118,7 @@ public class ServicoProcessamentoEscrituracao {
         var codigo = classificar(exception);
         transacao.executeWithoutResult(status -> {
             var processamento = processamentos.bloquear(reserva.idProcessamento()).orElseThrow();
-            var agora = relogio.instant();
+            var agora = agoraOperacional();
             if (!processamento.reservaValida(reserva, agora)) {
                 return;
             }
@@ -128,6 +130,10 @@ public class ServicoProcessamentoEscrituracao {
             }
             observabilidade.transicaoAposCommit(processamento);
         });
+    }
+
+    private Instant agoraOperacional() {
+        return relogio.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private CodigoResultado classificar(RuntimeException exception) {

@@ -59,3 +59,5 @@ afirmação.
 
 [Visões de arquitetura](../arquitetura.md) ·
 [ADR 0006](0006-publicacao-duravel-e-idempotencia.md)
+
+Registro original do commit local `eb4153dcd5b9b7a3c0f0ff298819f3c8197d4474`, na branch `feat/consultas-carteira-rde`.

@@ -1,7 +1,9 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,10 +23,13 @@ public class ServicoEscrituracao {
 
     private final ProcessamentoEscrituracaoRepository processamentos;
     private final InsercaoIdempotenteProcessamento insercao;
+    private final Clock relogio;
 
-    public ServicoEscrituracao(ProcessamentoEscrituracaoRepository processamentos, InsercaoIdempotenteProcessamento insercao) {
+    public ServicoEscrituracao(ProcessamentoEscrituracaoRepository processamentos,
+            InsercaoIdempotenteProcessamento insercao, Clock relogio) {
         this.processamentos = processamentos;
         this.insercao = insercao;
+        this.relogio = relogio;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -34,8 +39,9 @@ public class ServicoEscrituracao {
         if (existente.isPresent()) {
             return conferirRepeticao(existente.get(), dados);
         }
-        dados.validarRecebimento(sacador.inicioOperacao(), LocalDate.now(ZoneOffset.UTC));
-        insercao.inserirSeAusente(sacador, chave.valor(), dados);
+        var recebidoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        dados.validarRecebimento(sacador.inicioOperacao(), LocalDate.ofInstant(recebidoEm, ZoneOffset.UTC));
+        insercao.inserirSeAusente(sacador, chave.valor(), dados, recebidoEm);
         return conferirRepeticao(processamentos.findBySacadorIdAndOperacaoAndChaveIdempotencia(
                 sacador.id(), ProcessamentoEscrituracao.OPERACAO, chave.valor()).orElseThrow(), dados);
     }

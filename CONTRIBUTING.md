@@ -12,7 +12,7 @@ branches permanentes `develop`, `release` ou `hotfix`.
 2. Implemente somente a entrega, respeitando `AGENTS.md`, ADRs e os contratos.
    Use commits pequenos e coerentes, com Conventional Commits (`feat:`, `fix:`,
    `test:`, `docs:`, `ci:`).
-3. Execute a validação local com Java 21 e Docker disponíveis:
+3. Valide conforme o escopo e o risco, seguindo o `AGENTS.md`. Para alterações exclusivamente documentais, revise conteúdo, referências, diagramas afetados e diff. Para o build completo local, com Java 21 e Docker disponíveis:
 
    ```powershell
    .\gradlew.bat clean build --console=plain
@@ -23,10 +23,15 @@ branches permanentes `develop`, `release` ou `hotfix`.
    Em Linux, utilize `./gradlew clean build --no-daemon --console=plain`.
 4. Publique a feature branch e abra um Pull Request direcionado à `main`, quando
    autorizado. Descreva problema, alteração, validações e limitações reais.
+   Na solicitação de revisão, registre o impacto arquitetural, os ADRs, documentos
+   e diagramas revisados, as páginas da Wiki afetadas e seu estado, as evidências
+   de testes, as limitações conhecidas e as pendências de publicação. Use a
+   [Definition of Done](docs/roadmap.md#critérios-de-conclusão) e justifique os itens
+   não aplicáveis. A publicação da Wiki exige autorização própria.
 5. Aguarde o CI, o Code Review e o aceite técnico. Corrija as falhas e mantenha o
    PR atualizado. Antes de integrar, o CI deve passar para a revisão atual.
-6. Após aprovação, realize o merge e exclua a feature branch. Atualize sua base
-   local antes de iniciar a próxima entrega.
+6. Após aprovação e autorização, realize o merge. Trate a exclusão da feature
+   branch e a atualização da base local conforme o escopo autorizado.
 
 Nunca versione credenciais, PATs, Bearers, arquivos `.env`, dumps ou relatórios gerados.
 
@@ -48,6 +53,8 @@ O build executa `./gradlew clean build --no-daemon --console=plain`, com limite
 de 20 minutos para o job. Suítes, testes HTTP, persistência, segurança, OpenAPI,
 worker e observabilidade participam do build completo. A quantidade de testes
 pode evoluir: não é uma condição fixa de aprovação.
+O mesmo job executa os casos PromQL. As entradas e o procedimento de validação
+estão no [guia de observabilidade](docs/observabilidade.md#slis-e-metas-experimentais).
 
 Ao final, mesmo após falha, o workflow tenta gerar um resumo numérico dos XMLs
 JUnit e publicar o artefato **relatorios-testes**, retido por sete dias:
@@ -65,16 +72,11 @@ As permissões do token são apenas `contents: read`. O checkout não persiste
 credenciais; não usamos `pull_request_target`, segredos de produção, deploy ou
 publicação de releases. Execuções obsoletas da mesma referência/PR são canceladas.
 
-## Primeira validação no GitHub
+## Validação no GitHub
 
-A implementação local não comprova execução em Linux ou no GitHub. Após publicar
-a branch e abrir o primeiro PR com autorização, confira o runner, validação do
-Wrapper, Docker/download da imagem, as duas JVMs, OTLP, encerramento dos recursos,
-resumo JUnit e artefatos em sucesso/falha. Um build Windows aprovado não comprova
-esses comportamentos no runner Linux.
-
-Após uma execução real validada, configure nas regras de `main` a exigência de
-PR, revisão e do status check **Build e testes**. Esse check será obrigatório
-quando a regra estiver configurada; o YAML, isoladamente, não bloqueia merges.
-Regras de proteção e permissões do repositório são configuração separada.
-O badge só deve ser acrescentado após publicação e comprovação do workflow.
+Antes do merge, confira a aprovação de Code Review e o check obrigatório
+**Build e testes** da revisão candidata. Para revisar evidências ou diagnosticar
+falhas, consulte as etapas de validação do Wrapper, Docker, build e PromQL,
+o resumo JUnit e os relatórios retidos. Registre separadamente o CI pós-merge,
+a publicação no GHCR e o deployment quando aplicáveis. O
+[roadmap](docs/roadmap.md#estado-atual) reúne os marcos e suas evidências.

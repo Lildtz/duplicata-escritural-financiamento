@@ -1,0 +1,269 @@
+# Arquitetura da plataforma
+
+As visões seguem os níveis do [C4 Model](https://c4model.com/diagrams).
+O contexto descreve sistemas e participantes, os containers representam
+unidades executáveis ou de dados e os componentes descrevem partes
+internas. A implantação mostra onde as unidades são executadas.
+Os diagramas usam Mermaid em Markdown e complementam os
+[ADRs](adr/README.md) e o [roadmap](roadmap.md). Para as relações de negócio e as estruturas persistidas, consulte o [mapa de domínio e os ERDs](modelo-de-dominio-e-dados.md).
+
+## Contexto do sistema
+
+Nível C4 System Context · **As-Is e visão futura** · As setas contínuas
+mostram interações existentes. As tracejadas indicam integrações planejadas.
+O Sacado é representado nos fatos da duplicata.
+
+```mermaid
+flowchart TB
+    accTitle: Contexto do financiamento de duplicatas escriturais
+    sacador["Sacador"] -->|"REST local · escrituração, aceite, recusa e Opt-out"| sig["Signatária simulada<br/>Escrituração, Registro e Agenda"]
+    fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
+    banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
+    banco -.->|"REST/HTTPS RDE futuro"| sig
+    agente["Planejado · agente de IA financiador"] -.->|"MCP de financiamento"| banco
+    agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
+    mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
+```
+
+O participante identificado como Financiador no fluxo RDE usa as rotas
+locais da Signatária. A integração atual do Banco DUP usa REST legado.
+O Sacador se manifesta sobre o Opt-in e pode solicitar Opt-out. O
+Financiador informa o Opt-in, também pode solicitar Opt-out e solicita
+ou consulta a Agenda. As duas instituições preservam seus próprios dados,
+estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
+[ADR 0003](adr/0003-consolidacao-papeis-signataria.md) ·
+[ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md)
+
+## Containers atuais
+
+Nível C4 Containers · **As-Is** · Baseline integrada à main pelo PR #15. As setas indicam
+uso pelo chamador. Os dois JARs Spring Boot são executáveis. O worker
+de cada capacidade da Signatária é ativado por configuração dentro do
+mesmo processo.
+
+```mermaid
+flowchart TB
+    accTitle: Containers atuais do Banco DUP e da Signatária
+    subgraph banco["Banco DUP"]
+        dup["Financiamento API<br/>Spring Boot · JAR"]
+    end
+    subgraph signataria["Signatária simulada"]
+        sig["Signatária API<br/>Spring Boot · JAR<br/>HTTP e agendadores locais"]
+        pg[("PostgreSQL<br/>schema escrituradora · V1 a V9")]
+        sig -->|"JDBC"| pg
+    end
+    dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
+```
+
+O Banco DUP usa modelos próprios e o adapter legado via `RestClient`.
+A Signatária já expõe o subconjunto RDE de Opt-in, Opt-out e Agenda
+Online no perfil `local`. O consumo dessas rotas pelo futuro adapter
+RDE do Banco DUP é uma evolução separada. Esta visão registra somente
+os executáveis e o banco efetivamente usados. [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
+[Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
+
+## Containers alvo
+
+Nível C4 Containers · **To-Be** · Horizonte de médio prazo. **E** marca
+unidade existente, **P** marca entrega planejada e **C** marca evolução
+condicionada a um caso de uso ou aceite específico. Uma API existente
+pode ganhar configuração de papel no futuro. Worker representa um
+runtime do mesmo artefato no primeiro incremento de separação.
+
+```mermaid
+flowchart TB
+    accTitle: Containers alvo com mensageria isolada por instituição
+    subgraph banco["Banco DUP"]
+        ba["E · Banco DUP API"]
+        bw["C · Papel Worker"]
+        br["P · Adaptador RDE<br/>componente interno"]
+        bp[("C · PostgreSQL próprio")]
+        bk[("C · Kafka próprio")]
+        ba -->|"chamada interna"| br
+        bw -->|"chamada interna"| br
+        ba -.->|"JDBC futuro"| bp
+        bw -.->|"JDBC futuro"| bp
+        bw -.->|"publicação interna"| bk
+        bk -.->|"consumo Kafka"| bw
+    end
+    subgraph signataria["Signatária simulada"]
+        sa["E · Signatária API"]
+        sw["P · Papel Worker e relay"]
+        sp[("E · PostgreSQL próprio<br/>P · Outbox dentro da base")]
+        sk[("P · Kafka próprio")]
+        sa -->|"JDBC · comando e Outbox"| sp
+        sw -->|"JDBC · relay e execução"| sp
+        sw -->|"publicação Kafka"| sk
+        sk -->|"consumo Kafka"| sw
+    end
+    subgraph ia["Capacidades futuras"]
+        agente["P · Agente de IA financiador"]
+        mcp["P · MCP de financiamento"]
+        regulacao["P · Regulation MCP Server"]
+        agente -.->|"MCP"| mcp
+        agente -.->|"MCP"| regulacao
+    end
+    mcp -.->|"API do Banco DUP"| ba
+    regulacao -.->|"consulta a fontes oficiais"| fontes["Documentação pública"]
+    br -->|"REST/HTTPS RDE"| sa
+    classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
+    class ba,sa,sp existente
+    class br,sw,sk,agente,mcp,regulacao planejado
+    class bw,bp,bk condicionado
+```
+
+A Outbox é armazenamento transacional no PostgreSQL da Signatária.
+O relay publica no Kafka da Signatária. O PostgreSQL e o Kafka próprios
+do Banco DUP estão planejados sob a condição de uma jornada financeira
+durável. As capacidades MCP e de IA permanecem planejadas. Regras
+financeiras e decisões efetivas ficam no código determinístico do Banco.
+[ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
+[ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) ·
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
+## Componentes internos
+
+Nível C4 Components · **As-Is** · As setas representam chamadas,
+dependências de código ou colaboração entre componentes na instituição
+indicada. São capacidades e componentes lógicos dos dois executáveis.
+O Gradle mantém um subprojeto por executável.
+
+### Banco DUP
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 36
+---
+flowchart TB
+    accTitle: Componentes de financiamento no Banco DUP
+    subgraph banco["Banco DUP · financiamento-api"]
+        concentracao["Concentração<br/>nominal"] --> elegibilidade["Elegibilidade"]
+        concentracao --> agendas["Histórico<br/>de Agendas"]
+        elegibilidade --> consulta["Consulta<br/>autorizada"]
+        agendas -->|"modelos"| consulta
+        consulta --> porta["Porta<br/>GatewayRegistradora"]
+        adapter["Adapter HTTP<br/>RestClient"] -.->|"implementa"| porta
+        liquidacoes["Histórico de<br/>liquidações"]
+        exposicao["Exposição<br/>de crédito"]
+    end
+    adapter -->|"REST legado local"| externa["Signatária · API externa"]
+```
+
+Liquidações e exposição avaliam posições simuladas próprias. A consulta
+mantém falhas tipadas e o isolamento do modelo do Banco. O adapter
+`GatewayRegistradoraHttp` implementa a porta. [Contrato e adapter](autorizacao-consulta.md) ·
+[ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
+
+### Signatária
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 36
+---
+flowchart TB
+    accTitle: Componentes de escrituração e registro na Signatária
+    subgraph signataria["Signatária · signataria-api"]
+        agenda["Agenda<br/>e fotografia"] -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
+        agenda -->|"projeta fatos da emissão"| escritura["Escrituração<br/>e cadastro"]
+        agenda -->|"consulta catálogo de evidências"| disponibilidade["Disponibilidade"]
+        opt -->|"cadastro"| escritura
+        disponibilidade -.->|"depende do tipo Cnpj"| escritura
+        legado["Consulta<br/>legada"] -->|"projeção"| escritura
+    end
+```
+
+O worker da Agenda coordena as chamadas à Escrituração e ao catálogo
+simulado de Disponibilidade e aplica a regra de pertença à fotografia.
+A seta tracejada representa dependência de código no tipo `Cnpj`. A
+Disponibilidade usa referências de identidade ao consultar seu catálogo.
+A colaboração com Opt-in ocorre na mesma transação PostgreSQL, inclusive
+sob Opt-out concorrente. A Carteira lógica é referenciada pela Agenda na
+main. A projeção nominal da 5.4.6.2 permanece implementada somente na
+feature local. [Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
+## Implantação local
+
+Nível C4 Deployment · **As-Is** · O Compose base provisiona PostgreSQL.
+O Compose opcional de monitoramento provisiona Prometheus e Grafana
+numa rede bridge própria. As aplicações são mostradas como processos no
+host, conforme o roteiro local. As imagens publicadas também podem ser
+executadas separadamente. As setas mostram o início da conexão.
+
+```mermaid
+flowchart TB
+    accTitle: Implantação local atual com dois projetos Docker Compose
+    subgraph host["Host · aplicações executadas fora dos dois Compose"]
+        ba["Banco DUP · JVM · 8080"]
+        sa["Signatária · JVM · 8081"]
+        ba -->|"HTTP REST legado"| sa
+    end
+    subgraph base["Compose base · rede padrão"]
+        pg[("postgres-escrituradora<br/>volume persistente")]
+    end
+    subgraph obs["Compose opcional · rede monitoramento"]
+        prom["Prometheus"]
+        gra["Grafana"]
+        gra -->|"HTTP · datasource"| prom
+    end
+    sa -->|"JDBC · porta publicada 5432 por padrão"| pg
+    prom -->|"HTTP · métricas via host.docker.internal"| ba
+    prom -->|"HTTP · métricas via host.docker.internal"| sa
+```
+
+[Roteiro local](../infra/local/README.md) · [Compose base](../infra/local/docker-compose.yml) ·
+[Compose de monitoramento](../infra/local/docker-compose.monitoramento.yml) ·
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
+## Implantação futura
+
+Nível C4 Deployment · **To-Be** · Primeiro alvo após o piloto. As redes
+são fronteiras conceituais, ainda sem provisionamento. A etapa inicial
+de Kafka da Signatária pode operar no executável combinado. O diagrama
+mostra a etapa seguinte, com escalabilidade por papel e observabilidade
+por instituição. O PostgreSQL e o Kafka próprios do Banco DUP ficam
+condicionados a um caso de uso durável.
+
+```mermaid
+flowchart TB
+    accTitle: Implantação futura com redes institucionais independentes
+    subgraph banco["Rede do Banco DUP"]
+        b["Banco DUP API<br/>worker condicionado"]
+        bo["Observabilidade própria"]
+        bi[("PostgreSQL e Kafka próprios<br/>condicionados")]
+        bo -.->|"métricas"| b
+        b -.->|"JDBC e Kafka quando adotados"| bi
+    end
+    subgraph sig["Rede da Signatária"]
+        a["API Signatária"]
+        w["Worker e relay<br/>mesma imagem, outro papel"]
+        p[("PostgreSQL<br/>processamentos e Outbox")]
+        k[("Kafka interno")]
+        so["Observabilidade própria"]
+        a -->|"JDBC"| p
+        w -->|"JDBC"| p
+        w <-->|"publicação e consumo Kafka"| k
+        so -.->|"métricas"| a
+        so -.->|"métricas"| w
+    end
+    b -->|"REST/HTTPS RDE · endpoint externo"| a
+```
+
+Os papéis da Signatária compartilham a base da própria instituição e
+validam o mesmo schema. Migrations têm um responsável único de
+implantação. Readiness, liveness, pools e drenagem serão verificados
+por papel antes de promover a separação.
+[ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+
+## Diagramas na Wiki
+
+A exibição dos novos blocos Mermaid na Wiki está preparada e depende da publicação autorizada. Os blocos preparados para a renderização Mermaid do GitHub são cópias do Markdown versionado, identificadas com a origem e acompanhadas do link para a seção correspondente. Ao atualizar a Wiki, copie o bloco integral da versão integrada à `main` e confira a igualdade antes da publicação autorizada. As sequências e os ERDs completos permanecem nos guias técnicos. [Renderização de diagramas no GitHub](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)

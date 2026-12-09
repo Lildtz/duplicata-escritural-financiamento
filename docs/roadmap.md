@@ -4,9 +4,11 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 08/12/2026.
+**Última atualização de referência:** 09/12/2026.
 
 ## Estado atual
+
+**Agenda Online (5.4.5) integrada à `main`.** O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14) integrou quatro rotas locais e a migration V9 em `68b937e`. O IUD simulado da V8 permanece integrado. O marco da Agenda registra 1.054 testes Java, seis casos PromQL e publicação das duas imagens no GHCR. [Detalhes e evidências da 5.4.5](#agenda-online-integrada--545)
 
 **Entrega 4.4 — integrada à `main` pelo [PR #3](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/3), merge `42be1338dce4cf305318779ce7ccf54b5bbd1796`, com [CI pós-merge aprovado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/44280078489): 324 testes Gradle e seis testes PromQL.** A 4.3 permanece integrada em `482b7f5`, com proteção da `main` ativa; a 4.2 em `54357e8`, a 4.1 em `03290c8` e a 3.4 em `27e950e`.
 
@@ -50,6 +52,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.2   | Diretrizes de aderência contratual à B3   | Concluída e integrada pelo PR #12 em `2ad3936` |
 | 5.4.3   | Opt-in e Opt-out RDE                     | Concluída e integrada pelo PR #12 em `2ad3936`. Sete endpoints locais |
 | 5.4.4   | Identificador Único da Duplicata          | Concluída e integrada pelo PR #12 em `2ad3936`. IUD simulado e V8 |
+| 5.4.5   | Agenda Online                            | Integrada pelo PR #14 em `68b937e`. Fotografia durável, quatro rotas locais e V9 |
 
 ---
 
@@ -101,7 +104,7 @@ Capacidades implementadas:
 - Persistência dos resultados.
 - Habilitação explícita do agendador.
 
-**Limitação:** a criação local não equivale a Registro regulatório, geração de IUD ou confirmação de disponibilidade financeira.
+Na Entrega 2, a criação local ainda não atribuía IUD. A V8 acrescentou a identidade escritural simulada na 5.4.4. A Escrituração local mantém escopo simulado e a criação da Duplicata, por si só, não comprova disponibilidade financeira.
 
 ## Entrega 3 — Consulta autorizada de recebíveis
 
@@ -773,12 +776,22 @@ digests abaixo. A implantação remota permanece postergada.
 | `ghcr.io/lildtz/duplicata-escritural-financiamento-api` | `sha256:f4fab7a102dd1a28ca8bd115f09cdff2059daa9321871951bab5ad5169b1b983` |
 | `ghcr.io/lildtz/duplicata-escritural-signataria-api` | `sha256:b6c1b16ceb5f6628a5a77ab1d822cd677fd27e403e4b12a93f032a4eac73cdc6` |
 
+### Agenda Online integrada — 5.4.5
+
+A 5.4.5.1 especificou o recorte contratual e arquitetural. As entregas 5.4.5.2 a 5.4.5.4 foram integradas à `main` pelo [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14), no merge `68b937ede4d53db93b644bc2355a9bd3df7b79b6`. A V9 persiste o comando e os itens da fotografia da Agenda. A V8 continua responsável pelo IUD simulado, com os UUIDs legados preservados.
+
+O contrato local disponibiliza solicitação, acompanhamento, listagem e detalhe. O processamento e as leituras protegidas dependem da concessão original, com revalidação transacional coordenada com Opt-out. O detalhe expõe a referência lógica da Carteira da Agenda. As consultas financeiras de Carteira e Unidades permanecem fora desse recorte. [Contrato, materialização e autorização](agenda-online.md)
+
+- **CI pós-merge.** 1.054 testes Java e seis casos PromQL aprovados no marco da Agenda. [Build e testes](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48310824235)
+- **Publicação.** Duas imagens publicadas no GHCR para o merge do PR #14. O deployment remoto permanece postergado. [Publicar imagens](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48311586864)
+
 ### Próximos incrementos da 5.4
 
 | Frente | Escopo e situação |
 | --- | --- |
-| 5.4.5 e 5.4.6 — Agenda Online, Carteiras, Unidades e disponibilidade | Próximos incrementos da Signatária. A 5.4.5.1 produziu a especificação contratual e arquitetural em atividade somente de leitura. A especificação aguarda revisão arquitetural e autorização de implementação. A 5.4.6 abrange Carteiras, Unidades e a projeção de disponibilidade. |
-| 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | Planejados após as capacidades da Signatária. O adapter prepara o consumo pela fronteira de integração do Banco DUP. A integração vertical verifica a jornada e encerra a 5.4. |
+| Correção temporal da Escrituração | Futura atividade independente, antes da 5.4.6.3. A incorporação da decisão temporal e de suas referências à `main` acompanha a correção. |
+| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | A projeção estrutural da 5.4.6.2 está versionada somente na feature local. A 5.4.6.3, de evidências financeiras e enriquecimento da fotografia, depende da correção temporal. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado. A integração da 5.4.6 sucede esses aceites. |
+| 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
 
 ## Evoluções previstas
 
@@ -806,11 +819,9 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Eventos e consistência distribuída
 
-- Eventos relevantes de domínio.
-- Kafka e consumidores.
-- Transactional Outbox.
-- Tratamento de duplicidade.
-- Reprocessamento e consistência eventual.
+- Após a 5.4.6, piloto de Kafka exclusivamente interno à Signatária, com Escrituração, Transactional Outbox por polling, entrega at-least-once e idempotência dos efeitos. O PostgreSQL permanece autoridade de processamento e de retentativas de negócio. A autoridade temporal da coordenação distribuída requer decisão antes de operar publishers e consumers distribuídos.
+- Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
+- A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
 ### MCP Server
 
@@ -843,16 +854,44 @@ O agente não será responsável pelos cálculos financeiros críticos.
 
 ## Critérios de conclusão
 
-Uma entrega somente deverá ser marcada como concluída após:
+Esta é a Definition of Done das entregas. Aplique os critérios pertinentes ao risco e ao escopo e registre a evidência na revisão da entrega. Uma divergência documental relevante impede marcar a entrega como concluída.
 
-1. Implementação do escopo aprovado.
-2. Code Review concluído.
-3. Build e testes relevantes aprovados.
-4. Validação dos critérios de aceite.
-5. Documentação atualizada.
-6. Commit correspondente versionado.
+### Implementação
 
-Os estados deste roadmap devem acompanhar o código e as validações, e não apenas o planejamento.
+- O escopo aprovado e os critérios de aceite foram atendidos.
+- Os contratos foram preservados ou evoluíram conforme autorização.
+- As garantias de domínio e segurança foram preservadas.
+- O diff contém somente alterações autorizadas.
+
+### Qualidade de engenharia
+
+- Build e testes relevantes passaram, com cobertura proporcional ao risco.
+- Cenários de falha e concorrência foram avaliados quando aplicáveis.
+- O Code Review foi concluído e as evidências foram registradas.
+- A entrega está livre de regressões conhecidas.
+
+### Documentação e arquitetura
+
+- [ ] A documentação representa o comportamento implementado.
+- [ ] Decisões arquiteturais relevantes possuem ADR aprovado.
+- [ ] O índice de ADRs está atualizado, quando aplicável.
+- [ ] As páginas impactadas da Wiki foram atualizadas ou possuem atualização preparada conforme o fluxo autorizado.
+- [ ] Os diagramas existentes continuam corretos.
+- [ ] Novos diagramas foram incluídos quando agregam compreensão.
+- [ ] O README foi atualizado, quando necessário.
+- [ ] O roadmap representa corretamente o estado da entrega.
+- [ ] Os contratos e exemplos estão atualizados.
+- [ ] As fontes regulatórias utilizadas estão identificadas.
+- [ ] As limitações e os trade-offs estão documentados.
+- [ ] Não existe divergência conhecida entre código e documentação.
+
+### Governança
+
+- O diff foi integralmente revisado e a baseline Git foi preservada conforme o escopo.
+- As autorizações de cada operação foram respeitadas. O commit da entrega foi versionado quando autorizado.
+- Limitações e itens não aplicáveis foram registrados com justificativa.
+- As evidências distinguem validação local, CI, merge, publicação no GHCR, deployment e publicação documental.
+- Atualização de Wiki preparada e aguardando publicação autorizada tem estado explícito, com referência à base e ao conteúdo a publicar.
 
 ## Princípios de engenharia
 

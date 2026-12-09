@@ -34,7 +34,9 @@ public class SegurancaEscrituracao {
     private static final RequestMatcher RDE_FINANCIADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.POST, INFORME),
             CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_FINANCIADOR),
             CAMINHOS.matcher(HttpMethod.POST, RotasAgenda.AGENDAS), CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.AGENDAS),
-            CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.ACOMPANHAMENTO), CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.DETALHE));
+            CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.ACOMPANHAMENTO), CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.DETALHE),
+            CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.CARTEIRA),
+            CAMINHOS.matcher(HttpMethod.GET, RotasAgenda.DUPLICATAS_CARTEIRA));
     private static final RequestMatcher RDE_SACADOR = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, DETALHE),
             CAMINHOS.matcher(HttpMethod.PATCH, ACEITE), CAMINHOS.matcher(HttpMethod.PATCH, OPT_OUT_SACADOR));
     private static final RequestMatcher RDE_AMBOS = new OrRequestMatcher(CAMINHOS.matcher(HttpMethod.GET, LISTA),

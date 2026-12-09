@@ -53,6 +53,10 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.3   | Opt-in e Opt-out RDE                     | Concluída e integrada pelo PR #12 em `2ad3936`. Sete endpoints locais |
 | 5.4.4   | Identificador Único da Duplicata          | Concluída e integrada pelo PR #12 em `2ad3936`. IUD simulado e V8 |
 | 5.4.5   | Agenda Online                            | Integrada pelo PR #14 em `68b937e`. Fotografia durável, quatro rotas locais e V9 |
+| 5.4.6.1 | Especificação das consultas financeiras  | Concluída e aprovada arquiteturalmente |
+| 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Projeção nominal por Carteira e Unidade representada. Implementação inicial em `eb0f666` |
+| 5.4.6.3 | Evidências financeiras da Agenda | Aprovada em Code Review. V10 e consulta interna por Carteira e Unidade representada |
+| 5.4.6.4 | Consultas HTTP locais da Carteira | Aprovada em Code Review. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
 
 ---
 
@@ -785,12 +789,73 @@ O contrato local disponibiliza solicitação, acompanhamento, listagem e detalhe
 - **CI pós-merge.** 1.054 testes Java e seis casos PromQL aprovados no marco da Agenda. [Build e testes](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48310824235)
 - **Publicação.** Duas imagens publicadas no GHCR para o merge do PR #14. O deployment remoto permanece postergado. [Publicar imagens](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48311586864)
 
+### Projeção estrutural de Carteira e Unidades — 5.4.6.2
+
+A implementação original da 5.4.6.2 foi versionada em `eb0f66634c3be1b3ea349e024a8e2d37b13eab30`
+na branch `feat/consultas-carteira-rde`. A consulta interna usa a fotografia
+da Agenda, preserva a autorização pelo Opt-in original e oferece totais
+nominais, agrupamento por estabelecimento e vencimento e busca por IUD.
+O aceite original registrou 1.059 testes Java, seis casos PromQL e a regressão
+V8 → V9.
+[Projeção estrutural](agenda-online.md#projeção-estrutural-da-carteira-e-unidades)
+
+Na reconciliação local com a `main`, o clean build aprovou 1.069 testes Java e a validação PromQL aprovou seis casos.
+
+### Evidências financeiras e fotografia da Agenda — 5.4.6.3
+
+A V10 registra a versão financeira no processamento e preserva um documento
+tipado por item na transação de conclusão. A consulta interna distingue
+fotografias legadas, medidas comprovadas, desconhecidas e contraditórias,
+além de erros de persistência. O saldo é explícito e independente do nominal.
+Os efeitos exigem cobertura, alocação e consolidação atestadas pela fonte.
+A Carteira e as Unidades representadas divulgam totais internos somente
+quando há cobertura integral para a medida. A 5.4.6.2 mantém sua consulta
+nominal.
+
+**Validação local.** O clean build aprovou 1.089 testes Java, com 497 no
+Banco DUP e 592 na Signatária, e os seis casos PromQL passaram. Os testes
+com PostgreSQL real verificaram a evolução V9 → V10 com dados legados,
+o rollback da fotografia e do marcador, os dois fluxos de concorrência
+com Opt-out e a imutabilidade após alteração do catálogo. Os casos
+financeiros também cobriram pertença indeterminada, montantes sobrepostos
+e suficiência por medida.
+
+**Validação local das correções de revisão.** O clean build aprovou
+1.100 testes Java e a validação PromQL aprovou seis casos. A suíte
+focada aprovou 130 testes, incluindo os oito casos que reproduziram
+falhas de coerência dos consolidados e de integridade na leitura.
+
+A implementação foi aprovada em Code Review na feature `feat/consultas-carteira-rde`.
+A 5.4.6.4 reaproveita a fotografia financeira no subconjunto HTTP local.
+[Fotografia financeira](agenda-online.md#fotografia-financeira) ·
+[ADR 0008](adr/0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
+
+### Consultas HTTP locais da Carteira — 5.4.6.4
+
+A Signatária expõe no perfil `local` o resumo da Carteira e a busca de Duplicata por IUD
+com totais da Unidade representada. As duas rotas compõem dados nominais
+e financeiros na transação protegida pelo Opt-in original. O subconjunto
+adota os §§ 8.2.4–8.2.5 do Manual de Operações B3 v5.1 como referência
+e expõe medidas de principal com nomes próprios. Preserva V1 a V10 e
+os contratos anteriores. O adapter do Banco DUP pertence à 5.4.7.
+
+**Validação local.** O clean build aprovou 1.107 testes Java, com 497 no
+Banco DUP e 610 na Signatária. Passaram também os seis casos PromQL e
+97 testes focados. As suítes com PostgreSQL real verificaram o OpenAPI,
+as seis rotas da Agenda, os estados financeiros, a paginação vazia e
+a concorrência entre as novas consultas e o Opt-out.
+
+As propostas de **Arquitetura**, **Capacidades e contratos**, **Fluxo da duplicata**
+e **Estado e roadmap** partem da Wiki em `692211d`. Sua publicação exige
+a integração da capacidade e autorização específica.
+[Consultas de Carteira](agenda-online.md#consultas-de-carteira) ·
+[ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
+
 ### Próximos incrementos da 5.4
 
 | Frente | Escopo e situação |
 | --- | --- |
-| Correção temporal da Escrituração | Implementação validada localmente conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). O aceite e a integração precedem a 5.4.6.3. |
-| 5.4.6 — Consultas de Carteira, Unidades e disponibilidade | A projeção estrutural da 5.4.6.2 está versionada somente na feature local. A 5.4.6.3, de evidências financeiras e enriquecimento da fotografia, depende da correção temporal. A 5.4.6.4, de transporte HTTP e validação vertical, depende do modelo financeiro validado. A integração da 5.4.6 sucede esses aceites. |
+| Correção temporal da Escrituração | Integrada pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). |
 | 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
 
 #### Correção temporal da Escrituração
@@ -802,6 +867,8 @@ A implementação usa o `Clock` injetado na admissão e nas decisões operaciona
 Os testes com PostgreSQL real cobrem desvios de relógio de ±9 ms, a seleção 1 ns antes do agendamento, na igualdade e 1 ns depois, e a expiração e recuperação no limite. A suíte focada também verifica retentativas, reservas obsoletas, idempotência, data comercial, JSON legado e a evolução V8 → V9.
 
 Evidências locais da correção no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). Antes da mudança, 8 dos 20 casos executados falharam como esperado. Após a mudança, os 57 testes focados, os 1.064 testes do build completo e os 6 casos PromQL passaram. A autoridade temporal distribuída segue em aberto.
+
+A correção foi integrada à `main` no [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), no merge `d254d895770de54e21e5265928b959ac44110514`. O build completo e os seis casos PromQL passaram no [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48369557102), e as duas imagens foram publicadas no [GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48370264063).
 
 ## Evoluções previstas
 
@@ -829,8 +896,8 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Eventos e consistência distribuída
 
-- Após a 5.4.6, piloto de Kafka exclusivamente interno à Signatária, com Escrituração, Transactional Outbox por polling, entrega at-least-once e idempotência dos efeitos. O PostgreSQL permanece autoridade de processamento e de retentativas de negócio. A autoridade temporal da coordenação distribuída requer decisão antes de operar publishers e consumers distribuídos.
-- Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
+- Após a 5.4.6, piloto de Kafka exclusivamente interno à Signatária, com Escrituração, Transactional Outbox por polling, entrega at-least-once e idempotência dos efeitos. O PostgreSQL permanece autoridade de processamento e de retentativas de negócio. O aceite do piloto cobre atomicidade, redelivery, falhas entre ACK e marcação ou entre commit e offset, além da continuidade do REST durante indisponibilidade do disparo Kafka. A autoridade temporal da coordenação distribuída requer decisão antes de operar publishers e consumers distribuídos.
+- Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. O aceite por papel cobre pools e concorrência limitados, readiness, liveness, backpressure, drenagem e recuperação. A validação inclui um responsável pelas migrations, coexistência de versões e coordenação Agenda–Opt-out. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
 O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) formaliza as fronteiras institucionais. O [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) detalha o piloto e o [ADR 0007](adr/0007-topologia-operacional-api-worker.md) descreve os critérios para os papéis e as condições de revisão antes de avaliar artefatos distintos.
@@ -838,6 +905,9 @@ O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) forma
 ### MCP Server
 
 **Componente previsto:** `duplicata-escritural-financiamento-mcp`
+
+Introdução após casos de uso financeiros verificáveis, com revisão e
+autorização próprias.
 
 - Exposição de capacidades de negócio como ferramentas MCP.
 - Consultas de informações e simulações.

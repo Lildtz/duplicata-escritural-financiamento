@@ -25,6 +25,8 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.MedidaFinanceira;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.MedidaFinanceira.Motivo;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Diagnostico;
@@ -38,7 +40,19 @@ import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.Ev
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.SituacaoDuplicata;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.SituacaoPagamento;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Alocacao;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Alvo;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Base;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Cobertura;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Consolidado;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Declaracao;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Efeito;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Escopo;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.TipoEfeito;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.Valor;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestrutura.CatalogoDisponibilidadeSimulado;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.AnuenciaOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
@@ -55,6 +69,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -64,6 +79,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -136,6 +152,202 @@ class ProcessamentoAgendaTests {
                 + "escrituradora.duplicata, escrituradora.sacador").update();
         matriz = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
         optIn = aprovar("agenda-principal");
+    }
+
+    @Test
+    void congelaEvidenciasEAgregaPorMedidaSemPublicarSubtotal() {
+        var completo = escriturar(matriz, "completo");
+        var incompleto = escriturar(matriz, "incompleto", VENCIMENTO.plusDays(1), "40", "12ABC34501DE35");
+        cadastrar(evidencia(completo, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+        cadastrar(evidencia(incompleto, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+        cadastrarFinanceira(completo, "150.01", List.of(), "0", "0");
+
+        var antiga = solicitar();
+        worker.processarProximo();
+        var fotografia = financeira(antiga);
+        assertThat(fotografia.legada()).isFalse();
+        assertThat(fotografia.unidadesRepresentadas()).hasSize(2);
+        assertThat(fotografia.unidadesRepresentadas().getFirst().totais().saldoRemanescente().medida().valor())
+                .isEqualByComparingTo("150.01");
+        assertThat(fotografia.totais().saldoRemanescente()).isEqualTo(new CarteiraFinanceira.Total(
+                MedidaFinanceira.desconhecido(Motivo.ITENS_INSUFICIENTES), 1, 1, 0));
+        var evidencias = fotografia.unidadesRepresentadas().stream().flatMap(unidade -> unidade.itens().stream()).toList();
+        assertThat(evidencias.getFirst().evidencia().proveniencia().duplicata()).isEqualTo(referencia(completo));
+        assertThat(evidencias.getLast().evidencia().saldoRemanescente().motivo()).isEqualTo(Motivo.EVIDENCIA_AUSENTE);
+        assertThat(servico.consultarCarteiraNominal(FINANCIADOR, antiga.referencias().agenda(), antiga.referencias().carteira())
+                .orElseThrow().valorNominalTotal()).isEqualByComparingTo("140");
+
+        cadastrarFinanceira(completo, "160.02", List.of(), "0", "0");
+        cadastrarFinanceira(incompleto, "19.01", List.of(), "0", "0");
+        var nova = solicitar();
+        worker.processarProximo();
+        assertThat(financeira(nova).totais().saldoRemanescente().medida().valor()).isEqualByComparingTo("179.03");
+        assertThat(financeira(antiga)).isEqualTo(fotografia);
+    }
+
+    @Test
+    void limitaAlocacoesDaMesmaUnidadeAoAlcanceComprovadoDoEfeito() {
+        var primeira = escriturar(matriz, "unidade-1");
+        var segunda = escriturar(matriz, "unidade-2");
+        var alvo = new Alvo(Escopo.UNIDADE, null, matriz.cnpj().valor(), "12ABC34501DE35", VENCIMENTO);
+        for (var duplicata : List.of(primeira, segunda)) {
+            cadastrar(evidencia(duplicata, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+            var efeito = new Efeito("efeito-unitario", TipoEfeito.COMPROMETIMENTO, alvo,
+                    AGORA.minusSeconds(60), FIM, valor("60"),
+                    new Alocacao(duplicata.id(), duplicata.escrituradaEm(), FIM, valor("40")));
+            cadastrarFinanceira(duplicata, "100", List.of(efeito), "40", "40");
+        }
+
+        var comando = solicitar();
+        worker.processarProximo();
+        var fotografia = financeira(comando);
+        assertThat(fotografia.unidadesRepresentadas()).hasSize(1);
+        assertThat(fotografia.totais().saldoRemanescente().medida().valor()).isEqualByComparingTo("200");
+        assertThat(fotografia.totais().comprometimento().itensContraditorios()).isEqualTo(2);
+        assertThat(fotografia.totais().conjuntoEfeitos().medida().valor()).isNull();
+        assertThat(fotografia.unidadesRepresentadas().getFirst().totais()).isEqualTo(fotografia.totais());
+
+        jdbc.sql("""
+                UPDATE escrituradora.item_agenda
+                SET evidencia_financeira = jsonb_set(jsonb_set(evidencia_financeira,
+                    '{comprometimento}', '{"estado":"COMPROVADO","valor":40,"motivo":null}'),
+                    '{conjuntoEfeitos}', '{"estado":"COMPROVADO","valor":40,"motivo":null}')
+                WHERE processamento_id = :id AND duplicata_id = :duplicata
+                """).param("id", comando.id()).param("duplicata", primeira.id()).update();
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "QUITACAO", "PAGAMENTO_CATEGORICO", "EFEITO_CATEGORICO", "CONSOLIDADOS" })
+    void rejeitaDocumentoEstruturalmenteValidoComProvasIncompativeis(String caso) {
+        var membro = escriturar(matriz, "membro");
+        cadastrar(evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+        var alvo = new Alvo(Escopo.DUPLICATA, membro.id(), matriz.cnpj().valor(), null, null);
+        var efeitos = List.of(
+                new Efeito("gravame-1", TipoEfeito.COMPROMETIMENTO, alvo, membro.escrituradaEm(), FIM, valor("30"),
+                        new Alocacao(membro.id(), membro.escrituradaEm(), FIM, valor("30"))),
+                new Efeito("gravame-2", TipoEfeito.COMPROMETIMENTO, alvo, membro.escrituradaEm(), FIM, valor("25"),
+                        new Alocacao(membro.id(), membro.escrituradaEm(), FIM, valor("25"))));
+        cadastrarFinanceira(membro, "100", efeitos, "40", "40");
+        var comando = solicitar();
+        worker.processarProximo();
+        assertThat(financeira(comando).totais().conjuntoEfeitos().medida().valor()).isEqualByComparingTo("40");
+
+        var alteracao = switch (caso) {
+            case "QUITACAO" -> """
+                    evidencia_financeira = jsonb_set(evidencia_financeira, '{pagamento}', '"LIQUIDADA"')
+                    """;
+            case "PAGAMENTO_CATEGORICO" -> """
+                    evidencia_financeira = jsonb_set(evidencia_financeira, '{pagamento}', '"PARCIALMENTE_LIQUIDADA"')
+                    """;
+            case "EFEITO_CATEGORICO" -> "evidencia_comprometimento = 'SEM_COMPROMETIMENTO'";
+            case "CONSOLIDADOS" -> """
+                    evidencia_financeira = jsonb_set(evidencia_financeira, '{conjuntoEfeitos,valor}', '40.01')
+                    """;
+            default -> throw new AssertionError(caso);
+        };
+        assertThat(jdbc.sql("UPDATE escrituradora.item_agenda SET " + alteracao + " WHERE processamento_id = :id")
+                .param("id", comando.id()).update()).isOne();
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void preservaPagamentoContraditorioQueNaoAlteraPertenca() {
+        var membro = escriturar(matriz, "membro");
+        var categoria = evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO);
+        cadastrar(categoria);
+        var declaracao = new Declaracao("parcial", membro.escrituradaEm(), FIM, null,
+                SituacaoPagamento.PARCIALMENTE_LIQUIDADA, valor("75"), null, List.of(), null, null);
+        doReturn(Optional.of(new EvidenciaFinanceira(categoria.duplicata(), catalogo.fonte(), declaracao)))
+                .when(catalogo).buscarFinanceira(categoria.duplicata());
+        var comando = solicitar();
+        worker.processarProximo();
+
+        var totais = financeira(comando).totais();
+        assertThat(totais.saldoRemanescente().itensContraditorios()).isOne();
+        assertThat(totais.pagoAcumulado().itensContraditorios()).isOne();
+        assertThat(totais.conjuntoEfeitos().itensDesconhecidos()).isOne();
+    }
+
+    @Test
+    void distingueFotografiaVaziaNovaDeVersaoLegadaOuIncompativel() {
+        var comando = solicitar();
+        worker.processarProximo();
+        var vazia = financeira(comando);
+        assertThat(vazia.legada()).isFalse();
+        assertThat(vazia.unidadesRepresentadas()).isEmpty();
+        assertThat(vazia.totais().saldoRemanescente().medida()).isEqualTo(MedidaFinanceira.comprovado(MedidaFinanceira.ZERO));
+
+        jdbc.sql("UPDATE escrituradora.processamento_agenda SET versao_financeira = NULL WHERE id = :id")
+                .param("id", comando.id()).update();
+        var legada = financeira(comando);
+        assertThat(legada.legada()).isTrue();
+        assertThat(legada.totais().saldoRemanescente().medida().motivo()).isEqualTo(Motivo.FOTOGRAFIA_LEGADA);
+
+        jdbc.sql("UPDATE escrituradora.processamento_agenda SET versao_financeira = 99 WHERE id = :id")
+                .param("id", comando.id()).update();
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("Versão financeira");
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true,divergente", "false,persistido inválido" })
+    void documentoNovoAusenteOuIncompativelNaoViraDesconhecido(boolean ausente, String mensagem) {
+        var membro = escriturar(matriz, "membro");
+        cadastrar(evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+        var comando = solicitar();
+        worker.processarProximo();
+        assertThat(financeira(comando).totais().saldoRemanescente().itensDesconhecidos()).isOne();
+
+        jdbc.sql("""
+                UPDATE escrituradora.item_agenda SET evidencia_financeira = CAST(:documento AS jsonb)
+                WHERE processamento_id = :id
+                """).param("documento", ausente ? null : "{}").param("id", comando.id()).update();
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(mensagem);
+    }
+
+    @Test
+    void reconheceItemLegadoEPreservaAProjecaoNominal() {
+        var membro = escriturar(matriz, "membro");
+        cadastrar(evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO));
+        var comando = solicitar();
+        worker.processarProximo();
+        jdbc.sql("UPDATE escrituradora.processamento_agenda SET versao_financeira = NULL WHERE id = :id")
+                .param("id", comando.id()).update();
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("divergente");
+
+        jdbc.sql("UPDATE escrituradora.item_agenda SET evidencia_financeira = NULL WHERE processamento_id = :id")
+                .param("id", comando.id()).update();
+        var legada = financeira(comando);
+        assertThat(legada.legada()).isTrue();
+        assertThat(legada.totais().saldoRemanescente().itensDesconhecidos()).isOne();
+        assertThat(legada.unidadesRepresentadas()).hasSize(1);
+        assertThat(servico.consultarCarteiraNominal(FINANCIADOR, comando.referencias().agenda(), comando.referencias().carteira())
+                .orElseThrow().unidades()).hasSize(1);
+    }
+
+    @Test
+    void rejeitaConclusaoQuandoEvidenciaFinanceiraContradizFatoDePertenca() {
+        var membro = escriturar(matriz, "membro");
+        var categoria = evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO);
+        cadastrar(categoria);
+        var quitacao = new Declaracao("quitacao", membro.escrituradaEm(), FIM, SituacaoDuplicata.ATIVA,
+                SituacaoPagamento.LIQUIDADA, valor("0"), null, List.of(), null, null);
+        doReturn(Optional.of(new EvidenciaFinanceira(categoria.duplicata(), catalogo.fonte(), quitacao)))
+                .when(catalogo).buscarFinanceira(categoria.duplicata());
+
+        var comando = solicitar();
+        worker.processarProximo();
+        exigir(comando, Estado.REJEITADO, Diagnostico.PERTENCA_INDETERMINADA, 0);
+        assertThat(versaoFinanceira(comando)).isNull();
+
+        cadastrar(evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.LIQUIDADA));
+        var nova = solicitar();
+        worker.processarProximo();
+        exigir(nova, Estado.CONCLUIDO, null, 0);
+        assertThat(financeira(nova).unidadesRepresentadas()).isEmpty();
     }
 
     @Test
@@ -271,11 +483,13 @@ class ProcessamentoAgendaTests {
         doAnswer(chamada -> {
             chamada.callRealMethod();
             assertThat(contarItens(comando)).isOne();
+            assertThat(versaoFinanceira(comando)).isEqualTo(1);
             RELOGIO.set(expira);
             return null;
         }).when(alvoRepositorio()).concluir(eq(reserva), any(), any(), any(), any());
         worker.executar(reserva);
         assertThat(exigir(comando, Estado.EM_EXECUCAO, null, 0).tentativaIniciadaEm()).isNull();
+        assertThat(versaoFinanceira(comando)).isNull();
         assertThat(worker.reservarProximo()).isEmpty();
         exigir(comando, Estado.PENDENTE, Diagnostico.RESERVA_EXPIRADA, 0);
     }
@@ -386,6 +600,7 @@ class ProcessamentoAgendaTests {
     @CsvSource({"true", "false"})
     void agendaComLockPrimeiroConfirmaAntesDoCancelamento(boolean peloSacador) {
         var membro = escriturar(matriz, "membro");
+        cadastrarFinanceira(membro, "100", List.of(), "0", "0");
         var evidencia = evidencia(membro, SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO);
         var comando = solicitar();
         var cancelamento = solicitarOptOut(peloSacador);
@@ -403,6 +618,9 @@ class ProcessamentoAgendaTests {
             var processo = servico.consultarProcessamento(FINANCIADOR, comando.referencias().processamento()).orElseThrow();
             assertThat(processo.estado()).isEqualTo(Estado.CONCLUIDO);
             assertThat(contarItens(comando)).isOne();
+            assertThat(versaoFinanceira(comando)).isEqualTo(1);
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.item_agenda WHERE processamento_id = :id "
+                    + "AND evidencia_financeira IS NOT NULL").param("id", comando.id()).query(Long.class).single()).isOne();
             return leitura;
         }).when(AopTestUtils.<RepositorioOptIn>getUltimateTargetObject(optIns)).bloquearParaCancelamento(optIn.id());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -421,6 +639,7 @@ class ProcessamentoAgendaTests {
         }
         exigir(comando, Estado.CONCLUIDO, null, 1);
         assertThat(filaOptIn.buscarPorId(cancelamento).orElseThrow().estado().name()).isEqualTo("CONCLUIDO");
+        assertThatThrownBy(() -> financeira(comando)).isInstanceOf(AcessoOptIn.class);
     }
 
     @ParameterizedTest
@@ -606,6 +825,30 @@ class ProcessamentoAgendaTests {
 
     private void cadastrar(EvidenciaDisponibilidade evidencia) {
         doReturn(Optional.of(evidencia)).when(catalogo).buscar(evidencia.duplicata());
+    }
+
+    private void cadastrarFinanceira(Duplicata duplicata, String saldo, List<Efeito> efeitos, String comprometido,
+            String conjunto) {
+        var identidade = referencia(duplicata);
+        var dados = new Declaracao("financeira-" + duplicata.iud(), duplicata.escrituradaEm(), FIM,
+                null, null, valor(saldo), null, efeitos, new Consolidado(Cobertura.COMPLETA, valor(comprometido)),
+                new Consolidado(Cobertura.COMPLETA, valor(conjunto)));
+        doReturn(Optional.of(new EvidenciaFinanceira(identidade, catalogo.fonte(), dados)))
+                .when(catalogo).buscarFinanceira(identidade);
+    }
+
+    private static Valor valor(String valor) {
+        return new Valor("BRL", Base.PRINCIPAL_REMANESCENTE, new BigDecimal(valor));
+    }
+
+    private CarteiraFinanceira financeira(ProcessamentoAgenda comando) {
+        return servico.consultarCarteiraFinanceira(FINANCIADOR, comando.referencias().agenda(),
+                comando.referencias().carteira()).orElseThrow();
+    }
+
+    private Object versaoFinanceira(ProcessamentoAgenda comando) {
+        return jdbc.sql("SELECT versao_financeira FROM escrituradora.processamento_agenda WHERE id = :id")
+                .param("id", comando.id()).query().singleRow().get("versao_financeira");
     }
 
     private long contarItens(ProcessamentoAgenda processo) {

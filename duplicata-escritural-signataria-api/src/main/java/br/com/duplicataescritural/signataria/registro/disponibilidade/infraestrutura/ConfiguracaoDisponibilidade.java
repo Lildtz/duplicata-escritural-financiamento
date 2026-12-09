@@ -3,6 +3,7 @@ package br.com.duplicataescritural.signataria.registro.disponibilidade.infraestr
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
@@ -11,6 +12,7 @@ import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.Ev
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.Fonte;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.SituacaoDuplicata;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.SituacaoPagamento;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.MotorDisponibilidade;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
 import org.springframework.boot.context.properties.bind.BindHandler;
@@ -45,16 +47,23 @@ public class ConfiguracaoDisponibilidade {
         CatalogoDisponibilidadeSimulado catalogo() {
             var fonte = new Fonte(origem, versao, origemEscrituracao);
             var itens = evidencias == null ? List.<Item>of() : evidencias;
-            return new CatalogoDisponibilidadeSimulado(fonte, itens.stream().map(item -> item.evidencia(fonte)).toList());
+            var financeiras = itens.stream().filter(item -> item.financeira() != null)
+                    .collect(Collectors.toMap(item -> item.referencia(fonte),
+                            item -> new EvidenciaFinanceira(item.referencia(fonte), fonte, item.financeira())));
+            return new CatalogoDisponibilidadeSimulado(fonte, itens.stream().map(item -> item.evidencia(fonte)).toList(),
+                    financeiras);
         }
     }
 
     record Item(UUID duplicataId, UUID sacadorId, String cnpjSacador, Instant referenciaEm, Instant validaAte,
             SituacaoDuplicata situacao, SituacaoPagamento pagamento, Comprometimento comprometimento,
-            Bloqueio bloqueioSacador, Bloqueio bloqueioJudicial) {
+            Bloqueio bloqueioSacador, Bloqueio bloqueioJudicial, EvidenciaFinanceira.Declaracao financeira) {
+        ReferenciaDuplicata referencia(Fonte fonte) {
+            return new ReferenciaDuplicata(fonte.origemEscrituracao(), duplicataId, sacadorId, new Cnpj(cnpjSacador));
+        }
+
         EvidenciaDisponibilidade evidencia(Fonte fonte) {
-            var duplicata = new ReferenciaDuplicata(fonte.origemEscrituracao(), duplicataId, sacadorId, new Cnpj(cnpjSacador));
-            return new EvidenciaDisponibilidade(duplicata, fonte, referenciaEm, validaAte,
+            return new EvidenciaDisponibilidade(referencia(fonte), fonte, referenciaEm, validaAte,
                     situacao, pagamento, comprometimento, bloqueioSacador, bloqueioJudicial);
         }
     }

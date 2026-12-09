@@ -36,15 +36,22 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscritu
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ServicoAgenda;
+import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestrutura.CatalogoDisponibilidadeSimulado;
 import br.com.duplicataescritural.signataria.registro.optin.api.RotasOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
+import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +61,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -70,7 +78,9 @@ import tools.jackson.databind.json.JsonMapper;
 import static br.com.duplicataescritural.signataria.registro.agenda.api.RotasAgenda.AGENDAS;
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.UUID_PUBLICO;
 import static br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.*;
+import static br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
@@ -104,8 +114,11 @@ class AgendaHttpTests {
     @Autowired DuplicataRepository duplicatas;
     @Autowired ServicoEscrituracao escrituracao;
     @Autowired ServicoProcessamentoOptIn optIn;
+    @Autowired ServicoAgenda agendas;
     @MockitoSpyBean CatalogoDisponibilidadeSimulado catalogo;
     @MockitoSpyBean ConsultaCadastroSacador cadastro;
+    @MockitoSpyBean RepositorioAgenda repositorioAgenda;
+    @MockitoSpyBean RepositorioProcessamentoOptIn filaOptIn;
 
     @DynamicPropertySource
     static void provisionar(DynamicPropertyRegistry registro) {
@@ -197,12 +210,20 @@ class AgendaHttpTests {
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
     }
 
+    enum LeituraProtegida { LISTA, DETALHE, CARTEIRA_NOMINAL, CARTEIRA_FINANCEIRA, CARTEIRA_HTTP, DUPLICATAS_HTTP }
+
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(boolean detalhe) throws Exception {
+    @EnumSource(LeituraProtegida.class)
+    void optOutAguardaLeituraProtegidaEImpedeOProximoAcesso(LeituraProtegida consulta) throws Exception {
         var idOptIn = optInAprovado();
+        var duplicata = escriturar(SAC, 0, "10.00");
+        var evidencia = evidencia(duplicata);
+        doReturn(Optional.of(evidencia)).when(catalogo).buscar(evidencia.duplicata());
         var agenda = concluirAgenda(idOptIn);
-        var consulta = detalhe ? agenda.detalhe() : AGENDAS;
+        var idCarteira = carteira(agenda.recibo()).path("idCarteira").asString();
+        var caminhoCarteira = agenda.detalhe() + "/carteira/" + idCarteira;
+        var caminhoDuplicata = caminhoDuplicata(caminhoCarteira, duplicata.iud());
+        var financiador = new Financiador(FIN.id(), new Cnpj(FIN.cnpj()));
         var optOut = enviar("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null, 202);
         var pidLeitura = new CompletableFuture<Integer>();
         var liberarLeitura = new CountDownLatch(1);
@@ -216,7 +237,27 @@ class AgendaHttpTests {
                 .habilitado(SAC.id(), new Cnpj(SAC.cnpj()));
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var leitura = executor.submit(() -> get(consulta, FIN, 200));
+            var leitura = executor.submit(() -> {
+                switch (consulta) {
+                    case LISTA -> assertThat(get(AGENDAS, FIN, 200).at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
+                    case DETALHE -> assertThat(get(agenda.detalhe(), FIN, 200).at("/data/carteiraRecebiveis").size()).isOne();
+                    case CARTEIRA_NOMINAL -> {
+                        var nominal = agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira).orElseThrow();
+                        assertThat(nominal.quantidadeDuplicatas()).isOne();
+                        assertThat(nominal.valorNominalTotal()).isEqualTo(new BigDecimal("10.00"));
+                    }
+                    case CARTEIRA_FINANCEIRA -> {
+                        var financeira = agendas.consultarCarteiraFinanceira(financiador, agenda.id(), idCarteira)
+                                .orElseThrow();
+                        assertThat(financeira.unidadesRepresentadas()).hasSize(1);
+                        assertThat(financeira.totais().saldoRemanescente().itensDesconhecidos()).isOne();
+                    }
+                    case CARTEIRA_HTTP -> assertThat(get(caminhoCarteira, FIN, 200)
+                            .at("/data/carteiraRecebiveis/detalhesCarteiraRecebiveis/quantidadeDuplicatas").asInt()).isOne();
+                    case DUPLICATAS_HTTP -> assertThat(get(caminhoDuplicata, FIN, 200).path("data").size()).isOne();
+                }
+                return null;
+            });
             try {
                 int bloqueador = pidLeitura.get(5, TimeUnit.SECONDS);
                 var revogacao = executor.submit(optIn::processarProximo);
@@ -226,12 +267,7 @@ class AgendaHttpTests {
                         """).param("pid", bloqueador).query(Boolean.class).single());
                 assertThat(revogacao.isDone()).isFalse();
                 liberarLeitura.countDown();
-                var resultado = leitura.get(5, TimeUnit.SECONDS);
-                if (detalhe) {
-                    assertThat(resultado.at("/data/carteiraRecebiveis").size()).isEqualTo(1);
-                } else {
-                    assertThat(resultado.at("/data/0/idAgenda").asString()).isEqualTo(agenda.id());
-                }
+                leitura.get(5, TimeUnit.SECONDS);
                 revogacao.get(5, TimeUnit.SECONDS);
             } finally {
                 liberarLeitura.countDown();
@@ -241,13 +277,214 @@ class AgendaHttpTests {
         assertThat(get(processamentoOptOut, FIN, 200).at("/data/0/status").asString()).isEqualTo("4");
         assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
         get(agenda.detalhe(), FIN, 404);
+        get(caminhoCarteira, FIN, 404);
+        get(caminhoDuplicata, FIN, 404);
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+        if (consulta == LeituraProtegida.CARTEIRA_NOMINAL) {
+            assertThatThrownBy(() -> agendas.consultarCarteiraNominal(financiador, agenda.id(), idCarteira))
+                    .isInstanceOfSatisfying(AcessoOptIn.class,
+                            erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        }
+        if (consulta == LeituraProtegida.CARTEIRA_FINANCEIRA) {
+            assertThatThrownBy(() -> agendas.consultarCarteiraFinanceira(financiador, agenda.id(), idCarteira))
+                    .isInstanceOfSatisfying(AcessoOptIn.class,
+                            erro -> assertThat(erro.motivo()).isEqualTo(AcessoOptIn.Motivo.NEGADO));
+        }
+    }
+
+    @Test
+    void leiturasHttpAguardamOptOutQueObteveOLockPrimeiro() throws Exception {
+        var idOptIn = optInAprovado();
+        var agenda = concluirAgenda(idOptIn);
+        var caminho = caminhoCarteira(agenda);
+        var detalhe = caminhoDuplicata(caminho, "00000000000000000001");
+        enviar("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", idOptIn), FIN, null, 202);
+        var pidOptOut = new CompletableFuture<Integer>();
+        var liberar = new CountDownLatch(1);
+        RepositorioProcessamentoOptIn fila = AopTestUtils.getUltimateTargetObject(filaOptIn);
+        doAnswer(chamada -> {
+            var resultado = chamada.callRealMethod();
+            pidOptOut.complete(jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single());
+            assertThat(liberar.await(8, TimeUnit.SECONDS)).isTrue();
+            return resultado;
+        }).when(fila).concluir(any(), any(), any(), any());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var revogacao = executor.submit(optIn::processarProximo);
+            try {
+                var bloqueador = pidOptOut.get(5, TimeUnit.SECONDS);
+                var resumo = executor.submit(() -> get(caminho, FIN, 404));
+                var duplicatas = executor.submit(() -> get(detalhe, FIN, 404));
+                await().atMost(Duration.ofSeconds(4)).until(() -> jdbc.sql("""
+                        SELECT count(*) FROM pg_stat_activity
+                        WHERE datname = current_database() AND :pid = ANY(pg_blocking_pids(pid))
+                        """).param("pid", bloqueador).query(Long.class).single() == 2);
+                liberar.countDown();
+                assertThat(resumo.get(5, TimeUnit.SECONDS)).isEqualTo(duplicatas.get(5, TimeUnit.SECONDS));
+                revogacao.get(5, TimeUnit.SECONDS);
+            } finally {
+                liberar.countDown();
+            }
+        }
+        var nova = concluirAgenda(optInAprovado("AGENDA-HTTP-NOVA"));
+        get(caminhoCarteira(nova), FIN, 200);
+        get(caminho, FIN, 404);
+        get(detalhe, FIN, 404);
+    }
+
+    @Test
+    void consultaFotografiaFinanceiraComTotaisIntegraisEDadosCongelados() throws Exception {
+        var a = escriturar(SAC, 0, "100.00");
+        var b = escriturar(SAC, 1, "50.00", 0);
+        var c = escriturar(SAC, 2, "25.00");
+        var categoriaA = cadastrar(a, SituacaoPagamento.PARCIALMENTE_LIQUIDADA);
+        var categoriaB = cadastrar(b, SituacaoPagamento.EM_ABERTO);
+        cadastrar(c, SituacaoPagamento.EM_ABERTO);
+        var efeitos = List.of(efeito(a, TipoEfeito.COMPROMETIMENTO, "20"), efeito(a, TipoEfeito.CONSTRICAO_JUDICIAL, "25"));
+        cadastrarFinanceira(categoriaA, "70", "30", efeitos, "20", "35");
+        cadastrarFinanceira(categoriaB, "50", "0", List.of(efeito(b, TipoEfeito.COMPROMETIMENTO, "10")), "10", "11");
+        var agenda = concluirAgenda(optInAprovado());
+        var caminho = caminhoCarteira(agenda);
+        var resumo = get(caminho, FIN, 200);
+        var totais = resumo.at("/data/carteiraRecebiveis/detalhesCarteiraRecebiveis");
+        assertThat(totais.path("quantidadeDuplicatas").asInt()).isEqualTo(3);
+        assertThat(totais.path("quantidadeUnidadesRepresentadas").asInt()).isEqualTo(2);
+        assertThat(new BigDecimal(totais.path("valorNominalTotal").toString())).isEqualByComparingTo("175");
+        conferirMedida(totais.path("medidasFinanceiras"), "saldoRemanescente", "DESCONHECIDO", null);
+        conferirMedida(totais.path("medidasFinanceiras"), "principalComprometido", "DESCONHECIDO", null);
+        conferirMedida(totais.path("medidasFinanceiras"), "principalSobEfeitos", "CONTRADITÓRIO", null);
+        assertThat(totais.has("valorTotalDuplicatasLivres") || totais.has("quantidadeUDsemDuplicatas")).isFalse();
+        assertThat(resumo.at("/meta/fotografiaFinanceira").asString()).isEqualTo("VERSIONADA");
+        assertThat(resumo.at("/meta/referenciaRecebiveisEm").asString()).isEqualTo(RELOGIO.get().toString());
+        assertThat(resumo.at("/meta/dataHoraConsulta").asString()).isEqualTo("2026-12-08T15:00:01Z");
+
+        var caminhoItem = caminhoDuplicata(caminho, a.iud()) + "&dataVencimento=" + a.dados().dataVencimento();
+        var detalhe = get(caminhoItem, FIN, 200);
+        assertThat(detalhe.at("/meta/referenciaRecebiveisEm")).isEqualTo(resumo.at("/meta/referenciaRecebiveisEm"));
+        assertThat(detalhe.at("/meta/totalRegistros").asInt()).isOne();
+        assertThat(detalhe.at("/meta/totalPaginas").asInt()).isOne();
+        assertThat(detalhe.at("/links/self").asString()).isEqualTo(uri(caminhoItem + "&pagina=1&tamanhoPagina=20").toString());
+        assertThat(detalhe.at("/links/self")).isEqualTo(detalhe.at("/links/first")).isEqualTo(detalhe.at("/links/last"));
+        assertThat(detalhe.path("links").has("prev") || detalhe.path("links").has("next")).isFalse();
+        var item = detalhe.at("/data/0");
+        assertThat(item.at("/duplicatas/informacoesEmissao/identificadorUnicoDuplicata").asString()).isEqualTo(a.iud())
+                .matches("0[0-9]{19}");
+        assertThat(new BigDecimal(item.at("/duplicatas/informacoesEmissao/valorFace").toString())).isEqualByComparingTo("100.00");
+        assertThat(item.at("/identificacaoSacado/numeroDocumento").asString()).isEqualTo(DOCUMENTOS.getFirst());
+        assertThat(item.at("/unidadeDuplicata/quantidadeDuplicatas").asInt()).isEqualTo(2);
+        assertThat(new BigDecimal(item.at("/unidadeDuplicata/valorNominalTotal").toString())).isEqualByComparingTo("150");
+        conferirMedida(item.at("/unidadeDuplicata/medidasFinanceiras"), "saldoRemanescente", "COMPROVADO", "120");
+        conferirMedida(item.at("/unidadeDuplicata/medidasFinanceiras"), "principalComprometido", "COMPROVADO", "30");
+        conferirMedida(item.at("/unidadeDuplicata/medidasFinanceiras"), "principalSobEfeitos", "CONTRADITÓRIO", null);
+        conferirMedida(item.at("/duplicatas/medidasFinanceiras"), "principalPago", "COMPROVADO", "30");
+        conferirMedida(item.at("/duplicatas/medidasFinanceiras"), "principalSobEfeitos", "COMPROVADO", "35");
+        assertThat(item.path("duplicatas").has("informacoesLiquidacao")).isFalse();
+
+        var alem = get(caminhoItem + "&pagina=2", FIN, 200);
+        assertThat(alem.path("data").size()).isZero();
+        assertThat(alem.at("/meta/totalRegistros").asInt()).isOne();
+        assertThat(alem.at("/links/prev")).isEqualTo(detalhe.at("/links/self"));
+        conferirSelecaoVazia(get(caminhoDuplicata(caminho, a.iud()) + "&dataVencimento=2026-12-31", FIN, 200));
+        var iudAlheio = escriturar(FILIAL, 0, "20.00").iud();
+        conferirSelecaoVazia(get(caminhoDuplicata(caminho, iudAlheio), FIN, 200));
+        doReturn(Optional.empty()).when(catalogo).buscarFinanceira(categoriaA.duplicata());
+        doReturn(Optional.empty()).when(catalogo).buscar(categoriaA.duplicata());
+        assertThat(get(caminho, FIN, 200)).isEqualTo(resumo);
+        assertThat(get(caminhoItem, FIN, 200)).isEqualTo(detalhe);
+    }
+
+    @Test
+    void distingueLegadoInsuficienciaFinanceiraCorrupcaoEIndisponibilidade() throws Exception {
+        var idOptIn = optInAprovado();
+        var vazia = concluirAgenda(idOptIn);
+        var caminhoVazio = caminhoCarteira(vazia);
+        var medidaVazia = "/data/carteiraRecebiveis/detalhesCarteiraRecebiveis/medidasFinanceiras";
+        conferirMedida(get(caminhoVazio, FIN, 200).at(medidaVazia), "saldoRemanescente", "COMPROVADO", "0");
+        tornarLegada(vazia);
+        var resumoLegado = get(caminhoVazio, FIN, 200);
+        assertThat(resumoLegado.at("/meta/fotografiaFinanceira").asString()).isEqualTo("LEGADA");
+        conferirMedida(resumoLegado.at(medidaVazia), "saldoRemanescente", "DESCONHECIDO", null);
+
+        var a = escriturar(SAC, 0, "12.34");
+        cadastrar(a, SituacaoPagamento.EM_ABERTO);
+        var agenda = concluirAgenda(idOptIn);
+        var caminho = caminhoCarteira(agenda);
+        var detalhe = caminhoDuplicata(caminho, a.iud());
+        assertThat(get(detalhe, FIN, 200).at("/meta/fotografiaFinanceira").asString()).isEqualTo("VERSIONADA");
+        tornarLegada(agenda);
+        var legado = get(detalhe, FIN, 200);
+        assertThat(legado.at("/meta/fotografiaFinanceira").asString()).isEqualTo("LEGADA");
+        conferirMedida(legado.at("/data/0/duplicatas/medidasFinanceiras"), "principalPago", "DESCONHECIDO", null);
+        assertThat(new BigDecimal(legado.at("/data/0/duplicatas/informacoesEmissao/valorFace").toString()))
+                .isEqualByComparingTo("12.34");
+
+        atualizarAgenda(agenda, "versao_financeira = 1");
+        assertThat(get(caminho, FIN, 500)).isEqualTo(get(detalhe, FIN, 500));
+        atualizarAgenda(agenda, "versao_financeira = 99");
+        assertThat(get(caminho, FIN, 500)).isEqualTo(get(detalhe, FIN, 500));
+        RepositorioAgenda repositorio = AopTestUtils.getUltimateTargetObject(repositorioAgenda);
+        doThrow(new TransientDataAccessResourceException("falha transitória controlada"))
+                .when(repositorio).consultarRecorteFinanceiro(any());
+        assertThat(get(caminho, FIN, 503)).isEqualTo(get(detalhe, FIN, 503));
+    }
+
+    @Test
+    void validaFiltrosIdentidadesEAutorizacaoNasNovasRotas() throws Exception {
+        var idOptIn = optInAprovado();
+        var agenda = concluirAgenda(idOptIn);
+        var caminho = caminhoCarteira(agenda);
+        var detalhe = caminhoDuplicata(caminho, "00000000000000000001");
+        for (var rota : List.of(caminho, detalhe)) {
+            get(rota, null, 401);
+            get(rota, SAC, 403);
+            get(rota, OUTRO, 404);
+        }
+        get(caminho.replace(agenda.id(), "incorreto"), FIN, 400);
+        get(caminho + "?pagina=1", FIN, 400);
+        get(caminho + "/duplicatas", FIN, 400);
+        get(caminhoDuplicata(caminho, "1"), FIN, 400);
+        for (var filtro : List.of("pagina=0", "tamanhoPagina=101", "dataVencimento=2026-02-31",
+                "documentoSacado=11444777000161", "manifestacaoSacado=ACEITE_SACADO", "statusDuplicata=LIVRE",
+                "IdentificadorUnicoDuplicata=00000000000000000002", "pagina=1&pagina=2")) {
+            get(detalhe + "&" + filtro, FIN, 400);
+        }
+        var outra = concluirAgenda(idOptIn);
+        var outroCaminho = caminhoCarteira(outra);
+        var incongruente = outroCaminho.replace(outra.id(), agenda.id());
+        var erro = get(incongruente, FIN, 404);
+        assertThat(get(caminhoDuplicata(incongruente, "00000000000000000001"), FIN, 404)).isEqualTo(erro);
+        atualizarAgenda(agenda, "financiador_cnpj = '" + OUTRO.cnpj() + "'");
+        assertThat(get(caminho, FIN, 404)).isEqualTo(erro);
+        atualizarAgenda(agenda, "financiador_cnpj = '" + FIN.cnpj() + "', financiador_id = '" + OUTRO.id() + "'");
+        assertThat(get(detalhe, FIN, 404)).isEqualTo(erro);
+        RELOGIO.set(FIM_VIGENCIA);
+        assertThat(get(outroCaminho, FIN, 404)).isEqualTo(erro);
+        assertThat(get(caminhoDuplicata(outroCaminho, "00000000000000000001"), FIN, 404)).isEqualTo(erro);
+    }
+
+    @Test
+    void revalidaVigenciaAntesDeEntregarAComposicao() throws Exception {
+        var agenda = concluirAgenda(optInAprovado());
+        var caminho = caminhoCarteira(agenda);
+        var antesDoFim = FIM_VIGENCIA.minusNanos(1_000);
+        RELOGIO.set(antesDoFim);
+        RepositorioAgenda repositorio = AopTestUtils.getUltimateTargetObject(repositorioAgenda);
+        doAnswer(chamada -> {
+            var resultado = chamada.callRealMethod();
+            RELOGIO.set(FIM_VIGENCIA);
+            return resultado;
+        }).when(repositorio).consultarRecorteFinanceiro(any());
+        var erro = get(caminho, FIN, 404);
+        RELOGIO.set(antesDoFim);
+        assertThat(get(caminhoDuplicata(caminho, "00000000000000000001"), FIN, 404)).isEqualTo(erro);
+        verify(repositorio, times(2)).consultarRecorteFinanceiro(any());
     }
 
     @Test
     void linksAbsolutosUsamOrigemLocalMesmoComCabecalhosExternos() throws Exception {
         var agenda = concluirAgenda(optInAprovado());
-        for (var caminho : List.of(AGENDAS, agenda.detalhe())) {
+        var carteira = caminhoCarteira(agenda);
+        for (var caminho : List.of(AGENDAS, agenda.detalhe(), carteira,
+                caminhoDuplicata(carteira, "00000000000000000001"))) {
             try (var conexao = new Socket("localhost", porta)) {
                 conexao.setSoTimeout(10_000);
                 var pedido = String.join("\r\n",
@@ -261,8 +498,10 @@ class AgendaHttpTests {
                         "Connection: close", "", "");
                 conexao.getOutputStream().write(pedido.getBytes(StandardCharsets.US_ASCII));
                 var resposta = new String(conexao.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                var self = caminho.equals(carteira) ? caminho
+                        : caminho + (caminho.contains("?") ? "&" : "?") + "pagina=1&tamanhoPagina=20";
                 assertThat(resposta).startsWith("HTTP/1.1 200")
-                        .contains("\"self\":\"" + uri(caminho + "?pagina=1&tamanhoPagina=20") + "\"")
+                        .contains("\"self\":\"" + uri(self) + "\"")
                         .doesNotContain(".invalid");
             }
         }
@@ -433,12 +672,12 @@ class AgendaHttpTests {
         assertThat(post.at("/security/0").has("BearerLocal")).isTrue();
         assertThat(post.at("/responses/202/headers").has("Location")).isTrue();
         assertThat(post.at("/responses/415").isObject()).isTrue();
-        for (var caminho : List.of(AGENDAS, RotasAgenda.ACOMPANHAMENTO, RotasAgenda.DETALHE)) {
+        for (var caminho : List.of(AGENDAS, RotasAgenda.ACOMPANHAMENTO, RotasAgenda.DETALHE,
+                RotasAgenda.CARTEIRA, RotasAgenda.DUPLICATAS_CARTEIRA)) {
             var get = paths.path(caminho).path("get");
             assertThat(get.at("/security/0").has("BearerLocal")).isTrue();
             assertThat(get.at("/responses/200/content/application~1json/schema").isObject()).isTrue();
         }
-        assertThat(paths.has(RotasAgenda.DETALHE + "/carteira/{idCarteira}")).isFalse();
         var schemas = api.at("/components/schemas");
         var entrada = schemas.path("EntradaAgenda");
         assertThat(entrada.path("required").toString()).contains("\"idOptin\"");
@@ -451,6 +690,31 @@ class AgendaHttpTests {
         assertThat(schemas.at("/FaixaValorAgenda/properties/valorMinimoDuplicata/type").asString()).isEqualTo("number");
         assertThat(schemas.at("/DadosProcessamentoAgenda/properties/status/enum").toString()).contains(
                 "\"PROCESSANDO\"", "\"CONCLUIDO\"", "\"ERRO\"");
+        var consulta = paths.path(RotasAgenda.DUPLICATAS_CARTEIRA).path("get");
+        var parametroIud = consulta.path("parameters").values().stream()
+                .filter(parametro -> "IdentificadorUnicoDuplicata".equals(parametro.path("name").asString()))
+                .findFirst().orElseThrow();
+        assertThat(parametroIud.path("required").asBoolean()).isTrue();
+        assertThat(parametroIud.at("/schema/pattern").asString()).isEqualTo("[0-9]{20}");
+        assertThat(schemas.at("/ConsultaDuplicatasCarteira/properties/data/maxItems").asInt()).isOne();
+        for (var meta : List.of("MetaCarteira", "MetaDuplicatasCarteira")) {
+            assertThat(schemas.path(meta).path("required").toString())
+                    .contains("\"referenciaRecebiveisEm\"", "\"dataHoraConsulta\"", "\"fotografiaFinanceira\"");
+        }
+        var variantes = schemas.at("/MedidaCarteira/oneOf");
+        assertThat(variantes.size()).isEqualTo(3);
+        assertThat(variantes.toString()).contains("/MedidaComprovada", "/MedidaDesconhecida", "/MedidaContraditoria");
+        assertThat(schemas.at("/MedidaComprovada/required").toString()).contains("\"estado\"", "\"valor\"");
+        assertThat(schemas.at("/MedidaComprovada/properties/valor/type").asString()).isEqualTo("number");
+        for (var semValor : List.of("MedidaDesconhecida", "MedidaContraditoria")) {
+            var adicionais = schemas.path(semValor).path("additionalProperties");
+            assertThat(adicionais.isBoolean()).isTrue();
+            assertThat(adicionais.asBoolean()).isFalse();
+            assertThat(schemas.path(semValor).path("properties").has("valor")).isFalse();
+        }
+        assertThat(schemas.at("/MedidaComprovada/properties/estado/enum").toString()).isEqualTo("[\"COMPROVADO\"]");
+        assertThat(schemas.at("/MedidaDesconhecida/properties/estado/enum").toString()).isEqualTo("[\"DESCONHECIDO\"]");
+        assertThat(schemas.at("/MedidaContraditoria/properties/estado/enum").toString()).isEqualTo("[\"CONTRADITÓRIO\"]");
     }
 
     private String optInAprovado() throws Exception {
@@ -478,12 +742,16 @@ class AgendaHttpTests {
     }
 
     private Duplicata escriturar(Ator ator, int indice, String valor) {
+        return escriturar(ator, indice, valor, indice);
+    }
+
+    private Duplicata escriturar(Ator ator, int indice, String valor, int unidade) {
         var modelo = ExemploEscrituracao.dados();
-        var sacado = new DadosEscrituracao.Sacado(DOCUMENTOS.get(indice), "Sacado de teste", modelo.sacado().domicilio());
+        var sacado = new DadosEscrituracao.Sacado(DOCUMENTOS.get(unidade), "Sacado de teste", modelo.sacado().domicilio());
         var numero = "AGENDA-HTTP-" + indice;
         var face = new BigDecimal(valor).setScale(2);
         var dados = new DadosEscrituracao(sacado, modelo.tipoDuplicata(), numero, numero, 1, LocalDate.of(2026, 12, 7),
-                LocalDate.of(2026, 12, 15).plusDays(indice), face, face, modelo.documentoFiscal());
+                LocalDate.of(2026, 12, 15).plusDays(unidade), face, face, modelo.documentoFiscal());
         var sacador = sacadores.findById(ator.id()).orElseThrow();
         var pedido = escrituracao.receber(sacador.fotografia(), new ChaveIdempotencia(numero), dados);
         return duplicatas.saveAndFlush(Duplicata.escriturar(pedido, AGORA.minusSeconds(1)));
@@ -494,6 +762,75 @@ class AgendaHttpTests {
         return new EvidenciaDisponibilidade(referencia, catalogo.fonte(), duplicata.escrituradaEm(), AGORA.plusSeconds(60),
                 SituacaoDuplicata.ATIVA, SituacaoPagamento.EM_ABERTO, Comprometimento.DESCONHECIDO,
                 Bloqueio.DESCONHECIDO, Bloqueio.DESCONHECIDO);
+    }
+
+    private EvidenciaDisponibilidade cadastrar(Duplicata duplicata, SituacaoPagamento pagamento) {
+        var base = evidencia(duplicata);
+        var fato = new EvidenciaDisponibilidade(base.duplicata(), base.fonte(), base.referenciaEm(), base.validaAte(),
+                base.situacao(), pagamento, base.comprometimento(), base.bloqueioSacador(), base.bloqueioJudicial());
+        doReturn(Optional.of(fato)).when(catalogo).buscar(fato.duplicata());
+        return fato;
+    }
+
+    private void cadastrarFinanceira(EvidenciaDisponibilidade categoria, String saldo, String pago, List<Efeito> efeitos,
+            String comprometido, String conjunto) {
+        var declaracao = new Declaracao("evidencia-http", categoria.referenciaEm(), categoria.validaAte(), categoria.situacao(),
+                categoria.pagamento(), principal(saldo), new Valor("BRL", Base.PRINCIPAL_PAGO, new BigDecimal(pago)),
+                efeitos, new Consolidado(Cobertura.COMPLETA, principal(comprometido)),
+                new Consolidado(Cobertura.COMPLETA, principal(conjunto)));
+        doReturn(Optional.of(new EvidenciaFinanceira(categoria.duplicata(), categoria.fonte(), declaracao)))
+                .when(catalogo).buscarFinanceira(categoria.duplicata());
+    }
+
+    private static Efeito efeito(Duplicata duplicata, TipoEfeito tipo, String valor) {
+        var alvo = new Alvo(Escopo.DUPLICATA, duplicata.id(), duplicata.sacadorCnpj().valor(), null, null);
+        var alocacao = new Alocacao(duplicata.id(), duplicata.escrituradaEm(), AGORA.plusSeconds(60), principal(valor));
+        return new Efeito(duplicata.iud() + "-" + tipo.name(), tipo, alvo, duplicata.escrituradaEm(),
+                AGORA.plusSeconds(60), principal(valor), alocacao);
+    }
+
+    private static Valor principal(String quantia) {
+        return new Valor("BRL", Base.PRINCIPAL_REMANESCENTE, new BigDecimal(quantia));
+    }
+
+    private static void conferirMedida(JsonNode medidas, String campo, String estado, String valor) {
+        var medida = medidas.path(campo);
+        assertThat(medida.path("estado").asString()).isEqualTo(estado);
+        if (valor == null) {
+            assertThat(medida.has("valor")).isFalse();
+        } else {
+            assertThat(medida.path("valor").isNumber()).isTrue();
+            assertThat(new BigDecimal(medida.path("valor").toString())).isEqualByComparingTo(valor);
+        }
+    }
+
+    private static void conferirSelecaoVazia(JsonNode resposta) {
+        assertThat(resposta.path("data").size()).isZero();
+        assertThat(resposta.at("/meta/totalRegistros").asInt()).isZero();
+        assertThat(resposta.at("/meta/totalPaginas").asInt()).isZero();
+        assertThat(resposta.path("links").size()).isOne();
+        assertThat(resposta.path("links").has("self")).isTrue();
+    }
+
+    private String caminhoCarteira(AgendaCapturada agenda) throws Exception {
+        return agenda.detalhe() + "/carteira/" + carteira(agenda.recibo()).path("idCarteira").asString();
+    }
+
+    private static String caminhoDuplicata(String carteira, String iud) {
+        return carteira + "/duplicatas?IdentificadorUnicoDuplicata=" + iud;
+    }
+
+    private void atualizarAgenda(AgendaCapturada agenda, String alteracao) {
+        assertThat(jdbc.sql("UPDATE escrituradora.processamento_agenda SET " + alteracao + " WHERE referencia_agenda = :id")
+                .param("id", agenda.id()).update()).isOne();
+    }
+
+    private void tornarLegada(AgendaCapturada agenda) {
+        jdbc.sql("""
+                UPDATE escrituradora.item_agenda SET evidencia_financeira = NULL
+                WHERE processamento_id = (SELECT id FROM escrituradora.processamento_agenda WHERE referencia_agenda = :id)
+                """).param("id", agenda.id()).update();
+        atualizarAgenda(agenda, "versao_financeira = NULL");
     }
 
     private static String filtro(String filtro, String inicio, String fim) {

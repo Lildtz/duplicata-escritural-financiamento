@@ -1,6 +1,6 @@
 # ADR 0004 — Política temporal da Escrituração
 
-**Status:** Aceito — implementação validada localmente
+**Status:** Aceito — implementação integrada à `main` pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17)
 
 **Data:** 2026-12-09
 

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaEscrituracaoAgenda;
+import br.com.duplicataescritural.signataria.registro.agenda.dominio.AvaliacaoFinanceira;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.PertencaAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Diagnostico;
@@ -146,15 +147,25 @@ public class ServicoProcessamentoAgenda {
             var esperada = new ReferenciaDuplicata(ConsultaEscrituracaoAgenda.ORIGEM_ESCRITURACAO,
                     duplicata.duplicataId(), sacador.id(), sacador.cnpj());
             var evidencia = catalogo.buscar(esperada);
-            switch (PertencaAgenda.avaliar(esperada, catalogo.fonte(), duplicata.escrituradaEm(), referencia, evidencia)) {
-                case PERTENCE -> membros.add(new ItemAgenda(duplicata, evidencia.orElseThrow()));
-                case NAO_PERTENCE -> { }
+            var pertenca = PertencaAgenda.avaliar(esperada, catalogo.fonte(), duplicata.escrituradaEm(), referencia, evidencia);
+            switch (pertenca) {
+                case PERTENCE, NAO_PERTENCE -> {
+                    var categorica = evidencia.orElseThrow();
+                    var avaliacao = AvaliacaoFinanceira.avaliar(duplicata, categorica, referencia, pertenca,
+                            catalogo.buscarFinanceira(esperada));
+                    if (avaliacao.pertencaIndeterminada()) {
+                        throw new RejeicaoAgenda(Diagnostico.PERTENCA_INDETERMINADA);
+                    }
+                    if (pertenca == PertencaAgenda.PERTENCE) {
+                        membros.add(new ItemAgenda(duplicata, categorica, avaliacao.fotografia()));
+                    }
+                }
                 case EVIDENCIA_AUSENTE -> throw new RejeicaoAgenda(Diagnostico.EVIDENCIA_AUSENTE);
                 case EVIDENCIA_INVALIDA -> throw new RejeicaoAgenda(Diagnostico.EVIDENCIA_INVALIDA);
                 case INDETERMINADA -> throw new RejeicaoAgenda(Diagnostico.PERTENCA_INDETERMINADA);
             }
         }
-        return membros;
+        return ItemAgenda.validarAlocacoes(membros);
     }
 
     private void registrarFalha(Reserva reserva, RuntimeException falha) {

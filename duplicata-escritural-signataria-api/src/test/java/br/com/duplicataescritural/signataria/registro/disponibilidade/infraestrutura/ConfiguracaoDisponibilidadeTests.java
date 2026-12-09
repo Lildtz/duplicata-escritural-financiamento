@@ -95,6 +95,30 @@ class ConfiguracaoDisponibilidadeTests {
     }
 
     @Test
+    void vinculaDeclaracaoFinanceiraOpcionalAoMesmoItemDeCatalogo() {
+        var financeiro = PREFIXO + "evidencias[0].financeira.";
+        catalogoConfigurado.withPropertyValues(propriedadesItem(0, CNPJ_SACADOR.valor()))
+                .withPropertyValues(financeiro + "id=cenario-quantitativo", financeiro + "referencia-em=" + REFERENCIA,
+                        financeiro + "valida-ate=" + LIMITE, financeiro + "saldo-remanescente.moeda=BRL",
+                        financeiro + "saldo-remanescente.base=PRINCIPAL_REMANESCENTE",
+                        financeiro + "saldo-remanescente.quantia=42.23", financeiro + "efeitos=",
+                        financeiro + "conjunto-efeitos.cobertura=COMPLETA", financeiro + "conjunto-efeitos.valor.moeda=BRL",
+                        financeiro + "conjunto-efeitos.valor.base=PRINCIPAL_REMANESCENTE",
+                        financeiro + "conjunto-efeitos.valor.quantia=0")
+                .run(ctx -> {
+                    assertThat(ctx).hasNotFailed();
+                    var catalogo = ctx.getBean(CatalogoDisponibilidadeSimulado.class);
+                    var evidencia = catalogo.buscarFinanceira(DUPLICATA).orElseThrow();
+                    assertThat(evidencia.duplicata()).isEqualTo(DUPLICATA);
+                    assertThat(evidencia.fonte()).isEqualTo(catalogo.fonte());
+                    assertThat(evidencia.declaracao().saldoRemanescente().quantia()).isEqualByComparingTo("42.23");
+                    assertThat(evidencia.declaracao().efeitos()).isEmpty();
+                    assertThat(catalogo.buscarFinanceira(new ReferenciaDuplicata(ORIGEM, DUPLICATA_ID, OUTRO_ID,
+                            CNPJ_SACADOR))).isEmpty();
+                });
+    }
+
+    @Test
     void rejeitaIdentidadesDuplicadasInclusiveComCnpjEmFormatosDistintos() {
         catalogoConfigurado.withPropertyValues(propriedadesItem(0, "12ABC34501DE35"))
                 .withPropertyValues(propriedadesItem(1, "12.abc.345/01de-35"))

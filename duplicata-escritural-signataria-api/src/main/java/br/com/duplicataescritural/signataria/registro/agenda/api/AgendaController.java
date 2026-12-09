@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ServicoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
@@ -36,6 +38,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static br.com.duplicataescritural.signataria.registro.agenda.api.ContratoAgenda.*;
+import static br.com.duplicataescritural.signataria.registro.agenda.api.ContratoCarteira.*;
 import static br.com.duplicataescritural.signataria.registro.agenda.api.RotasAgenda.*;
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 
@@ -185,6 +188,91 @@ public class AgendaController {
                         "1", "1", utc(relogio.instant()))));
     }
 
+    @GetMapping(CARTEIRA)
+    @Operation(summary = "Consultar a Carteira materializada", description = """
+            Subconjunto local inspirado no § 8.2.4 do Manual B3. Totais da Carteira inteira na fotografia.
+            As medidas financeiras têm bases locais e podem estar desconhecidas ou contraditórias.
+            """)
+    @ApiResponse(responseCode = "200", description = "Carteira autorizada, inclusive com insuficiência financeira legítima.",
+            headers = @Header(name = "Cache-Control", schema = @Schema(example = "no-store")),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ConsultaCarteiraHttp.class)))
+    @ApiResponse(responseCode = "404", ref = "#/components/responses/RecursoRde")
+    public ResponseEntity<ConsultaCarteiraHttp> consultarCarteira(
+            @Parameter(hidden = true) @AuthenticationPrincipal FinanciadorAutenticado ator,
+            @Parameter(schema = @Schema(pattern = PROCESSAMENTO)) @PathVariable String idAgenda,
+            @Parameter(schema = @Schema(pattern = PROCESSAMENTO)) @PathVariable String idCarteira,
+            HttpServletRequest pedido) throws IOException {
+        aceitarJson(pedido);
+        semCorpo(pedido);
+        query(pedido);
+        var consulta = consultarCarteira(ator, idAgenda, idCarteira, Optional.empty());
+        var nominal = consulta.nominal();
+        var detalhes = new DetalhesCarteira(nominal.quantidadeDuplicatas(), nominal.quantidadeUnidadesRepresentadas(),
+                nominal.valorNominalTotal(), MedidasCarteira.de(consulta.financeira().totais()));
+        var dados = new DadosCarteira(idAgenda, idCarteira,
+                new CarteiraRecebiveis(new DocumentoAgenda("CNPJ", nominal.sacador().valor()), detalhes));
+        var links = new LinksAgenda(urlLocal(pedido, caminhoCarteira(CARTEIRA, idAgenda, idCarteira)), null, null, null, null);
+        var meta = new MetaCarteira(nominal.referenciaRecebiveisEm().toString(), utc(relogio.instant()),
+                VersaoFotografia.de(consulta.financeira()));
+        return json(new ConsultaCarteiraHttp(dados, links, meta));
+    }
+
+    @GetMapping(DUPLICATAS_CARTEIRA)
+    @Operation(summary = "Consultar Duplicata da Carteira por IUD", description = """
+            Subconjunto local inspirado no § 8.2.5 do Manual B3. A busca exata retorna até um item.
+            Sem correspondência, os totais de paginação são zero e há apenas o link self.
+            Página além do fim mantém os totais da seleção. Os montantes da Unidade abrangem todos os seus membros na fotografia.
+            """)
+    @Parameters({
+        @Parameter(name = FILTRO_IUD, required = true, schema = @Schema(type = "string", pattern = IUD)),
+        @Parameter(name = "dataVencimento", schema = @Schema(type = "string", format = "date")),
+        @Parameter(name = "pagina", schema = @Schema(type = "integer", minimum = "1", defaultValue = "1")),
+        @Parameter(name = "tamanhoPagina", schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "20"))})
+    @ApiResponse(responseCode = "200", description = "Página da seleção autorizada, que pode estar vazia.",
+            headers = @Header(name = "Cache-Control", schema = @Schema(example = "no-store")),
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ConsultaDuplicatasCarteira.class)))
+    @ApiResponse(responseCode = "404", ref = "#/components/responses/RecursoRde")
+    public ResponseEntity<ConsultaDuplicatasCarteira> consultarDuplicatas(
+            @Parameter(hidden = true) @AuthenticationPrincipal FinanciadorAutenticado ator,
+            @Parameter(schema = @Schema(pattern = PROCESSAMENTO)) @PathVariable String idAgenda,
+            @Parameter(schema = @Schema(pattern = PROCESSAMENTO)) @PathVariable String idCarteira,
+            HttpServletRequest pedido) throws IOException {
+        aceitarJson(pedido);
+        semCorpo(pedido);
+        var query = query(pedido, FILTRO_IUD, "dataVencimento", "pagina", "tamanhoPagina");
+        var iud = valor(query, FILTRO_IUD);
+        exigir(iud != null && iud.matches(IUD));
+        var vencimento = dataOpcional(valor(query, "dataVencimento"));
+        var paginacao = paginacao(query);
+        var consulta = consultarCarteira(ator, idAgenda, idCarteira, Optional.of(iud));
+        var selecao = consulta.duplicata().filter(item -> vencimento == null || vencimento.equals(item.item().unidade().vencimento()));
+        int total = selecao.isPresent() ? 1 : 0;
+        var dados = paginacao.pagina() == 1 ? selecao.stream().map(ItemDuplicataCarteira::de).toList()
+                : List.<ItemDuplicataCarteira>of();
+        var filtros = FILTRO_IUD + "=" + iud + "&" + (vencimento == null ? "" : "dataVencimento=" + vencimento + "&");
+        var links = paginacao.links(urlLocal(pedido, caminhoCarteira(DUPLICATAS_CARTEIRA, idAgenda, idCarteira)), total, filtros);
+        var meta = new MetaDuplicatasCarteira(paginacao.pagina(), paginacao.tamanho(), total, total,
+                consulta.nominal().referenciaRecebiveisEm().toString(), utc(relogio.instant()),
+                VersaoFotografia.de(consulta.financeira()));
+        return json(new ConsultaDuplicatasCarteira(dados, links, meta));
+    }
+
+    private ServicoAgenda.ConsultaCarteira consultarCarteira(FinanciadorAutenticado ator, String idAgenda,
+            String idCarteira, Optional<String> iud) {
+        var titular = financiador(ator);
+        var agenda = referenciaProcessamento(idAgenda);
+        var carteira = referenciaProcessamento(idCarteira);
+        try {
+            return agendas.consultarCarteira(titular, agenda, carteira, iud).orElseThrow(AgendaController::naoEncontrado);
+        } catch (AcessoOptIn expiradoOuRevogado) {
+            throw naoEncontrado();
+        }
+    }
+
+    private static String caminhoCarteira(String rota, String idAgenda, String idCarteira) {
+        return rota.replace("{idAgenda}", idAgenda).replace("{idCarteira}", idCarteira);
+    }
+
     private static ParametrosAgenda parametros(EntradaAgenda entrada) {
         var sacador = entrada.identificacaoSacador();
         var nome = entrada.nomeAgenda();
@@ -228,7 +316,10 @@ public class AgendaController {
     private static Paginacao paginacao(HttpServletRequest pedido) throws IOException {
         aceitarJson(pedido);
         semCorpo(pedido);
-        var query = query(pedido, "pagina", "tamanhoPagina");
+        return paginacao(query(pedido, "pagina", "tamanhoPagina"));
+    }
+
+    private static Paginacao paginacao(Map<String, String[]> query) {
         return new Paginacao(positivo(valor(query, "pagina"), 1, Integer.MAX_VALUE),
                 positivo(valor(query, "tamanhoPagina"), 20, 100));
     }
@@ -239,14 +330,19 @@ public class AgendaController {
 
     private record Paginacao(int pagina, int tamanho) {
         LinksAgenda links(String caminho, int totalPaginas) {
-            return new LinksAgenda(link(caminho, pagina), totalPaginas > 0 ? link(caminho, 1) : null,
-                    pagina > 1 && totalPaginas > 0 ? link(caminho, Math.min(pagina - 1, totalPaginas)) : null,
-                    pagina < totalPaginas ? link(caminho, pagina + 1) : null,
-                    totalPaginas > 0 ? link(caminho, totalPaginas) : null);
+            return links(caminho, totalPaginas, "");
         }
 
-        private String link(String caminho, int indice) {
-            return caminho + "?pagina=" + indice + "&tamanhoPagina=" + tamanho;
+        LinksAgenda links(String caminho, int totalPaginas, String filtros) {
+            var url = caminho + "?" + filtros;
+            return new LinksAgenda(link(url, pagina), totalPaginas > 0 ? link(url, 1) : null,
+                    pagina > 1 && totalPaginas > 0 ? link(url, Math.min(pagina - 1, totalPaginas)) : null,
+                    pagina < totalPaginas ? link(url, pagina + 1) : null,
+                    totalPaginas > 0 ? link(url, totalPaginas) : null);
+        }
+
+        private String link(String url, int indice) {
+            return url + "pagina=" + indice + "&tamanhoPagina=" + tamanho;
         }
     }
 

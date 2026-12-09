@@ -8,13 +8,20 @@ import java.util.Optional;
 
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.Fonte;
+import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaFinanceira;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.ReferenciaDuplicata;
 
 public final class CatalogoDisponibilidadeSimulado {
     private final Fonte fonte;
     private final Map<ReferenciaDuplicata, EvidenciaDisponibilidade> evidencias;
+    private final Map<ReferenciaDuplicata, EvidenciaFinanceira> financeiras;
 
     CatalogoDisponibilidadeSimulado(Fonte fonte, Collection<EvidenciaDisponibilidade> evidencias) {
+        this(fonte, evidencias, Map.of());
+    }
+
+    CatalogoDisponibilidadeSimulado(Fonte fonte, Collection<EvidenciaDisponibilidade> evidencias,
+            Map<ReferenciaDuplicata, EvidenciaFinanceira> financeiras) {
         this.fonte = Objects.requireNonNull(fonte);
         var indice = new HashMap<ReferenciaDuplicata, EvidenciaDisponibilidade>();
         for (var evidencia : evidencias) {
@@ -27,6 +34,7 @@ public final class CatalogoDisponibilidadeSimulado {
             }
         }
         this.evidencias = Map.copyOf(indice);
+        this.financeiras = Map.copyOf(financeiras);
     }
 
     public Fonte fonte() {
@@ -35,5 +43,9 @@ public final class CatalogoDisponibilidadeSimulado {
 
     public Optional<EvidenciaDisponibilidade> buscar(ReferenciaDuplicata duplicata) {
         return Optional.ofNullable(evidencias.get(Objects.requireNonNull(duplicata)));
+    }
+
+    public Optional<EvidenciaFinanceira> buscarFinanceira(ReferenciaDuplicata duplicata) {
+        return Optional.ofNullable(financeiras.get(Objects.requireNonNull(duplicata)));
     }
 }

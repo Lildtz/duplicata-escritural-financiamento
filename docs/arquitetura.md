@@ -36,7 +36,7 @@ estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
 
 ## Containers atuais
 
-Nível C4 Containers · **As-Is** · Baseline integrada à main pelo PR #15. As setas indicam
+Nível C4 Containers · **As-Is** · Os dois executáveis usam a topologia abaixo. As setas indicam
 uso pelo chamador. Os dois JARs Spring Boot são executáveis. O worker
 de cada capacidade da Signatária é ativado por configuração dentro do
 mesmo processo.
@@ -49,15 +49,15 @@ flowchart TB
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · JAR<br/>HTTP e agendadores locais"]
-        pg[("PostgreSQL<br/>schema escrituradora · V1 a V9")]
+        pg[("PostgreSQL<br/>schema escrituradora · V1 a V10")]
         sig -->|"JDBC"| pg
     end
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
 ```
 
 O Banco DUP usa modelos próprios e o adapter legado via `RestClient`.
-A Signatária já expõe o subconjunto RDE de Opt-in, Opt-out e Agenda
-Online no perfil `local`. O consumo dessas rotas pelo futuro adapter
+A Signatária expõe no perfil `local` o subconjunto RDE de Opt-in, Opt-out e Agenda
+Online, com resumo da Carteira e busca por IUD. O consumo dessas rotas pelo futuro adapter
 RDE do Banco DUP é uma evolução separada. Esta visão registra somente
 os executáveis e o banco efetivamente usados. [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
 [Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
@@ -173,7 +173,7 @@ flowchart TB
     subgraph signataria["Signatária · signataria-api"]
         agenda["Agenda<br/>e fotografia"] -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
         agenda -->|"projeta fatos da emissão"| escritura["Escrituração<br/>e cadastro"]
-        agenda -->|"consulta catálogo de evidências"| disponibilidade["Disponibilidade"]
+        agenda -->|"consulta evidência categórica e financeira (local)"| disponibilidade["Disponibilidade"]
         opt -->|"cadastro"| escritura
         disponibilidade -.->|"depende do tipo Cnpj"| escritura
         legado["Consulta<br/>legada"] -->|"projeção"| escritura
@@ -185,9 +185,12 @@ simulado de Disponibilidade e aplica a regra de pertença à fotografia.
 A seta tracejada representa dependência de código no tipo `Cnpj`. A
 Disponibilidade usa referências de identidade ao consultar seu catálogo.
 A colaboração com Opt-in ocorre na mesma transação PostgreSQL, inclusive
-sob Opt-out concorrente. A Carteira lógica é referenciada pela Agenda na
-main. A projeção nominal da 5.4.6.2 permanece implementada somente na
-feature local. [Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
+sob Opt-out concorrente. A Carteira lógica e as projeções nominal e
+financeira pertencem à Agenda. As duas consultas HTTP reutilizam essas
+projeções na transação protegida pelo Opt-in original.
+[Projeção estrutural](agenda-online.md#projeção-estrutural-da-carteira-e-unidades) ·
+[Fotografia financeira](agenda-online.md#fotografia-financeira) ·
+[Autorização e concorrência](agenda-online.md#autorização-e-concorrência) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
 ## Implantação local

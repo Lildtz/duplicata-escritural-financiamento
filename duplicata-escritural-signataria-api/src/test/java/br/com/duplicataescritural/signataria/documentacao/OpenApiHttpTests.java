@@ -94,7 +94,8 @@ class OpenApiHttpTests {
         var caminhos = new java.util.HashSet<>(operacoes.keySet());
         caminhos.addAll(rde.keySet());
         caminhos.addAll(List.of("/agnd/v1/agenda", "/agnd/v1/agenda/processamento/{idProcessamento}",
-                "/agnd/v1/agenda/{idAgenda}"));
+                "/agnd/v1/agenda/{idAgenda}", "/agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}",
+                "/agnd/v1/agenda/{idAgenda}/carteira/{idCarteira}/duplicatas"));
         assertThat(nomes(doc.get("paths"))).containsExactlyInAnyOrderElementsOf(caminhos);
         for (var entrada : rde.entrySet()) {
             assertThat(nomes(doc.get("paths").get(entrada.getKey()))).containsExactly(entrada.getValue());

@@ -54,9 +54,9 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.4   | Identificador Único da Duplicata          | Concluída e integrada pelo PR #12 em `2ad3936`. IUD simulado e V8 |
 | 5.4.5   | Agenda Online                            | Integrada pelo PR #14 em `68b937e`. Fotografia durável, quatro rotas locais e V9 |
 | 5.4.6.1 | Especificação das consultas financeiras  | Concluída e aprovada arquiteturalmente |
-| 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Projeção nominal por Carteira e Unidade representada. Implementação inicial em `eb0f666` |
-| 5.4.6.3 | Evidências financeiras da Agenda | Aprovada em Code Review. V10 e consulta interna por Carteira e Unidade representada |
-| 5.4.6.4 | Consultas HTTP locais da Carteira | Aprovada em Code Review. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
+| 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Integrada pelo PR #18 em `67f41b0`. Projeção nominal por Carteira e Unidade representada |
+| 5.4.6.3 | Evidências financeiras da Agenda | Integrada pelo PR #18 em `67f41b0`. V10 e consulta interna por Carteira e Unidade representada |
+| 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
 
 ---
 
@@ -845,9 +845,12 @@ Banco DUP e 610 na Signatária. Passaram também os seis casos PromQL e
 as seis rotas da Agenda, os estados financeiros, a paginação vazia e
 a concorrência entre as novas consultas e o Opt-out.
 
-As propostas de **Arquitetura**, **Capacidades e contratos**, **Fluxo da duplicata**
-e **Estado e roadmap** partem da Wiki em `692211d`. Sua publicação exige
-a integração da capacidade e autorização específica.
+**Integração e publicação.** A 5.4.6 foi integrada à `main` pelo
+[PR #18](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/18),
+no merge `67f41b0`. O mantenedor confirmou a aprovação do CI pós-merge e
+a publicação das duas imagens no GHCR. A Wiki foi atualizada nas páginas
+**Arquitetura**, **Capacidades e contratos**, **Fluxo da duplicata** e
+[**Estado e roadmap**](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki/Estado-e-roadmap).
 [Consultas de Carteira](agenda-online.md#consultas-de-carteira) ·
 [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 

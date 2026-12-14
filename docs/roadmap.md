@@ -58,7 +58,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.3 | Evidências financeiras da Agenda | Integrada pelo PR #18 em `67f41b0`. V10 e consulta interna por Carteira e Unidade representada |
 | 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
 | 5.4.7   | Adapter RDE do Banco DUP | Integrada pelo PR #20 em `699467b`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
-| 5.4.8   | Integração vertical RDE | Implementada e aprovada em Code Review. Integração à `main` pendente |
+| 5.4.8   | Integração vertical RDE | Integrada pelo PR #22 em `913a4ce`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 
 ---
 
@@ -903,12 +903,15 @@ RDE passou após alinhar a expectativa de acesso alheio ao HTTP 404 do
 contrato. A verificação usou o Wrapper, filtros `--tests` e PostgreSQL real
 nos dois cenários verticais.
 
-As atualizações candidatas de **Home**, **Arquitetura**, **Capacidades e
-contratos**, **Fluxo da duplicata** e **Estado e roadmap** foram preparadas
-com base na Wiki em `6cb30a2`. A publicação exige integração à `main`
-e autorização específica.
+**Integração e publicação.** A 5.4.8 foi integrada à `main` pelo [PR #22](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/22),
+no merge `913a4cee132d584e18e8ea6e5e8e7d03a318ec8f`. O mantenedor
+confirmou que o CI pós-merge e a publicação das imagens do Banco DUP e da
+Signatária no GHCR foram concluídos com sucesso para esse merge. O deployment
+remoto permanece postergado.
 
-O CI da revisão candidata e a integração à `main` permanecem pendentes.
+A Wiki foi publicada em `936f18a` nas páginas **Home**, **Arquitetura**,
+**Capacidades e contratos**, **Fluxo da duplicata** e
+[**Estado e roadmap**](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki/Estado-e-roadmap).
 
 ### Correção temporal da Escrituração
 

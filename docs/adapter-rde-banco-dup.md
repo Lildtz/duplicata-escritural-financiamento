@@ -3,8 +3,8 @@
 A 5.4.7 disponibiliza `GatewayRde` no perfil `local`, ao lado de
 `GatewayRegistradora`. `GatewayRdeHttp` chama a Signatária contratada
 via `RestClient` e mapeia as respostas para tipos próprios do Banco DUP.
-Cada operação faz uma chamada. A 5.4.8 compõe a jornada, incluindo navegação
-entre páginas, polling com prazo e correlação entre etapas.
+Cada operação faz uma chamada. A 5.4.8 compõe a jornada no serviço interno
+`ServicoJornadaRde`.
 
 | Capacidade | Consumo pelo Banco DUP |
 | --- | --- |
@@ -14,6 +14,36 @@ entre páginas, polling com prazo e correlação entre etapas.
 
 [Contrato local de Opt-in e Opt-out](opt-in-rde.md) ·
 [Contrato local da Agenda e Carteira](agenda-online.md#contrato-http-local)
+
+## Jornada do Financiador
+
+1. Informe o Opt-in e guarde o recibo. Acompanhe pelo `idProcessamento`.
+   A conclusão do Informe fornece o `idOptIn`, ainda sujeito à manifestação
+   do Sacador com sua própria credencial. Consulte o Opt-in exato na listagem
+   filtrada pelo CNPJ completo do Sacador.
+2. Após a manifestação, solicite a Agenda com o Opt-in original. Guarde o
+   recibo e acompanhe até o estado terminal. A Signatária decide se a
+   concessão permite a solicitação.
+3. Com a Agenda concluída, busque pelo `idProcessamento` nas páginas da
+   listagem e use o `idAgenda` da entrada disponível correspondente. O
+   detalhe deve pertencer ao mesmo processamento e fornecer a Carteira
+   do CNPJ completo esperado.
+4. Consulte o resumo e a Duplicata pelo IUD informado pelo chamador.
+   O resultado composto exige a mesma versão e referência temporal da
+   fotografia. Cada leitura conserva seu próprio horário de consulta.
+5. Quando solicitado, envie o Opt-out e acompanhe seu recibo separadamente.
+   Confirme a correlação do resultado concluído com o Opt-in alvo.
+
+Submissão e retomada são chamadas separadas. O chamador retém o recibo e
+as referências entre chamadas. A retomada usa GET. O acompanhamento retorna
+estado terminal, processamento não visível ou limite atingido. A busca
+paginada distingue o fim da listagem do esgotamento do orçamento. Os limites
+de consulta são dados pelo chamador. O prazo usa relógio monotônico e controla
+o início das leituras, que continuam sujeitas aos timeouts HTTP. O teto conta
+todas as leituras do avanço, inclusive páginas, detalhe, resumo e busca por IUD.
+O intervalo se aplica entre estados pendentes. Uma falha de leitura mantém sua
+classificação tipada. Uma leitura bloqueada ou a perda de correlação encerra a
+composição sem retornar fotografia parcial.
 
 ## Transporte e falhas
 

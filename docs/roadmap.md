@@ -58,6 +58,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.3 | Evidências financeiras da Agenda | Integrada pelo PR #18 em `67f41b0`. V10 e consulta interna por Carteira e Unidade representada |
 | 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
 | 5.4.7   | Adapter RDE do Banco DUP | Integrada pelo PR #20 em `699467b`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
+| 5.4.8   | Integração vertical RDE | Implementada e aprovada em Code Review. Integração à `main` pendente |
 
 ---
 
@@ -881,14 +882,35 @@ A Wiki foi publicada em `333f962` nas páginas **Home**, **Arquitetura**,
 [**Estado e roadmap**](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki/Estado-e-roadmap).
 A confirmação do CI e do GHCR foi acrescentada a **Estado e roadmap** em `6cb30a2`.
 
-### Próximos incrementos da 5.4
+### Integração vertical RDE — 5.4.8
 
-| Frente | Escopo e situação |
-| --- | --- |
-| Correção temporal da Escrituração | Integrada pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). |
-| 5.4.8 — Integração vertical RDE | Compor a jornada sobre a porta da 5.4.7 e validar o fluxo entre executáveis. Mantém a independência do piloto Kafka e da separação API/Worker. |
+Aprovada em Architecture Review e em Code Review. O serviço interno do Banco DUP compõe as
+operações do Financiador pela porta existente. Submissões e retomadas por
+leitura são separadas. Correlação por identificador, orçamento por avanço e
+revalidação na Signatária limitam o fluxo. O resultado composto preserva
+versão, referência e medidas da fotografia por Carteira, Unidade e Duplicata.
+[Jornada RDE](adapter-rde-banco-dup.md#jornada-do-financiador)
 
-#### Correção temporal da Escrituração
+O cenário vertical inicializa o Banco DUP com a configuração real e chama o
+JAR da Signatária em outra JVM. Só a Signatária usa o PostgreSQL do cenário.
+A fixture escritura por HTTP, reinicia a Signatária sobre o mesmo banco
+com as evidências fictícias e fornece o IUD de teste ao chamador. O Sacador
+usa sua credencial para manifestar o aceite.
+
+**Validação local.** Passaram 11 testes do serviço, 27 do adapter RDE,
+20 de configuração e 11 da regressão vertical legada. O cenário vertical
+RDE passou após alinhar a expectativa de acesso alheio ao HTTP 404 do
+contrato. A verificação usou o Wrapper, filtros `--tests` e PostgreSQL real
+nos dois cenários verticais.
+
+As atualizações candidatas de **Home**, **Arquitetura**, **Capacidades e
+contratos**, **Fluxo da duplicata** e **Estado e roadmap** foram preparadas
+com base na Wiki em `6cb30a2`. A publicação exige integração à `main`
+e autorização específica.
+
+O CI da revisão candidata e a integração à `main` permanecem pendentes.
+
+### Correção temporal da Escrituração
 
 O diagnóstico reproduziu dois mecanismos com PostgreSQL real. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa. A 1 ns do limite, a seleção SQL e a decisão Java divergiram. A atribuição causal de episódios históricos específicos permanece indeterminada. A decisão aprovada para a Escrituração atual está no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
 

@@ -54,6 +54,19 @@ final class SignatariaReal implements AutoCloseable {
     }
 
     void iniciar(PostgreSQLContainer postgres, String otlp) throws Exception {
+        iniciarProcesso(postgres, otlp, Map.of());
+        sql(postgres, "SELECT count(*) FROM escrituradora.flyway_schema_history WHERE success AND version IN ('1','2','3')", "3");
+        cadastrar(postgres, SACADOR, CNPJ);
+        cadastrar(postgres, OUTRO_SACADOR, OUTRO_CNPJ);
+        cadastrar(postgres, SACADOR_SEM_TITULOS, CNPJ_SEM_TITULOS);
+    }
+
+    void reiniciar(PostgreSQLContainer postgres, String otlp, Map<String, Object> propriedades) throws Exception {
+        close();
+        iniciarProcesso(postgres, otlp, propriedades);
+    }
+
+    private void iniciarProcesso(PostgreSQLContainer postgres, String otlp, Map<String, Object> propriedades) throws Exception {
         var configuracao = new java.util.HashMap<String, Object>(Map.of(
                 "spring.profiles.active", "local",
                 "spring.datasource.url", postgres.getJdbcUrl(),
@@ -73,6 +86,7 @@ final class SignatariaReal implements AutoCloseable {
         configuracao.put("management.opentelemetry.tracing.export.schedule-delay", "100ms");
         configuracao.put("management.tracing.sampling.probability", "1.0");
         configuracao.put("management.otlp.metrics.export.enabled", "false");
+        configuracao.putAll(propriedades);
         var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-jar", System.getProperty("signataria.jar"), "--spring.main.banner-mode=off")
                 .redirectErrorStream(true).redirectOutput(log.toFile());
@@ -89,10 +103,6 @@ final class SignatariaReal implements AutoCloseable {
                     url = "http://127.0.0.1:" + porta.group(1);
                     return enviar(null, "GET", "/actuator/health", null, null).statusCode() == 200;
                 });
-        sql(postgres, "SELECT count(*) FROM escrituradora.flyway_schema_history WHERE success AND version IN ('1','2','3')", "3");
-        cadastrar(postgres, SACADOR, CNPJ);
-        cadastrar(postgres, OUTRO_SACADOR, OUTRO_CNPJ);
-        cadastrar(postgres, SACADOR_SEM_TITULOS, CNPJ_SEM_TITULOS);
     }
 
     HttpResponse<String> enviar(String token, String metodo, String caminho, Object corpo, String chave) throws Exception {
@@ -117,10 +127,21 @@ final class SignatariaReal implements AutoCloseable {
     }
 
     private void sql(PostgreSQLContainer postgres, String comando, String esperado) throws Exception {
+        assertThat(executarSql(postgres, comando)).isEqualTo(esperado);
+    }
+
+    String iudDaFixture(PostgreSQLContainer postgres, UUID id) throws Exception {
+        // Apenas a fixture da Signatária obtém o IUD local para fornecer a entrada do cenário.
+        String iud = executarSql(postgres, "SELECT iud FROM escrituradora.duplicata WHERE id = '" + id + "'");
+        assertThat(iud).matches("[0-9]{20}");
+        return iud;
+    }
+
+    private String executarSql(PostgreSQLContainer postgres, String comando) throws Exception {
         var resultado = postgres.execInContainer("psql", "-U", postgres.getUsername(), "-d", postgres.getDatabaseName(),
                 "-v", "ON_ERROR_STOP=1", "-tAc", comando);
         assertThat(resultado.getExitCode()).as("Provisionamento técnico/Flyway").isZero();
-        assertThat(resultado.getStdout().strip()).isEqualTo(esperado);
+        return resultado.getStdout().strip();
     }
 
     @Override
@@ -153,7 +174,7 @@ final class SignatariaReal implements AutoCloseable {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static String digest(String token) throws Exception {
+    static String digest(String token) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
     }
 }

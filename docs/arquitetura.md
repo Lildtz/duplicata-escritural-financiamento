@@ -59,7 +59,7 @@ flowchart TB
 O Banco DUP usa modelos próprios e o mesmo transporte `RestClient` para
 os adapters legado e RDE. No perfil `local`, o adapter RDE consome as operações
 do Financiador de Opt-in, Opt-out, Agenda Online, resumo da Carteira e busca por IUD.
-A 5.4.8 compõe essas chamadas na jornada. [Adapter RDE](adapter-rde-banco-dup.md) ·
+A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](adapter-rde-banco-dup.md) ·
 [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
 [Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
@@ -150,6 +150,7 @@ flowchart TB
         consulta --> porta["Porta<br/>GatewayRegistradora"]
         adapter["Adapter HTTP<br/>RestClient"] -.->|"implementa"| porta
         rde["GatewayRdeHttp<br/>RestClient"] -.->|"implementa"| portarde["Porta<br/>GatewayRde"]
+        jornada["Serviço da jornada RDE"] --> portarde
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
@@ -160,7 +161,8 @@ flowchart TB
 Liquidações e exposição avaliam posições simuladas próprias. A consulta
 mantém falhas tipadas e o isolamento do modelo do Banco. O adapter
 `GatewayRegistradoraHttp` atende à consulta legada. `GatewayRdeHttp` oferece as operações
-da 5.4.7 pela porta `GatewayRde`. [Integração legada](autorizacao-consulta.md) · [Adapter RDE](adapter-rde-banco-dup.md) ·
+da 5.4.7 pela porta `GatewayRde`. O serviço da 5.4.8 coordena recibos,
+leituras limitadas e a composição da fotografia. [Integração legada](autorizacao-consulta.md) · [Jornada RDE](adapter-rde-banco-dup.md#jornada-do-financiador) ·
 [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
 ### Signatária

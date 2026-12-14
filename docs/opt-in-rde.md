@@ -199,7 +199,7 @@ O worker atribui `idOptIn` público de 36 caracteres em formato UUID ao criar o 
 
 A listagem aceita `pagina` e `tamanhoPagina`, com padrões 1 e 20 e máximo de 100 registros. `idProcessamento` restringe ao Informe concluído do Financiador autenticado. `cnpjSacador` restringe pelo estabelecimento exato. `codigoAutorizacao` compara o código textual, `dataFinal` compara a data civil final, e `razaoSocialSacador` compara o nome local atual sem diferença de caixa. `frequencia` aceita `SEM_RECORRENCIA` e `abrangencia` aceita `ATIVA`. A grafia do filtro de abrangência, a entrada `pagina` e a semântica de nome e ordenação são decisões locais. Parâmetros desconhecidos ou duplicados são rejeitados.
 
-Autorização e filtros precedem contagem e paginação. A ordem é `informado_em DESC, id DESC`. Uma instrução SQL compartilha o snapshot entre página e totais. Páginas além do fim retornam `data: []` e os totais reais. Cada GET observa seu próprio snapshot. O item da listagem não inclui o CNPJ do Sacador. O futuro adapter do Banco DUP deve fornecer `cnpjSacador` quando buscar o conjunto daquele estabelecimento e tratar a possibilidade de múltiplos Opt-ins.
+Autorização e filtros precedem contagem e paginação. A ordem é `informado_em DESC, id DESC`. Uma instrução SQL compartilha o snapshot entre página e totais. Páginas além do fim retornam `data: []` e os totais reais. Cada GET observa seu próprio snapshot. O item da listagem não inclui o CNPJ do Sacador. O [adapter do Banco DUP](adapter-rde-banco-dup.md) exige o filtro `cnpjSacador` e preserva os múltiplos Opt-ins do estabelecimento.
 
 ### Estados, erros e repetição
 
@@ -211,7 +211,7 @@ Falhas síncronas usam `application/problem+json` com `status` e `title` fixos. 
 
 A conversão da vigência civil usa explicitamente `America/Sao_Paulo`. O início é o primeiro instante da data inicial e o limite exclusivo é o primeiro instante do dia após a data final. A projeção de históricos usa as datas civis atingidas por seus instantes originais e pode perder granularidade. Instantes HTTP usam UTC RFC 3339 com segundos, truncados para exibição. O domínio mantém microssegundos, a janela de manifestação e o corte de acesso na efetivação. O MO descreve o Opt-out como assíncrono e o MN art. 40, § 2º, descreve processamento imediato na situação cabível. A fila local concretiza o efeito no commit do worker. O recibo não promete prazo de efeito.
 
-Cada submissão aceita gera um novo comando, inclusive com conteúdo igual. `Idempotency-Key` não tem semântica RDE e `codigoAutorizacao` não deduplica. Perda do recibo ou timeout deixa o recebimento possivelmente desconhecido, e a reconciliação por leitura do efeito pode ser inconclusiva. O futuro adapter do Banco DUP deve evitar retentativa automática indiscriminada de POST e PATCH. A propriedade de efeito único se aplica ao mesmo comando durável internamente.
+Cada submissão aceita gera um novo comando, inclusive com conteúdo igual. `Idempotency-Key` não tem semântica RDE e `codigoAutorizacao` não deduplica. Perda do recibo ou timeout deixa o recebimento possivelmente desconhecido, e a reconciliação por leitura do efeito pode ser inconclusiva. O [adapter do Banco DUP](adapter-rde-banco-dup.md) sinaliza resultado indeterminado e executa uma única tentativa por chamada de comando. A propriedade de efeito único se aplica ao mesmo comando durável internamente.
 
 ### Lacunas contratuais remanescentes
 

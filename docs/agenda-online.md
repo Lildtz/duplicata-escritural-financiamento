@@ -438,7 +438,8 @@ As duas rotas são o subconjunto local da Agenda ativa aprovado na 5.4.6.4.
 As referências opacas `idAgenda` e `idCarteira` vêm da própria Agenda.
 Cada consulta protege a composição nominal e financeira, e a revalidação,
 com um único lock compartilhado no Opt-in original na mesma transação.
-O Banco DUP segue usando seu contrato legado. [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
+O Banco DUP consome essas rotas pelo [adapter RDE da 5.4.7](adapter-rde-banco-dup.md).
+[ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 
 | Campo ou regra | Projeção local |
 | --- | --- |

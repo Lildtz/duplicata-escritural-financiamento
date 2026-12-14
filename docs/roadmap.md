@@ -57,6 +57,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Integrada pelo PR #18 em `67f41b0`. Projeção nominal por Carteira e Unidade representada |
 | 5.4.6.3 | Evidências financeiras da Agenda | Integrada pelo PR #18 em `67f41b0`. V10 e consulta interna por Carteira e Unidade representada |
 | 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
+| 5.4.7   | Adapter RDE do Banco DUP | Implementado e aprovado em Code Review. Integração à `main` pendente |
 
 ---
 
@@ -854,12 +855,33 @@ a publicação das duas imagens no GHCR. A Wiki foi atualizada nas páginas
 [Consultas de Carteira](agenda-online.md#consultas-de-carteira) ·
 [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md)
 
+### Adapter RDE do Banco DUP — 5.4.7
+
+Implementado no perfil `local` e aprovado em Code Review. A porta `GatewayRde` oferece
+dez operações individuais do Financiador sobre Opt-in, Opt-out, Agenda e
+Carteira. A decisão complementar ao ADR 0009 foi aprovada em Architecture
+Review. A integração legada continua atendendo aos seus casos de uso. CI da
+revisão candidata, integração à `main` e publicação no GHCR permanecem pendentes.
+[Adapter RDE](adapter-rde-banco-dup.md) · [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md#decisão-complementar-para-a-547)
+
+**Validação local.** 139 casos focados no Banco DUP, incluindo transporte RDE,
+legado, elegibilidade e observabilidade. O teste de telemetria RDE foi
+revalidado isoladamente após ajuste na captura do teste. Passaram também
+80 casos de contrato HTTP, OpenAPI e autorização na Signatária com PostgreSQL real.
+Após os ajustes de Code Review, passaram 73 casos focados no Banco DUP
+(27 do adapter RDE, 40 do adapter legado e seis de transporte HTTP).
+
+A atualização da Wiki foi preparada sobre `e7a3d9f` para **Home**,
+**Arquitetura**, **Capacidades e contratos**, **Fluxo da duplicata** e
+**Estado e roadmap**. A publicação acompanha a integração à `main` e depende
+de autorização específica.
+
 ### Próximos incrementos da 5.4
 
 | Frente | Escopo e situação |
 | --- | --- |
 | Correção temporal da Escrituração | Integrada pelo [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), conforme o [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). |
-| 5.4.7 e 5.4.8 — Adapter RDE do Banco DUP e integração vertical | O adapter depende do contrato REST consumível da Signatária. A integração vertical depende do adapter. As duas etapas podem avançar independentemente do piloto Kafka e da separação API/Worker. |
+| 5.4.8 — Integração vertical RDE | Compor a jornada sobre a porta da 5.4.7 e validar o fluxo entre executáveis. Mantém a independência do piloto Kafka e da separação API/Worker. |
 
 #### Correção temporal da Escrituração
 

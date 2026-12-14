@@ -6,6 +6,7 @@ import java.time.Duration;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRegistradora;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidade;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.MotorElegibilidade;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,8 @@ class ConfiguracaoSignatariaTests {
     @Test
     void vinculaConfiguracaoEInjetaPortaECasoDeUso() {
         contexto.withPropertyValues("financiamento.signataria.token=" + token).run(ctx -> {
-            assertThat(ctx).hasNotFailed().hasSingleBean(GatewayRegistradora.class).hasSingleBean(ServicoConsultaRecebiveis.class);
+            assertThat(ctx).hasNotFailed().hasSingleBean(GatewayRegistradora.class).hasSingleBean(GatewayRde.class)
+                    .hasSingleBean(ServicoConsultaRecebiveis.class);
             var conexao = ctx.getBean(ConexaoSignataria.class);
             assertThat(conexao.timeoutConexao()).isEqualTo(Duration.ofSeconds(2));
             assertThat(conexao.timeoutLeitura()).isEqualTo(Duration.ofSeconds(5));
@@ -63,6 +65,7 @@ class ConfiguracaoSignatariaTests {
         try (var ctx = new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE)
                 .profiles("teste-sem-integracao").properties("spring.main.banner-mode=off", "logging.level.root=ERROR").run()) {
             assertThat(ctx.getBeansOfType(GatewayRegistradora.class)).isEmpty();
+            assertThat(ctx.getBeansOfType(GatewayRde.class)).isEmpty();
             assertThat(ctx.getBeansOfType(ServicoConsultaRecebiveis.class)).isEmpty();
             assertThat(ctx.getBeansOfType(ServicoElegibilidade.class)).isEmpty();
             assertThat(ctx.getBeansOfType(MotorElegibilidade.class)).isEmpty();

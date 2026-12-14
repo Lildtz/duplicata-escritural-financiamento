@@ -8,6 +8,7 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -17,14 +18,21 @@ import java.util.concurrent.atomic.AtomicReference;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.http.client.observation.ClientRequestObservationContext;
 
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.infraestrutura.integracao.signataria.ContratoSignataria.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,7 +58,11 @@ class SignatariaHttpTests {
         servidor.createContext("/", exchange -> {
             caminho.set(exchange.getRequestURI().toString());
             credencial.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            responder(exchange, 200, PAGINA);
+            var resposta = caminho.get().startsWith("/opt/") ? """
+                    {"data":[],"meta":{"requestDateTime":"2026-12-09T12:00:00Z",
+                    "pagina":1,"tamanhoPagina":20,"totalRegistros":0,"totalPaginas":0}}
+                    """ : PAGINA;
+            responder(exchange, 200, resposta);
         });
         try (var ctx = new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE).profiles("local")
                 .properties("spring.main.banner-mode=off", "logging.level.root=ERROR")
@@ -62,6 +74,28 @@ class SignatariaHttpTests {
             assertThat(resultado.consultadaEm()).isNotNull();
             assertThat(caminho.get()).isEqualTo(CAMINHO + "/duplicatas?pagina=0&tamanho=1");
             assertThat(credencial.get()).isEqualTo("Bearer " + token);
+
+            var observacao = new AtomicReference<Observation.Context>();
+            ctx.getBean(ObservationRegistry.class).observationConfig().observationHandler(new ObservationHandler<>() {
+                @Override
+                public boolean supportsContext(Observation.Context contexto) {
+                    return contexto instanceof ClientRequestObservationContext;
+                }
+
+                @Override
+                public void onStop(Observation.Context contexto) {
+                    observacao.set(contexto);
+                }
+            });
+            var financiador = "11222333000181";
+            var sacador = "12ABC34501DE35";
+            var optIns = ctx.getBean(GatewayRde.class).consultarOptIns(financiador, sacador, new GatewayRde.Paginacao(1, 20));
+            assertThat(optIns.itens()).isEmpty();
+            assertThat(caminho.get()).contains(financiador, sacador);
+            assertThat(credencial.get()).isEqualTo("Bearer " + token);
+            assertThat(observacao.get()).isNotNull();
+            assertThat(observacao.get().getLowCardinalityKeyValue("uri").getValue()).contains("{financiador}");
+            assertThat(observacao.get().getAllKeyValues().toString()).doesNotContain(financiador, sacador, token);
         }
     }
 
@@ -79,7 +113,8 @@ class SignatariaHttpTests {
                 exchange.close();
             }
         });
-        var gateway = new ConfiguracaoSignataria().gatewayRegistradora(conexao(Duration.ofMillis(200)), RestClient.builder());
+        var gateway = new GatewayRegistradoraHttp(new ConfiguracaoSignataria()
+                .clienteSignataria(conexao(Duration.ofMillis(200)), RestClient.builder()));
         try {
             assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
                     assertThatThrownBy(() -> gateway.consultarAutorizacao(AUTORIZACAO))
@@ -96,7 +131,7 @@ class SignatariaHttpTests {
         int porta;
         try (var reserva = new ServerSocket(0)) { porta = reserva.getLocalPort(); }
         var conexao = new ConexaoSignataria(URI.create("http://127.0.0.1:" + porta), token, Duration.ofSeconds(1), Duration.ofSeconds(1));
-        var gateway = new ConfiguracaoSignataria().gatewayRegistradora(conexao, RestClient.builder());
+        var gateway = new GatewayRegistradoraHttp(new ConfiguracaoSignataria().clienteSignataria(conexao, RestClient.builder()));
         assertThatThrownBy(() -> gateway.consultarAutorizacao(AUTORIZACAO)).isInstanceOfSatisfying(FalhaRegistradora.class,
                 falha -> assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.INDISPONIVEL));
     }
@@ -112,16 +147,63 @@ class SignatariaHttpTests {
         destino.start();
         servidor.createContext("/", exchange -> {
             exchange.getResponseHeaders().set("Location", "http://127.0.0.1:" + destino.getAddress().getPort() + "/destino");
-            exchange.sendResponseHeaders(302, -1);
+            exchange.sendResponseHeaders(307, -1);
             exchange.close();
         });
         try {
-            var gateway = new ConfiguracaoSignataria().gatewayRegistradora(conexao(Duration.ofSeconds(2)), RestClient.builder());
+            var cliente = new ConfiguracaoSignataria().clienteSignataria(conexao(Duration.ofSeconds(2)), RestClient.builder());
+            var gateway = new GatewayRegistradoraHttp(cliente);
             assertThatThrownBy(() -> gateway.consultarAutorizacao(AUTORIZACAO)).isInstanceOfSatisfying(FalhaRegistradora.class,
                     falha -> assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.RESPOSTA_INCOMPATIVEL));
+            assertThatThrownBy(() -> new GatewayRdeHttp(cliente).solicitarOptOut(AUTORIZACAO.toString()))
+                    .isInstanceOfSatisfying(FalhaRegistradora.class, falha -> {
+                        assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.RESPOSTA_INCOMPATIVEL);
+                        assertThat(falha.resultadoIndeterminado()).isTrue();
+                    });
             assertThat(chamadas.get()).isZero();
         } finally {
             destino.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "PATCH"})
+    void rdeNaoReenviaComandoQuandoReciboNaoChega(String metodo) {
+        var liberar = new CountDownLatch(1);
+        var chamadas = new AtomicInteger();
+        var pedido = new AtomicReference<String>();
+        var credencial = new AtomicReference<String>();
+        servidor.createContext("/", exchange -> {
+            chamadas.incrementAndGet();
+            pedido.set(exchange.getRequestMethod());
+            credencial.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            try {
+                liberar.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        var configuracao = new ConfiguracaoSignataria();
+        var gateway = configuracao.gatewayRde(configuracao.clienteSignataria(conexao(Duration.ofMillis(500)), RestClient.builder()));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> {
+                if (metodo.equals("POST")) {
+                    var data = LocalDate.of(2026, 12, 9);
+                    gateway.informarOptIn(new GatewayRde.InformeOptIn("11222333000181", "12ABC34501DE35", "TESTE", data, data, data));
+                } else {
+                    gateway.solicitarOptOut(AUTORIZACAO.toString());
+                }
+            }).isInstanceOfSatisfying(FalhaRegistradora.class, falha -> {
+                assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.TIMEOUT);
+                assertThat(falha.resultadoIndeterminado()).isTrue();
+            }));
+            assertThat(chamadas.get()).isEqualTo(1);
+            assertThat(pedido.get()).isEqualTo(metodo);
+            assertThat(credencial.get()).isEqualTo("Bearer " + token);
+        } finally {
+            liberar.countDown();
         }
     }
 

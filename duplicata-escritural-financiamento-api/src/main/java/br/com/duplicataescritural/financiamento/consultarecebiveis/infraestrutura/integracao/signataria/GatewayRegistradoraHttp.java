@@ -1,8 +1,6 @@
 package br.com.duplicataescritural.financiamento.consultarecebiveis.infraestrutura.integracao.signataria;
 
 import java.math.BigDecimal;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -23,7 +21,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora.Motivo.*;
+import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora.Motivo.RESPOSTA_INCOMPATIVEL;
 
 public class GatewayRegistradoraHttp implements GatewayRegistradora {
     private static final String AUTORIZACOES = "/api/v1/autorizacoes-consulta";
@@ -73,31 +71,16 @@ public class GatewayRegistradoraHttp implements GatewayRegistradora {
             Class<T> tipoResposta, Function<T, R> converter) {
         try {
             T resposta = pedido.retrieve().onStatus(status -> status.value() != statusEsperado,
-                    (request, response) -> { throw falhaHttp(response.getStatusCode().value()); }).body(tipoResposta);
+                    (request, response) -> {
+                        throw new FalhaRegistradora(FalhasHttpSignataria.status(response.getStatusCode().value()));
+                    }).body(tipoResposta);
             exigirResposta(resposta != null);
             return converter.apply(resposta);
         } catch (ResourceAccessException exception) {
-            for (Throwable causa = exception; causa != null; causa = causa.getCause()) {
-                if (causa instanceof HttpTimeoutException || causa instanceof SocketTimeoutException) {
-                    throw new FalhaRegistradora(TIMEOUT);
-                }
-            }
-            throw new FalhaRegistradora(INDISPONIVEL);
+            throw new FalhaRegistradora(FalhasHttpSignataria.transporte(exception));
         } catch (RestClientException | IllegalArgumentException | NullPointerException exception) {
             throw new FalhaRegistradora(RESPOSTA_INCOMPATIVEL);
         }
-    }
-
-    private static FalhaRegistradora falhaHttp(int status) {
-        var motivo = switch (status) {
-            case 401 -> AUTENTICACAO_REJEITADA;
-            case 403 -> ACESSO_NEGADO;
-            case 404 -> RECURSO_NAO_ENCONTRADO;
-            case 400, 422 -> PARAMETROS_INVALIDOS;
-            case 409 -> CONFLITO;
-            default -> status >= 500 && status <= 599 ? ERRO_REMOTO : RESPOSTA_INCOMPATIVEL;
-        };
-        return new FalhaRegistradora(motivo);
     }
 
     private static void exigirResposta(boolean valida) {

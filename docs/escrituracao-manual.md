@@ -192,14 +192,14 @@ Spring Data JPA é o mecanismo principal: `SacadorRepository` usa `findById` e
 `ProcessamentoEscrituracaoRepository` usa consultas derivadas para chave idempotente e
 ID/Sacador. Ambas são interfaces `JpaRepository`; não há CRUD manual na aplicação.
 
-A operação JDBC `InsercaoIdempotenteProcessamento.inserirSeAusente`
-mantém `INSERT ... ON CONFLICT ON CONSTRAINT uk_processamento_idempotencia DO NOTHING`.
-Sua vantagem concreta é arbitrar atomicamente a disputa pela chave sem abortar a
-transação por violação de unicidade. Substituí-la por `save` e captura da exceção
-não preservaria essa propriedade dentro da mesma transação.
-JDBC e JPA usam o DataSource e o gerenciamento transacional Spring existentes.
-Não há limpeza manual do contexto JPA. A seleção concorrente de trabalho adiciona
-uma consulta nativa para SKIP LOCKED; Duplicata e transições usam JPA.
+`InsercaoIdempotenteProcessamento.inserirSeAusente` serializa os dados e a
+fotografia e delega o INSERT nativo a `ProcessamentoEscrituracaoRepository`.
+A cláusula `ON CONFLICT ON CONSTRAINT uk_processamento_idempotencia DO NOTHING`
+arbitra a disputa pela chave sem abortar a transação. O repositório retorna a
+quantidade de linhas inseridas, e o serviço relê o processamento pela chave
+para devolver o recibo persistido. Quando habilitada, a Outbox usa JDBC na
+mesma transação Spring. A seleção concorrente de trabalho usa SQL nativo com
+`SKIP LOCKED`. Duplicata e transições usam JPA.
 
 SQL nos testes serve para fixtures independentes do mapeamento, alterações de
 cadastro externas à sessão JPA e verificações do schema/Flyway. Não implementa CRUD de produção.

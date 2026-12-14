@@ -977,6 +977,26 @@ O mantenedor confirmou o sucesso do CI pós-merge e da publicação das imagens
 no GHCR para o merge `256b646`. A Wiki foi publicada em `052ff1b` nas páginas
 **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**.
 
+### Persistência da admissão da Escrituração
+
+A inserção idempotente passa a usar SQL nativo no repositório Spring Data
+JPA. A contagem de linhas identifica o vencedor que pode registrar a Outbox
+habilitada. A leitura do recibo persistido continua na mesma transação
+`READ COMMITTED`. A mudança foi aprovada em Code Review na branch
+`refactor/persistencia-escrituracao`. O CI da revisão candidata e a integração
+à `main` seguem pendentes.
+[Processamento assíncrono](processamento-assincrono-escrituracao.md) ·
+[ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md#implementação-do-piloto)
+
+Passaram 10 casos focados com PostgreSQL real, incluindo dois com Kafka.
+A validação cobriu recibo do vencedor, conflito de conteúdo, isolamento
+por Sacador, JSONB histórico, rollback da admissão e a mesma identidade
+entre processamento e Outbox.
+
+A atualização candidata da Wiki cobre **Arquitetura** e **Estado e roadmap**,
+sobre a base `052ff1b`. A publicação segue a integração à `main` e requer
+autorização específica.
+
 ### Eventos e consistência distribuída
 
 - **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)

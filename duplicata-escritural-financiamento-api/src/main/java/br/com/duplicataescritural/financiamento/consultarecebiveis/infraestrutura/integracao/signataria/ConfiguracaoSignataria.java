@@ -4,6 +4,7 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import io.micrometer.common.KeyValues;
@@ -50,6 +51,11 @@ public class ConfiguracaoSignataria {
             }
         }).build();
         return new GatewayRdeHttp(clienteRde);
+    }
+
+    @Bean
+    ServicoJornadaRde servicoJornadaRde(GatewayRde gateway) {
+        return new ServicoJornadaRde(gateway);
     }
 
     @Bean

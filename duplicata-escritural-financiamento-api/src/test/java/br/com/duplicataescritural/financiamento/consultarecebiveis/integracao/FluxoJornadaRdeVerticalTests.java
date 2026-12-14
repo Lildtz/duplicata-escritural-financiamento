@@ -1,0 +1,213 @@
+package br.com.duplicataescritural.financiamento.consultarecebiveis.integracao;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.MapPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import static br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.*;
+import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.*;
+import static br.com.duplicataescritural.financiamento.consultarecebiveis.integracao.SignatariaReal.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
+
+@Testcontainers
+class FluxoJornadaRdeVerticalTests {
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    private static final UUID FINANCIADOR_RDE = UUID.randomUUID();
+    private static final String CNPJ_FINANCIADOR = OUTRO_CNPJ;
+    private static final String CODIGO_AUTORIZACAO = "JORNADA-RDE";
+    private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
+    private static final Limites LIMITES = new Limites(Duration.ofSeconds(20), Duration.ofMillis(100), 60, 1);
+
+    @TempDir Path temporario;
+
+    @Test
+    void percorreJornadaPorHttpEPreservaFotografiaAteOptOutEfetivado() throws Exception {
+        var hoje = LocalDate.now(SAO_PAULO);
+        var vencimento = hoje.plusDays(15);
+        var dataAutorizacao = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        try (var otlp = new ReceptorOtlp(); var signataria = new SignatariaReal(temporario.resolve("signataria-rde.log"))) {
+            signataria.iniciar(POSTGRES, otlp.endpoint());
+            var primeira = escriturar(signataria, "DUP-RDE-1", new BigDecimal("100.01"), vencimento);
+            var segunda = escriturar(signataria, "DUP-RDE-2", new BigDecimal("200.02"), vencimento);
+            var iud = signataria.iudDaFixture(POSTGRES, primeira.id());
+            signataria.reiniciar(POSTGRES, otlp.endpoint(), configuracaoRde(hoje, dataAutorizacao, primeira, segunda));
+            try (var banco = banco(signataria.url, TOKEN_FINANCIADOR); var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
+                var jornada = banco.getBean(ServicoJornadaRde.class);
+                var outro = outroBanco.getBean(ServicoJornadaRde.class);
+
+                var informe = jornada.informarOptIn(new InformeOptIn(CNPJ_FINANCIADOR, CNPJ, CODIGO_AUTORIZACAO,
+                        dataAutorizacao, hoje.minusDays(1), hoje.plusDays(1)));
+                var optIn = jornada.acompanharOptIn(informe, LIMITES);
+                assertThat(optIn.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
+                assertThat(optIn.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
+                var idOptIn = optIn.processamento().idOptIn();
+                assertThat(jornada.localizarOptIn(CNPJ_FINANCIADOR, CNPJ, idOptIn, LIMITES).valor().estado())
+                        .isEqualTo(EstadoOptIn.PENDENTE_APROVACAO);
+                exigir404(() -> outro.acompanharOptIn(informe, LIMITES));
+                aceitarComoSacador(signataria, idOptIn);
+                assertThat(jornada.localizarOptIn(CNPJ_FINANCIADOR, CNPJ, idOptIn, LIMITES).valor().estado())
+                        .isEqualTo(EstadoOptIn.APROVADO_SACADOR);
+
+                var solicitacao = new SolicitacaoAgenda(idOptIn, CNPJ, "Agenda RDE", true, null, null, null, null);
+                var agenda = agendaConcluida(jornada, solicitacao);
+                var outraAgenda = agendaConcluida(jornada, solicitacao);
+                assertThat(outraAgenda).isNotEqualTo(agenda);
+                var somentePrimeiraPagina = new Limites(LIMITES.prazo(), LIMITES.intervalo(), 1, 1);
+                assertThat(jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, somentePrimeiraPagina).estado())
+                        .isEqualTo(EstadoBusca.LIMITE_ATINGIDO);
+
+                var resultado = jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES);
+                assertThat(resultado.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+                var carteira = resultado.valor().carteira();
+                var busca = resultado.valor().duplicata();
+                var duplicata = busca.duplicatas().itens().getFirst();
+                assertThat(carteira.quantidadeDuplicatas()).isEqualTo(2);
+                assertThat(carteira.valorNominalTotal()).isEqualByComparingTo("300.03");
+                assertThat(carteira.medidas().saldoRemanescente().valor()).isEqualByComparingTo("300.03");
+                assertThat(carteira.medidas().principalComprometido()).isEqualTo(new Medida(EstadoMedida.DESCONHECIDO, null));
+                assertThat(carteira.fotografia().versao()).isEqualTo(VersaoFotografia.VERSIONADA);
+                assertThat(busca.fotografia().referenciaEm()).isEqualTo(carteira.fotografia().referenciaEm());
+                assertThat(duplicata.iud()).isEqualTo(iud);
+                assertThat(duplicata.valorFace()).isEqualByComparingTo("100.01");
+                assertThat(duplicata.unidade().valorNominalTotal()).isEqualByComparingTo("300.03");
+                assertThat(duplicata.medidas().principalPago().valor()).isEqualByComparingTo("0.00");
+                assertThat(outro.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES).estado())
+                        .isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                exigir404(() -> outroBanco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
+
+                var reciboOptOut = jornada.solicitarOptOut(idOptIn);
+                var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
+                assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
+                assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
+                assertThat(jornada.acompanharAgenda(agenda, LIMITES).processamento().estado())
+                        .isEqualTo(EstadoProcessamentoAgenda.CONCLUIDO);
+                assertThat(jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES).estado())
+                        .isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                exigir404(() -> banco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
+            }
+        }
+    }
+
+    private static Recibo agendaConcluida(ServicoJornadaRde jornada, SolicitacaoAgenda solicitacao) {
+        var recibo = jornada.solicitarAgenda(solicitacao);
+        var acompanhamento = jornada.acompanharAgenda(recibo, LIMITES);
+        assertThat(acompanhamento.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
+        assertThat(acompanhamento.processamento().estado()).isEqualTo(EstadoProcessamentoAgenda.CONCLUIDO);
+        return recibo;
+    }
+
+    private static void exigir404(Runnable consulta) {
+        assertThatThrownBy(consulta::run)
+                .isInstanceOfSatisfying(FalhaRegistradora.class,
+                        falha -> assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
+    }
+
+    private static void aceitarComoSacador(SignatariaReal signataria, String idOptIn) throws Exception {
+        var resposta = signataria.enviar(TOKEN_SACADOR, "PATCH", "/sacador/v1/sacador/opt-in/" + idOptIn + "/aceite",
+                Map.of("data", Map.of("aceiteRecusaOptin", "ACEITAR")), null);
+        assertThat(resposta.statusCode()).isEqualTo(202);
+        String caminho = resposta.headers().firstValue("Location").orElseThrow();
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            var leitura = signataria.enviar(TOKEN_SACADOR, "GET", caminho, null, null);
+            assertThat(leitura.statusCode()).isEqualTo(200);
+            var processo = signataria.json.readTree(leitura.body()).path("data").path(0);
+            assertThat(processo.path("status").asString()).isEqualTo("4");
+            assertThat(processo.path("idUnicosolicitacao").asString()).isEqualTo(idOptIn);
+        });
+    }
+
+    private static Escriturada escriturar(SignatariaReal signataria, String numero, BigDecimal valor,
+            LocalDate vencimento) throws Exception {
+        var entrada = signataria.json.readTree("""
+                {"sacado":{"cnpj":"11222333000181","nome":"Sacado fictício",
+                  "domicilio":{"logradouro":"Rua Teste","numero":"1","bairro":"Centro","cep":"01001000",
+                    "municipioIbge":"3550308","uf":"SP"}},
+                 "tipoDuplicata":"MERCANTIL","numeroDuplicata":"%s","numeroFatura":"FAT-%s","numeroParcela":1,
+                 "dataFaturamento":"2024-01-10","dataVencimento":"%s","valorFatura":%s,"valorDuplicata":%s,
+                 "documentoFiscal":{"tipo":"NFE","numero":"123","serie":"1"}}
+                """.formatted(numero, numero, vencimento, valor, valor));
+        var recebido = signataria.enviar(TOKEN_SACADOR, "POST", "/api/v1/escrituracoes/manuais", entrada, "emissao-" + numero);
+        assertThat(recebido.statusCode()).isEqualTo(202);
+        var caminho = recebido.headers().firstValue("Location").orElseThrow();
+        var escriturada = await().atMost(Duration.ofSeconds(20)).until(
+                () -> {
+                    var resposta = signataria.enviar(TOKEN_SACADOR, "GET", caminho, null, null);
+                    assertThat(resposta.statusCode()).isEqualTo(200);
+                    return signataria.json.readTree(resposta.body());
+                }, corpo -> corpo.path("status").asString().equals("CONCLUIDO"));
+        return new Escriturada(UUID.fromString(escriturada.path("idDuplicata").asString()),
+                Instant.parse(escriturada.path("escrituradaEm").asString()), valor);
+    }
+
+    private static Map<String, Object> configuracaoRde(LocalDate hoje, LocalDate autorizacao,
+            Escriturada primeira, Escriturada segunda) throws Exception {
+        return Map.of(
+                "signataria.autenticacao-local.tokens", List.of(
+                        Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
+                        Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR_RDE,
+                                "financiador-cnpj", CNPJ_FINANCIADOR),
+                        Map.of("sha256", digest(TOKEN_OUTRO_FINANCIADOR), "financiador-id", OUTRO_FINANCIADOR,
+                                "financiador-cnpj", CNPJ_SEM_TITULOS)),
+                "signataria.opt-in.anuencias", List.of(Map.of(
+                        "financiador-id", FINANCIADOR_RDE, "financiador-cnpj", CNPJ_FINANCIADOR,
+                        "sacador-id", SACADOR, "sacador-cnpj", CNPJ, "codigo-autorizacao", CODIGO_AUTORIZACAO,
+                        "data-autorizacao", autorizacao.toString(), "abrangencia", "AGENDA_ATIVA",
+                        "inicio-vigencia", hoje.minusDays(1).atStartOfDay(SAO_PAULO).toInstant().toString(),
+                        "fim-vigencia", hoje.plusDays(2).atStartOfDay(SAO_PAULO).toInstant().toString())),
+                "signataria.opt-in.processamento.habilitado", true,
+                "signataria.opt-in.processamento.polling", "100ms",
+                "signataria.agenda.processamento.habilitado", true,
+                "signataria.agenda.processamento.polling", "100ms",
+                "signataria.disponibilidade", Map.of(
+                        "origem", "CATALOGO_LOCAL_TESTE", "versao", "1", "origem-escrituracao", "SIGNATARIA_LOCAL",
+                        "evidencias", List.of(evidencia(primeira), evidencia(segunda))));
+    }
+
+    private static Map<String, Object> evidencia(Escriturada duplicata) {
+        var referencia = duplicata.emitidaEm().toString();
+        var validade = duplicata.emitidaEm().plus(Duration.ofDays(2)).toString();
+        return Map.ofEntries(
+                Map.entry("duplicata-id", duplicata.id()), Map.entry("sacador-id", SACADOR), Map.entry("cnpj-sacador", CNPJ),
+                Map.entry("referencia-em", referencia), Map.entry("valida-ate", validade),
+                Map.entry("situacao", "ATIVA"), Map.entry("pagamento", "EM_ABERTO"),
+                Map.entry("comprometimento", "SEM_COMPROMETIMENTO"),
+                Map.entry("bloqueio-sacador", "SEM_BLOQUEIO"), Map.entry("bloqueio-judicial", "SEM_BLOQUEIO"),
+                Map.entry("financeira", Map.of("id", "evidencia-" + duplicata.id(), "referencia-em", referencia,
+                        "valida-ate", validade, "pagamento", "EM_ABERTO",
+                        "saldo-remanescente", Map.of("moeda", "BRL", "base", "PRINCIPAL_REMANESCENTE", "quantia", duplicata.valor()),
+                        "pago-acumulado", Map.of("moeda", "BRL", "base", "PRINCIPAL_PAGO", "quantia", new BigDecimal("0.00")))));
+    }
+
+    private static ConfigurableApplicationContext banco(String url, String token) {
+        return new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE).profiles("local")
+                .initializers(ctx -> ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical-rde",
+                        Map.of("SIGNATARIA_URL_BASE", url, "SIGNATARIA_TOKEN", token,
+                                "management.opentelemetry.tracing.export.otlp.enabled", false))))
+                .properties("spring.main.banner-mode=off", "logging.level.root=ERROR").run();
+    }
+
+    private record Escriturada(UUID id, Instant emitidaEm, BigDecimal valor) { }
+}

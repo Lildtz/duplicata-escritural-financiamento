@@ -67,3 +67,8 @@ fotografias. `GatewayRegistradora` continua atendendo ao contrato legado.
 Ambas as implementações reutilizam o cliente HTTP da Signatária contratada,
 com modelos próprios do Banco DUP e uma chamada por operação. A 5.4.8
 responde pela integração vertical e pela orquestração. [Adapter RDE](../adapter-rde-banco-dup.md)
+
+A Architecture Review da 5.4.8 aprovou a composição em serviço de aplicação
+interno e transitório. A submissão devolve recibo e a retomada usa leituras
+com limite. O Banco DUP correlaciona as referências públicas pelo contrato
+local. A decisão de acesso permanece na Signatária durante cada leitura.

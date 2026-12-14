@@ -10,6 +10,7 @@ import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoPro
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.MotivoRecusa;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.VigenciaCivilOptIn;
 import br.com.duplicataescritural.signataria.seguranca.ParticipanteAutenticado;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -86,8 +87,7 @@ public class OptInController {
         var fim = data(vigencia.dataFimVigencia());
         exigir(!fim.isBefore(inicio));
         var dominio = new ParametrosOptIn(Abrangencia.AGENDA_ATIVA,
-                inicio.atStartOfDay(MapeamentoOptIn.ZONA_VIGENCIA).toInstant(),
-                fim.plusDays(1).atStartOfDay(MapeamentoOptIn.ZONA_VIGENCIA).toInstant());
+                VigenciaCivilOptIn.inicioDoDia(inicio), VigenciaCivilOptIn.fimExclusivo(fim));
         return MapeamentoOptIn.recebido(comandos.receberInforme(ator, cnpj(interessado.numeroDocumento()),
                 cnpj(sacador.numeroDocumento()), codigo(dados.codigoAutorizacao()), data(dados.dataAutorizacao()), dominio));
     }

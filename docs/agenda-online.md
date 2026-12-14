@@ -71,8 +71,9 @@ transação. Os estados internos são `PENDENTE`, `EM_EXECUCAO`,
 ## Autorização e concorrência
 
 A operação de Opt-in exige uma transação existente com escrita permitida.
-O JDBC participa da mesma conexão. O primeiro acesso busca a referência
-pública sob o UUID e o CNPJ completo do Financiador, adquire `FOR SHARE` e
+O primeiro acesso usa `PESSIMISTIC_READ` na mesma transação. A consulta
+busca a referência pública sob o UUID e o CNPJ completo do Financiador,
+adquire `FOR SHARE` no PostgreSQL e
 confere o CNPJ completo do Sacador. A operação pelo Opt-in original
 preserva também o UUID do Sacador. Cada decisão protegida consulta o
 cadastro atual pela Escrituração, na mesma transação, e exige que o
@@ -100,7 +101,7 @@ A serialização proporcionada pelos locks de linha cobre Opt-in e Opt-out.
 A leitura do cadastro observa os dados visíveis na instrução e não
 serializa alterações cadastrais concorrentes.
 
-No Opt-out, os dois comandos adquirem `FOR UPDATE` antes de capturar o
+No Opt-out, os dois comandos adquirem `FOR UPDATE` via JDBC antes de capturar o
 instante de efetivação. Após a espera, o worker verifica a reserva e o
 agregado recarregado. A evidência de impedimento exigida pelo Opt-out do
 Sacador usa o mesmo instante da efetivação e da auditoria. Cancelamento,
@@ -109,6 +110,11 @@ protegendo as alterações. Um Opt-out confirmado primeiro é observado
 pela Agenda. Se a Agenda adquire o lock primeiro, o Opt-out aguarda.
 O cancelamento posterior bloqueia novos acessos e não revoga dados já
 entregues.
+
+O Hibernate com o dialeto PostgreSQL gera `FOR NO KEY UPDATE` para
+`PESSIMISTIC_WRITE`. Esse lock bloqueia `FOR SHARE`, mas aceita
+`FOR KEY SHARE`. O Opt-out conserva `FOR UPDATE` para manter a exclusão
+também contra `FOR KEY SHARE`.
 
 ### Sequência de leitura concorrente com Opt-out
 
@@ -134,14 +140,14 @@ sequenceDiagram
     participant P as PostgreSQL<br/>Signatária
     participant W as Worker<br/>de Opt-out
     F->>A: GET detalhe, Carteira ou duplicatas da Carteira
-    A->>P: FOR SHARE no Opt-in original<br/>JDBC na mesma transação
+    A->>P: FOR SHARE no Opt-in original<br/>PESSIMISTIC_READ na mesma transação
     P-->>A: Concessão sob lock compartilhado
     A->>P: Valida cadastro e lê fotografia autorizada
     opt Carteira ou duplicatas da Carteira
         A->>A: Compõe nominal e financeiro da fotografia
     end
     W->>P: T1 reserva o processamento durável
-    W->>P: T2 bloqueia o processamento<br/>e pede FOR UPDATE no Opt-in
+    W->>P: T2 bloqueia o processamento<br/>e pede FOR UPDATE no Opt-in via JDBC
     Note over P,W: Opt-out aguarda o FOR SHARE
     A->>A: Revalida a autorização com o lock retido
     A->>P: Commit da leitura e liberação do lock

@@ -7,7 +7,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,88 +26,97 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.Estado
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.Manifestacao;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.MotivoRecusa;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.VigenciaCivilOptIn.LimitesFim;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
+import jakarta.persistence.EntityManager;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class RepositorioOptIn {
 
     private final JdbcClient jdbc;
+    private final RepositorioOptInJpa persistidos;
+    private final EntityManager entidades;
 
-    public RepositorioOptIn(JdbcClient jdbc) {
+    RepositorioOptIn(JdbcClient jdbc, RepositorioOptInJpa persistidos, EntityManager entidades) {
         this.jdbc = jdbc;
+        this.persistidos = persistidos;
+        this.entidades = entidades;
     }
 
+    @Transactional
     public void incluir(OptIn optIn) {
-        var dados = optIn.dados();
-        var anuencia = optIn.anuencia();
-        var insercao = jdbc.sql("""
-                INSERT INTO escrituradora.opt_in_rde (
-                    id, identificador_externo, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
-                    codigo_autorizacao, data_autorizacao, abrangencia, inicio_vigencia, fim_vigencia,
-                    informado_em, limite_manifestacao, anuencia_financiador_id, anuencia_financiador_cnpj,
-                    anuencia_sacador_id, anuencia_sacador_cnpj, anuencia_codigo_autorizacao, anuencia_data_autorizacao,
-                    anuencia_abrangencia, anuencia_inicio_vigencia, anuencia_fim_vigencia,
-                    resultado_manifestacao, motivo_recusa, manifestada_em, manifestacao_efetivada_em,
-                    autor_cancelamento, cancelamento_efetivado_em)
-                VALUES (
-                    :id, :identificador_externo, :financiador_id, :financiador_cnpj, :sacador_id, :sacador_cnpj,
-                    :codigo_autorizacao, :data_autorizacao, :abrangencia, :inicio_vigencia, :fim_vigencia,
-                    :informado_em, :limite_manifestacao, :anuencia_financiador_id, :anuencia_financiador_cnpj,
-                    :anuencia_sacador_id, :anuencia_sacador_cnpj, :anuencia_codigo_autorizacao, :anuencia_data_autorizacao,
-                    :anuencia_abrangencia, :anuencia_inicio_vigencia, :anuencia_fim_vigencia,
-                    :resultado_manifestacao, :motivo_recusa, :manifestada_em, :manifestacao_efetivada_em,
-                    :autor_cancelamento, :cancelamento_efetivado_em)
-                """).param("informado_em", timestamp(optIn.informadoEm()))
-                .param("limite_manifestacao", timestamp(optIn.limiteManifestacao()))
-                .params(camposAutorizacao("", dados.financiador(), dados.sacador(), dados.codigoAutorizacao(),
-                        dados.dataAutorizacao(), dados.parametros()))
-                .params(camposAutorizacao("anuencia_", anuencia.financiador(), anuencia.sacador(),
-                        anuencia.codigoAutorizacao(), anuencia.dataAutorizacao(), anuencia.parametrosAutorizados()));
-        vincularFatos(insercao, optIn).update();
+        var persistido = new OptInPersistido(optIn);
+        entidades.persist(persistido);
+        gravar(persistido);
     }
 
+    @Transactional(readOnly = true)
     public Optional<Leitura> buscarPorId(UUID id) {
-        return jdbc.sql("SELECT * FROM escrituradora.opt_in_rde WHERE id = :id")
-                .param("id", id).query(RepositorioOptIn::ler).optional();
+        return persistidos.findById(id).map(this::lerEDesvincular);
     }
 
+    @Transactional(readOnly = true)
     public Optional<Leitura> buscarPorIdentificadorExterno(String identificador) {
-        return jdbc.sql("SELECT * FROM escrituradora.opt_in_rde WHERE identificador_externo = :identificador")
-                .param("identificador", identificador).query(RepositorioOptIn::ler).optional();
+        if (identificador == null) {
+            return Optional.empty();
+        }
+        return persistidos.findByIdentificadorExterno(identificador).map(this::lerEDesvincular);
     }
 
+    @Transactional(readOnly = true)
     public Optional<Leitura> buscarDoTitular(IdentidadeOptIn titular, String referencia) {
-        return buscarDoTitular(titular, referencia, "");
+        if (referencia == null) {
+            return Optional.empty();
+        }
+        var persistido = switch (titular.papel()) {
+            case FINANCIADOR -> persistidos.findByIdentificadorExternoAndFinanciadorIdAndFinanciadorCnpj(
+                    referencia, titular.id(), titular.documento().valor());
+            case SACADOR -> persistidos.findByIdentificadorExternoAndSacadorIdAndSacadorCnpj(
+                    referencia, titular.id(), titular.documento().valor());
+        };
+        return persistido.map(this::lerEDesvincular);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public Optional<Leitura> compartilharDoTitular(IdentidadeOptIn titular, String referencia) {
-        return buscarDoTitular(titular, referencia, " FOR SHARE OF o");
+        if (referencia == null) {
+            return Optional.empty();
+        }
+        var persistido = switch (titular.papel()) {
+            case FINANCIADOR -> persistidos.findCompartilhadoByIdentificadorExternoAndFinanciadorIdAndFinanciadorCnpj(
+                    referencia, titular.id(), titular.documento().valor());
+            case SACADOR -> persistidos.findCompartilhadoByIdentificadorExternoAndSacadorIdAndSacadorCnpj(
+                    referencia, titular.id(), titular.documento().valor());
+        };
+        return persistido.map(this::lerEDesvincular);
     }
 
-    private Optional<Leitura> buscarDoTitular(IdentidadeOptIn titular, String referencia, String lock) {
-        return vincularTitular(jdbc.sql("""
-                SELECT o.* FROM escrituradora.opt_in_rde o
-                WHERE o.identificador_externo = :referencia AND
-                """ + predicadoTitular(titular) + lock), titular)
-                .param("referencia", referencia).query(RepositorioOptIn::ler).optional();
-    }
-
+    @Transactional(propagation = Propagation.MANDATORY)
     public Optional<Leitura> compartilharDoTitular(IdentidadeOptIn titular, UUID id) {
-        return vincularTitular(jdbc.sql("""
-                SELECT o.* FROM escrituradora.opt_in_rde o WHERE o.id = :id AND
-                """ + predicadoTitular(titular) + " FOR SHARE OF o"), titular)
-                .param("id", id).query(RepositorioOptIn::ler).optional();
+        if (id == null) {
+            return Optional.empty();
+        }
+        var persistido = switch (titular.papel()) {
+            case FINANCIADOR -> persistidos.findCompartilhadoByIdAndFinanciadorIdAndFinanciadorCnpj(
+                    id, titular.id(), titular.documento().valor());
+            case SACADOR -> persistidos.findCompartilhadoByIdAndSacadorIdAndSacadorCnpj(
+                    id, titular.id(), titular.documento().valor());
+        };
+        return persistido.map(this::lerEDesvincular);
     }
 
     public Optional<Leitura> bloquearParaCancelamento(UUID id) {
+        // PESSIMISTIC_WRITE gera FOR NO KEY UPDATE neste dialeto e permite FOR KEY SHARE.
         return jdbc.sql("SELECT * FROM escrituradora.opt_in_rde WHERE id = :id FOR UPDATE")
                 .param("id", id).query(RepositorioOptIn::ler).optional();
     }
 
-    public Pagina listarDoTitular(IdentidadeOptIn titular, Filtros filtros) {
+    public Pagina listarDoTitular(IdentidadeOptIn titular, Filtros filtros, LimitesFim limitesFim) {
         // Uma única instrução dá à contagem e à página o mesmo snapshot, inclusive quando a página é vazia.
         var consulta = vincularTitular(jdbc.sql("""
                 WITH visiveis AS (
@@ -116,8 +124,8 @@ public class RepositorioOptIn {
                     WHERE o.identificador_externo IS NOT NULL AND %s
                       AND (CAST(:codigo AS text) IS NULL OR o.codigo_autorizacao = :codigo)
                       AND (CAST(:sacador AS text) IS NULL OR o.sacador_cnpj = :sacador)
-                      AND (CAST(:dataFinal AS date) IS NULL OR
-                          CAST((o.fim_vigencia - INTERVAL '1 microsecond') AT TIME ZONE 'America/Sao_Paulo' AS date) = :dataFinal)
+                      AND (CAST(:fimInferior AS timestamptz) IS NULL OR
+                          (o.fim_vigencia > :fimInferior AND o.fim_vigencia <= :fimSuperior))
                       AND (CAST(:razao AS text) IS NULL OR EXISTS (
                           SELECT 1 FROM escrituradora.sacador s
                           WHERE s.id = o.sacador_id AND s.cnpj = o.sacador_cnpj
@@ -134,7 +142,9 @@ public class RepositorioOptIn {
                 LEFT JOIN pagina ON true ORDER BY pagina.informado_em DESC, pagina.id DESC
                 """.formatted(predicadoTitular(titular))), titular)
                 .param("codigo", filtros.codigo()).param("sacador", filtros.sacador() == null ? null : filtros.sacador().valor())
-                .param("dataFinal", filtros.dataFinal()).param("razao", filtros.razaoSocial())
+                .param("fimInferior", limitesFim == null ? null : timestamp(limitesFim.inferiorExclusivo()))
+                .param("fimSuperior", limitesFim == null ? null : timestamp(limitesFim.superiorInclusivo()))
+                .param("razao", filtros.razaoSocial())
                 .param("processamento", filtros.processamento()).param("financiador", titular.papel() == Papel.FINANCIADOR)
                 .param("limite", filtros.tamanho()).param("offset", (filtros.pagina() - 1L) * filtros.tamanho());
         return consulta.query(linhas -> {
@@ -160,45 +170,26 @@ public class RepositorioOptIn {
         return consulta.param("ator", titular.id()).param("documento", titular.documento().valor());
     }
 
+    @Transactional
     public void atualizar(Leitura leitura) {
-        var atualizacao = jdbc.sql("""
-                UPDATE escrituradora.opt_in_rde
-                SET versao = versao + 1, identificador_externo = :identificador_externo,
-                    resultado_manifestacao = :resultado_manifestacao, motivo_recusa = :motivo_recusa,
-                    manifestada_em = :manifestada_em, manifestacao_efetivada_em = :manifestacao_efetivada_em,
-                    autor_cancelamento = :autor_cancelamento, cancelamento_efetivado_em = :cancelamento_efetivado_em
-                WHERE id = :id AND versao = :versao
-                """).param("versao", leitura.versao);
-        if (vincularFatos(atualizacao, leitura.optIn()).update() != 1) {
-            throw new ObjectOptimisticLockingFailureException(OptIn.class, leitura.optIn().id());
-        }
+        var optIn = leitura.optIn();
+        var persistido = persistidos.findById(optIn.id())
+                .filter(atual -> atual.versao() == leitura.versao)
+                .orElseThrow(() -> new ObjectOptimisticLockingFailureException(OptIn.class, optIn.id()));
+        persistido.atualizarFatos(optIn);
+        gravar(persistido);
     }
 
-    private static Map<String, ?> camposAutorizacao(String prefixo, Financiador financiador, Sacador sacador,
-            String codigo, LocalDate data, ParametrosOptIn parametros) {
-        return Map.of(
-                prefixo + "financiador_id", financiador.id(),
-                prefixo + "financiador_cnpj", financiador.documento().valor(),
-                prefixo + "sacador_id", sacador.id(),
-                prefixo + "sacador_cnpj", sacador.cnpj().valor(),
-                prefixo + "codigo_autorizacao", codigo,
-                prefixo + "data_autorizacao", data,
-                prefixo + "abrangencia", parametros.abrangencia().name(),
-                prefixo + "inicio_vigencia", timestamp(parametros.inicioVigencia()),
-                prefixo + "fim_vigencia", timestamp(parametros.fimVigencia()));
+    private void gravar(OptInPersistido persistido) {
+        // O comando JDBC precisa observar a escrita antes de concluir na mesma transa??o.
+        entidades.flush();
+        entidades.detach(persistido);
     }
 
-    private static JdbcClient.StatementSpec vincularFatos(JdbcClient.StatementSpec comando, OptIn optIn) {
-        var manifestacao = optIn.manifestacao();
-        var cancelamento = optIn.cancelamento();
-        return comando.param("id", optIn.id())
-                .param("identificador_externo", optIn.identificadorExterno().orElse(null))
-                .param("resultado_manifestacao", manifestacao.map(Manifestacao::resultado).map(Enum::name).orElse(null))
-                .param("motivo_recusa", manifestacao.flatMap(Manifestacao::motivo).map(Enum::name).orElse(null))
-                .param("manifestada_em", manifestacao.map(Manifestacao::manifestadaEm).map(RepositorioOptIn::timestamp).orElse(null))
-                .param("manifestacao_efetivada_em", manifestacao.map(Manifestacao::efetivadaEm).map(RepositorioOptIn::timestamp).orElse(null))
-                .param("autor_cancelamento", cancelamento.map(Cancelamento::autor).map(Enum::name).orElse(null))
-                .param("cancelamento_efetivado_em", cancelamento.map(Cancelamento::efetivadoEm).map(RepositorioOptIn::timestamp).orElse(null));
+    private Leitura lerEDesvincular(OptInPersistido persistido) {
+        // A próxima leitura observa o banco. O lock segue até o fim da transação.
+        entidades.detach(persistido);
+        return new Leitura(persistido.reconstituir(), persistido.versao());
     }
 
     private static Leitura ler(ResultSet linha, int numeroLinha) throws SQLException {

@@ -949,6 +949,33 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Circuit breaker quando necessário.
 - Testes de degradação e indisponibilidade.
 
+### Evolução da persistência do Opt-in
+
+**Situação.** Os três incrementos foram aprovados em Code Review na branch
+`refactor/persistencia-opt-in`. O CI da revisão candidata e a integração à
+`main` estão pendentes.
+
+O primeiro incremento centraliza em Java a vigência civil e a relação entre
+tipos de recibo e papéis autenticados. A listagem mantém página e contagem na
+mesma instrução PostgreSQL. O segundo migra as operações convencionais do
+Opt-in para Spring Data JPA, com versionamento otimista e escrita na mesma
+transação do processamento JDBC. O terceiro adota `PESSIMISTIC_READ` na
+Agenda e preserva `FOR UPDATE` nativo no Opt-out para manter a exclusão contra
+`FOR KEY SHARE`. [Opt-in RDE](opt-in-rde.md#referências-públicas-e-paginação) ·
+[Autorização da Agenda](agenda-online.md#autorização-e-concorrência)
+
+A validação local com PostgreSQL real aprovou 95 casos focados no primeiro
+incremento, 95 no segundo e 31 no terceiro. Após o ajuste de referências
+nulas no segundo incremento, os dois casos afetados passaram novamente.
+As rodadas têm casos em comum. A cobertura inclui precisão temporal,
+paginação, isolamento dos recibos, conflito de versão, rollback entre JPA e
+JDBC, reconstituição do cancelamento histórico e concorrência entre Agenda e
+Opt-out.
+
+O diff candidato da Wiki cobre **Arquitetura**, **Capacidades e contratos** e
+**Estado e roadmap**, sobre a base `8016197`. A publicação segue a integração
+à `main` e requer autorização específica.
+
 ### Eventos e consistência distribuída
 
 - **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)

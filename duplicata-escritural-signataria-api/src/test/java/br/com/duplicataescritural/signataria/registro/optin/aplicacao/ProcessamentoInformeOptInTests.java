@@ -61,6 +61,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -586,7 +587,7 @@ class ProcessamentoInformeOptInTests {
         var segunda = servico.reservarProximo().orElseThrow();
         var leu = new CountDownLatch(1);
         var podeGravar = new CountDownLatch(1);
-        var repositorio = spy(new RepositorioOptIn(jdbc));
+        var repositorio = espionarOptIns();
         doAnswer(chamada -> {
             var leitura = chamada.callRealMethod();
             leu.countDown();
@@ -807,7 +808,7 @@ class ProcessamentoInformeOptInTests {
     }
 
     private RepositorioOptIn observarEsperaOptOut(UUID alvo, CompletableFuture<Integer> pid) {
-        var repositorio = spy(new RepositorioOptIn(jdbc));
+        var repositorio = espionarOptIns();
         doAnswer(chamada -> {
             pid.complete(pidDaConexao());
             return chamada.callRealMethod();
@@ -854,7 +855,7 @@ class ProcessamentoInformeOptInTests {
         var id = informe ? informar("anuencia-valida") : servico.solicitarOptOutPeloSacador(sacadorAutenticado(), alvo);
         var antiga = servico.reservarProximo().orElseThrow();
         var expira = buscar(id).reservaExpiraEm();
-        var repositorio = spy(new RepositorioOptIn(jdbc));
+        var repositorio = espionarOptIns();
         var fila = spy(new RepositorioProcessamentoOptIn(jdbc));
         var efeitoVisto = new AtomicBoolean();
         if (ponto.equals("INSERCAO_INFORME")) {
@@ -943,7 +944,7 @@ class ProcessamentoInformeOptInTests {
         };
         var reserva = servico.reservarProximo().orElseThrow();
         var expira = buscar(id).reservaExpiraEm();
-        var repositorio = spy(new RepositorioOptIn(jdbc));
+        var repositorio = espionarOptIns();
         doAnswer(chamada -> {
             chamada.callRealMethod();
             assertThat(ler(alvo).estado()).isNotEqualTo(estadoOriginal);
@@ -984,6 +985,10 @@ class ProcessamentoInformeOptInTests {
         RELOGIO.definir(recuperado.proximaTentativaEm());
         servico.processarProximo();
         assertThat(buscar(id).estado()).isEqualTo(Estado.CONCLUIDO);
+    }
+
+    private RepositorioOptIn espionarOptIns() {
+        return spy(AopTestUtils.<RepositorioOptIn>getUltimateTargetObject(optIns));
     }
 
     private ServicoProcessamentoOptIn worker(RepositorioOptIn repositorio, RepositorioProcessamentoOptIn fila,

@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
-import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -101,9 +100,8 @@ class MigracaoComandosOptInTests {
         assertThat(jdbc.sql("SELECT to_jsonb(o)::text FROM escrituradora.opt_in_rde o").query(String.class).single()).isEqualTo(agregado);
         assertThat(jdbc.sql("SELECT to_jsonb(a)::text FROM escrituradora.autorizacao_consulta a").query(String.class).single())
                 .isEqualTo(autorizacao);
-        var recuperado = new RepositorioOptIn(jdbc).buscarPorId(optIn).orElseThrow().optIn();
-        assertThat(recuperado.estado()).isEqualTo(OptIn.Estado.CANCELADO);
-        assertThat(recuperado.cancelamento().orElseThrow().autor()).isEqualTo(OptIn.AutorCancelamento.SACADOR);
+        assertThat(jdbc.sql("SELECT autor_cancelamento FROM escrituradora.opt_in_rde WHERE id = :id")
+                .param("id", optIn).query(String.class).single()).isEqualTo("SACADOR");
 
         var historicoSemReferencia = UUID.randomUUID();
         jdbc.sql("""

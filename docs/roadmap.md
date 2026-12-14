@@ -951,9 +951,10 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Evolução da persistência do Opt-in
 
-**Situação.** Os três incrementos foram aprovados em Code Review na branch
-`refactor/persistencia-opt-in`. O CI da revisão candidata e a integração à
-`main` estão pendentes.
+**Situação.** Os três incrementos foram aprovados em Code Review e integrados
+à `main` pelo PR #26 no merge `256b646`. O mantenedor confirmou a aprovação do
+check **Build e testes** para a revisão candidata `651160a`. [PR #26](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/26) ·
+[Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/256b646ca95bd744421b963c3c8ca83cf75f2a12)
 
 O primeiro incremento centraliza em Java a vigência civil e a relação entre
 tipos de recibo e papéis autenticados. A listagem mantém página e contagem na
@@ -972,9 +973,9 @@ paginação, isolamento dos recibos, conflito de versão, rollback entre JPA e
 JDBC, reconstituição do cancelamento histórico e concorrência entre Agenda e
 Opt-out.
 
-O diff candidato da Wiki cobre **Arquitetura**, **Capacidades e contratos** e
-**Estado e roadmap**, sobre a base `8016197`. A publicação segue a integração
-à `main` e requer autorização específica.
+O mantenedor confirmou o sucesso do CI pós-merge e da publicação das imagens
+no GHCR para o merge `256b646`. A Wiki foi publicada em `052ff1b` nas páginas
+**Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**.
 
 ### Eventos e consistência distribuída
 

@@ -1,7 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.optin.api;
 
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -9,14 +8,13 @@ import br.com.duplicataescritural.signataria.registro.api.PadroesRde;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ReciboOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.ProcessamentoConsultado;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.VigenciaCivilOptIn;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import static br.com.duplicataescritural.signataria.registro.optin.api.ContratoOptIn.*;
 
 final class MapeamentoOptIn {
-    static final ZoneId ZONA_VIGENCIA = ZoneId.of("America/Sao_Paulo");
-
     private MapeamentoOptIn() { }
 
     static String utc(Instant instante) {
@@ -33,8 +31,8 @@ final class MapeamentoOptIn {
     static ParametrosConsulta parametros(OptIn optIn, Instant agora) {
         var dados = optIn.dados();
         var vigencia = dados.parametros();
-        var inicio = vigencia.inicioVigencia().atZone(ZONA_VIGENCIA).toLocalDate();
-        var fim = vigencia.fimVigencia().minus(1, ChronoUnit.MICROS).atZone(ZONA_VIGENCIA).toLocalDate();
+        var inicio = VigenciaCivilOptIn.dataInicial(vigencia.inicioVigencia());
+        var fim = VigenciaCivilOptIn.dataFinal(vigencia.fimVigencia());
         var estado = estado(optIn, agora);
         var descricao = switch (estado) {
             case PENDENTE_APROVACAO -> agora.isBefore(optIn.limiteManifestacao())

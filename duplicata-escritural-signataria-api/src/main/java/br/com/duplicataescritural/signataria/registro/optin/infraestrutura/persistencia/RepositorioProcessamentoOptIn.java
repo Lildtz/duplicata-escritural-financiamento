@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -82,7 +83,11 @@ public class RepositorioProcessamentoOptIn {
                 .param("recebido", timestamp(recebidoEm)).query(RepositorioProcessamentoOptIn::lerRecibo).single();
     }
 
-    public Optional<ProcessamentoConsultado> buscarDoSolicitante(IdentidadeOptIn titular, String referencia) {
+    public Optional<ProcessamentoConsultado> buscarDoSolicitante(IdentidadeOptIn titular, String referencia,
+            List<Tipo> tiposPermitidos) {
+        if (tiposPermitidos.isEmpty()) {
+            return Optional.empty();
+        }
         return jdbc.sql("""
                 SELECT p.identificador_externo, p.tipo, p.estado, p.diagnostico, p.recebido_em, p.concluido_em,
                        o.identificador_externo AS opt_in_externo
@@ -90,11 +95,11 @@ public class RepositorioProcessamentoOptIn {
                 LEFT JOIN escrituradora.opt_in_rde o
                     ON p.estado = 'CONCLUIDO' AND o.id = COALESCE(p.opt_in_criado_id, p.opt_in_alvo_id)
                 WHERE p.identificador_externo = :referencia
-                  AND ((:financiador AND p.tipo IN ('INFORME_OPT_IN', 'OPT_OUT_FINANCIADOR')
-                        AND p.financiador_id = :ator AND p.financiador_cnpj = :documento)
-                    OR (NOT :financiador AND p.tipo IN ('CONFIRMACAO', 'RECUSA', 'OPT_OUT_SACADOR')
-                        AND p.sacador_id = :ator AND p.sacador_cnpj = :documento))
+                  AND p.tipo IN (:tiposPermitidos)
+                  AND ((:financiador AND p.financiador_id = :ator AND p.financiador_cnpj = :documento)
+                    OR (NOT :financiador AND p.sacador_id = :ator AND p.sacador_cnpj = :documento))
                 """).param("referencia", referencia).param("ator", titular.id()).param("documento", titular.documento().valor())
+                .param("tiposPermitidos", tiposPermitidos.stream().map(Tipo::name).toList())
                 .param("financiador", titular.papel() == ProcessamentoOptIn.Papel.FINANCIADOR)
                 .query((linha, numero) -> {
                     var diagnostico = linha.getString("diagnostico");

@@ -164,8 +164,16 @@ class ReinicioAutorizacaoTests {
             assertThat(jdbc.sql("""
                     SELECT (to_jsonb(d) - 'iud')::text FROM escrituradora.duplicata d ORDER BY id
                     """).query(String.class).list()).isEqualTo(duplicatas);
-            assertThat(contexto.getBean(RepositorioOptIn.class).buscarPorId(optIn.id()).orElseThrow()
-                    .optIn().identificadorExterno()).isPresent();
+            var optInMigrado = contexto.getBean(RepositorioOptIn.class).buscarPorId(optIn.id()).orElseThrow().optIn();
+            assertThat(optInMigrado.identificadorExterno()).isPresent();
+            assertThat(optInMigrado.dados()).isEqualTo(optIn.dados());
+            assertThat(optInMigrado.anuencia()).isEqualTo(optIn.anuencia());
+            assertThat(optInMigrado.informadoEm()).isEqualTo(optIn.informadoEm());
+            assertThat(optInMigrado.limiteManifestacao()).isEqualTo(optIn.limiteManifestacao());
+            assertThat(optInMigrado.estado()).isEqualTo(OptIn.Estado.CANCELADO);
+            assertThat(optInMigrado.manifestacao()).isEqualTo(optIn.manifestacao());
+            assertThat(optInMigrado.cancelamento()).contains(new OptIn.Cancelamento(
+                    OptIn.AutorCancelamento.SACADOR, optIn.informadoEm().plusSeconds(1)));
 
             var repositorio = contexto.getBean(DuplicataRepository.class);
             iudsHistoricos = List.of(repositorio.findById(idNumerico).orElseThrow().iud(),
@@ -282,7 +290,28 @@ class ReinicioAutorizacaoTests {
         var anuencia = new AnuenciaOptIn(beneficiario, emitente, "anuencia-legada", data, parametros);
         var optIn = OptIn.informar(UUID.randomUUID(), beneficiario, informe, Optional.of(anuencia),
                 informado, informado.plusSeconds(86400));
-        new RepositorioOptIn(jdbc).incluir(optIn);
+        optIn.aprovar(emitente, informado, informado);
+        // O schema histórico guarda autor e instante, sem o documento de impedimento da V6.
+        var canceladoEm = informado.plusSeconds(1);
+        jdbc.sql("""
+                INSERT INTO escrituradora.opt_in_rde (
+                    id, financiador_id, financiador_cnpj, sacador_id, sacador_cnpj,
+                    codigo_autorizacao, data_autorizacao, abrangencia, inicio_vigencia, fim_vigencia,
+                    informado_em, limite_manifestacao, anuencia_financiador_id, anuencia_financiador_cnpj,
+                    anuencia_sacador_id, anuencia_sacador_cnpj, anuencia_codigo_autorizacao, anuencia_data_autorizacao,
+                    anuencia_abrangencia, anuencia_inicio_vigencia, anuencia_fim_vigencia,
+                    resultado_manifestacao, manifestada_em, manifestacao_efetivada_em,
+                    autor_cancelamento, cancelamento_efetivado_em)
+                VALUES (:id, :financiador, :financiadorCnpj, :sacador, :sacadorCnpj,
+                    :codigo, :data, 'AGENDA_ATIVA', :inicio, :fim, :inicio, :fim,
+                    :financiador, :financiadorCnpj, :sacador, :sacadorCnpj, :codigo, :data, 'AGENDA_ATIVA', :inicio, :fim,
+                    'APROVADO', :inicio, :inicio, 'SACADOR', :cancelado)
+                """).param("id", optIn.id()).param("financiador", beneficiario.id())
+                .param("financiadorCnpj", beneficiario.documento().valor()).param("sacador", emitente.id())
+                .param("sacadorCnpj", emitente.cnpj().valor()).param("codigo", informe.codigoAutorizacao())
+                .param("data", data).param("inicio", informado.atOffset(ZoneOffset.UTC))
+                .param("fim", parametros.fimVigencia().atOffset(ZoneOffset.UTC))
+                .param("cancelado", canceladoEm.atOffset(ZoneOffset.UTC)).update();
         return optIn;
     }
 

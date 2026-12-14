@@ -2,6 +2,7 @@ package br.com.duplicataescritural.signataria.registro.optin.aplicacao;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
@@ -9,6 +10,7 @@ import br.com.duplicataescritural.signataria.registro.optin.aplicacao.Processame
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Estado;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Tipo;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.VigenciaCivilOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.ParticipanteAutenticado;
@@ -31,7 +33,8 @@ public class ServicoConsultaOptIn {
         if (!titular.documento().equals(documento)) {
             throw naoEncontrado();
         }
-        return optIns.listarDoTitular(titular, filtros);
+        var limites = filtros.dataFinal() == null ? null : VigenciaCivilOptIn.limitesDoFim(filtros.dataFinal());
+        return optIns.listarDoTitular(titular, filtros, limites);
     }
 
     public OptIn detalhar(ParticipanteAutenticado ator, String referencia) {
@@ -43,7 +46,9 @@ public class ServicoConsultaOptIn {
     }
 
     public ProcessamentoConsultado consultarProcessamento(ParticipanteAutenticado ator, String referencia) {
-        return processamentos.buscarDoSolicitante(IdentidadeOptIn.de(ator), referencia)
+        var titular = IdentidadeOptIn.de(ator);
+        var tiposPermitidos = Arrays.stream(Tipo.values()).filter(tipo -> tipo.papel() == titular.papel()).toList();
+        return processamentos.buscarDoSolicitante(titular, referencia, tiposPermitidos)
                 .orElseThrow(ServicoConsultaOptIn::naoEncontrado);
     }
 

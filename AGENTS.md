@@ -114,6 +114,13 @@ A elegibilidade da 5.1 é experimental. Valor nominal não equivale a saldo disp
 ### Persistência, transações e eventos
 
 - Evolua o schema PostgreSQL por migrations versionadas com Flyway. Preserve integridade de dados e compatibilidade com registros existentes. Use validação de schema e mantenha evolução automática fora dos ambientes relevantes. Modele constraints, unicidade e índices para proteger invariantes e atender padrões de acesso comprovados.
+- Priorize Spring Data JPA como mecanismo padrão de persistência.
+- Prefira Derived Queries, JPQL, projeções e recursos de locking do JPA sempre que atenderem às garantias requeridas.
+- Utilize SQL nativo quando houver justificativa técnica concreta, preferencialmente por meio do Spring Data JPA.
+- Utilize JDBC ou JdbcClient somente quando oferecer vantagem técnica demonstrável em relação às alternativas anteriores.
+- Não substitua operações convencionais de JPA por SQL nativo ou JDBC por mera conveniência.
+- Justifique essas exceções durante Implementation Strategy, Architecture Review e Code Review.
+- Preserve as garantias transacionais, de integridade, desempenho e concorrência acima da preferência tecnológica.
 - Para operações financeiras e mudanças de estado, avalie reenvio, timeout após processamento, duplicidade, redelivery e disputa entre requisições. Diferencie a idempotência da requisição HTTP da idempotência do processamento. Quando exigida, documente a chave, quem a gera, o escopo, o tempo de retenção e o comportamento para repetição e concorrência.
 - Proteja invariantes concorrentes na fronteira compartilhada entre instâncias. Escolha constraint, operação atômica, locking ou isolamento transacional conforme a disputa e a consistência exigida. Uma trava apenas em memória não protege múltiplas instâncias. Considere falha parcial e recuperação antes de escolher a estratégia.
 - Introduza Kafka apenas para uma necessidade concreta de integração, processamento assíncrono ou múltiplos consumidores. Avalie semântica de entrega, inclusive at-least-once, duplicidade e consumidor idempotente, ordenação, retries, DLQ, grupos, evolução de schema e observabilidade. Evite pressupor exactly-once ponta a ponta.

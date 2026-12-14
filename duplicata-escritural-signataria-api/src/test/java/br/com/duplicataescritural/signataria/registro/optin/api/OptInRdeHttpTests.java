@@ -139,7 +139,11 @@ class OptInRdeHttpTests {
         assertThat(detalhe.at("/data/numeroDocumentoFinan").asString()).isEqualTo(FIN.cnpj());
         assertThat(detalhe.at("/meta/dataHoraProcessamento").asString()).isEqualTo("2026-12-08T15:00:00Z");
         estado(id, SAC, "PENDENTE_APROVACAO");
-        assertThat(concluir(aceitar("PATCH", rota(ACEITE, id), SAC, ACEITAR), SAC)).isEqualTo(id);
+        var aceite = aceitar("PATCH", rota(ACEITE, id), SAC, ACEITAR);
+        get(aceite, FIN, 404);
+        get(aceite, FILIAL, 404);
+        assertThat(acompanhar(aceite, SAC).has("idUnicosolicitacao")).isFalse();
+        assertThat(concluir(aceite, SAC)).isEqualTo(id);
         estado(id, SAC, "APROVADO_SACADOR");
         var item = get(lista(FIN) + "?cnpjSacador=" + SAC.cnpj(), FIN, 200).at("/data/0");
         assertThat(item.at("/parametrosOptIn/statusOptIn").asString()).isEqualTo("APROVADO_SACADOR");
@@ -243,6 +247,8 @@ class OptInRdeHttpTests {
         assertThat(get(rota(DETALHE, primeiroId), FILIAL, 404))
                 .isEqualTo(get(rota(DETALHE, UUID.randomUUID().toString()), FILIAL, 404));
         assertThat(get(primeiro, SAC, 404)).isEqualTo(get(PROCESSAMENTOS + "?idProcessamento=" + "Z".repeat(20), SAC, 404));
+        assertThat(get(primeiro, OUTRO, 404))
+                .isEqualTo(get(PROCESSAMENTOS + "?idProcessamento=" + "Z".repeat(20), OUTRO, 404));
         get(lista(FILIAL), SAC, 404);
     }
 
@@ -256,7 +262,7 @@ class OptInRdeHttpTests {
                 return null;
             });
             for (int i = 0; i < 12; i++) {
-                var pagina = get(lista(FIN) + "?tamanhoPagina=100", FIN, 200);
+                var pagina = get(lista(FIN) + "?tamanhoPagina=100&dataFinal=2026-12-10", FIN, 200);
                 assertThat(pagina.at("/meta/totalRegistros").asLong()).isEqualTo(pagina.get("data").size());
             }
             publicacoes.get(30, TimeUnit.SECONDS);
@@ -395,6 +401,32 @@ class OptInRdeHttpTests {
         var detalhe = get(rota(DETALHE, id), SAC, 200);
         assertThat(detalhe.at("/data/parametrosOptIn/vigenciaOptIn/dataFinalVigencia").asString()).isEqualTo("2026-12-10");
         assertThat(detalhe.at("/data/parametrosOptIn/statusOptIn").asString()).isEqualTo("VENCIDO");
+        assertThat(get(lista(FIN) + "?dataFinal=2026-12-10", FIN, 200).at("/data/0/idOptIn").asString()).isEqualTo(id);
+        assertThat(get(lista(FIN) + "?dataFinal=2026-12-11", FIN, 200).at("/meta/totalRegistros").asLong()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2026-12-10T03:00:00Z, 2026-12-09",
+        "2026-12-10T03:00:00.000001Z, 2026-12-10",
+        "2026-12-11T03:00:00Z, 2026-12-10",
+        "2026-12-11T03:00:00.000001Z, 2026-12-11"})
+    void filtraDataFinalNosLimitesDeMicrossegundo(String fimExclusivo, String dataCivil) throws Exception {
+        var id = criarPendente(FIN, informe());
+        jdbc.sql("""
+                UPDATE escrituradora.opt_in_rde SET fim_vigencia = :fim, anuencia_fim_vigencia = :fim
+                WHERE identificador_externo = :id
+                """).param("fim", Instant.parse(fimExclusivo).atOffset(ZoneOffset.UTC)).param("id", id).update();
+
+        var detalhe = get(rota(DETALHE, id), SAC, 200);
+        assertThat(detalhe.at("/data/parametrosOptIn/vigenciaOptIn/dataFinalVigencia").asString()).isEqualTo(dataCivil);
+        var pagina = get(lista(FIN) + "?dataFinal=2026-12-10", FIN, 200);
+        var esperado = dataCivil.equals("2026-12-10") ? 1 : 0;
+        assertThat(pagina.get("data").size()).isEqualTo(esperado);
+        assertThat(pagina.at("/meta/totalRegistros").asLong()).isEqualTo(esperado);
+        var alemDoFim = get(lista(FIN) + "?dataFinal=2026-12-10&pagina=2&tamanhoPagina=1", FIN, 200);
+        assertThat(alemDoFim.get("data").size()).isZero();
+        assertThat(alemDoFim.at("/meta/totalRegistros").asLong()).isEqualTo(esperado);
     }
 
     @Test

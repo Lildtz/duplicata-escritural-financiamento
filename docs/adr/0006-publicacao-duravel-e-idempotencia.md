@@ -69,7 +69,12 @@ O tópico interno `signataria.escrituracao.executar.v1` carrega
 `tipo`, `versao` e `idProcessamento`. O UUID público do processamento é
 a chave e a identidade estável do disparo inicial. A inserção vencedora
 de `INSERT … ON CONFLICT` registra o processamento e a Outbox na mesma
-transação. A varredura PostgreSQL continua obrigatória com Kafka ativo.
+transação `READ COMMITTED`. Na implementação inicial, o JDBC retornava
+o UUID inserido. O repositório Spring Data JPA agora executa o mesmo SQL
+nativo e retorna a quantidade de linhas afetadas. A contagem de uma linha
+permite registrar a Outbox com o UUID gerado em Java. A contagem zero
+preserva a leitura do vencedor sem registrar outra Outbox. A varredura
+PostgreSQL continua obrigatória com Kafka ativo.
 O piloto opera no perfil `local` em uma única JVM da Signatária. A
 coordenação mantém o `Clock` do ADR 0004. Operação entre JVMs independentes
 depende da decisão temporal complementar.

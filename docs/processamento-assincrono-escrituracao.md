@@ -128,8 +128,15 @@ transações usam o timeout configurado de execução:
    se uma sequência restaurada em posição incorreta provocar colisão. Nenhuma escrita continua
    dentro de uma transação PostgreSQL abortada.
 
-O INSERT JDBC idempotente usa o mesmo instante de admissão para
-`recebido_em` e `proxima_execucao_em`. As demais operações usam Spring Data JPA.
+Na admissão, `ServicoEscrituracao` executa a consulta inicial, o INSERT
+nativo via Spring Data JPA e a leitura do vencedor na mesma transação
+`READ COMMITTED`. O UUID é gerado em Java e só identifica a admissão se
+o INSERT afetar uma linha. Sem inserção, a leitura seguinte por Sacador,
+operação e chave recupera o vencedor. Essa leitura preserva o recibo
+original e detecta mudança no conteúdo. Quando o piloto está habilitado,
+somente a inserção vencedora registra a Outbox na mesma transação.
+Dados e fotografia continuam gravados em JSONB. O mesmo instante de
+admissão é usado em `recebido_em` e `proxima_execucao_em`.
 O `Clock` injetado fornece os instantes operacionais, truncados a microssegundos.
 Em T1, o parâmetro da seleção SQL também é usado na reserva ou recuperação em Java.
 Agendamentos e reservas expiradas tornam-se elegíveis na igualdade. Em T2 e T3
@@ -254,7 +261,7 @@ sequenceDiagram
     participant K as Kafka<br/>Signatária
     participant W as Worker<br/>Signatária
     S->>A: POST Escrituração Manual
-    A->>P: T0 persiste comando novo e Outbox juntos
+    A->>P: T0 insere comando novo via Spring Data JPA<br/>e registra Outbox via JDBC na mesma transação
     P-->>A: Commit
     A-->>S: HTTP 202 e Location
     R->>P: Polling reserva mensagens da Outbox

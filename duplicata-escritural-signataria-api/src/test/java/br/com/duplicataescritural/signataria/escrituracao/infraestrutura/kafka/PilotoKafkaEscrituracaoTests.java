@@ -136,15 +136,19 @@ class PilotoKafkaEscrituracaoTests {
         assertThat(contar("processamento_escrituracao")).isZero();
         assertThat(contar("outbox_escrituracao")).isZero();
 
+        UUID vencedor;
         try (var concorrentes = Executors.newVirtualThreadPerTaskExecutor()) {
             var pronto = new CountDownLatch(1);
             var primeiro = concorrentes.submit(() -> { pronto.await(); return post("mesma-chave"); });
             var segundo = concorrentes.submit(() -> { pronto.await(); return post("mesma-chave"); });
             pronto.countDown();
-            assertThat(primeiro.get(15, TimeUnit.SECONDS)).isEqualTo(segundo.get(15, TimeUnit.SECONDS));
+            vencedor = primeiro.get(15, TimeUnit.SECONDS);
+            assertThat(segundo.get(15, TimeUnit.SECONDS)).isEqualTo(vencedor);
         }
         assertThat(contar("processamento_escrituracao")).isEqualTo(1);
         assertThat(contar("outbox_escrituracao")).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT processamento_id FROM escrituradora.outbox_escrituracao")
+                .query(UUID.class).single()).isEqualTo(vencedor);
     }
 
     @Test

@@ -188,7 +188,7 @@ class PersistenciaEscrituracaoTests {
     }
 
     @Test
-    void rollbackDesfazJpaEInsercaoJdbcNaMesmaTransacao() {
+    void rollbackDesfazCadastroEAdmissaoNativaNaMesmaTransacao() {
         var sacador = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
         var transacao = new TransactionTemplate(transactionManager);
         transacao.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -199,6 +199,10 @@ class PersistenciaEscrituracaoTests {
                     ExemploEscrituracao.endereco(), LocalDate.of(2020, 1, 1), true));
             var processamento = servico.receber(sacador.fotografia(), new ChaveIdempotencia("rollback"),
                     ExemploEscrituracao.dados());
+            assertThat(processamento.dados()).isEqualTo(ExemploEscrituracao.dados());
+            assertThat(processamento.sacadorNoRecebimento()).isEqualTo(sacador.fotografia());
+            assertThat(processamento.recebidoEm()).isEqualTo(ADMISSAO_LEGADA);
+            assertThat(processamento.proximaExecucaoEm()).isEqualTo(processamento.recebidoEm());
             assertThat(processamentos.findByIdAndSacadorId(processamento.id(), sacador.id())).isPresent();
             throw new IllegalStateException("Falha simulada antes do commit");
         }));

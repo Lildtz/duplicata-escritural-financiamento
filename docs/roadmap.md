@@ -57,7 +57,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.2 | Projeção estrutural de Carteira e Unidades | Integrada pelo PR #18 em `67f41b0`. Projeção nominal por Carteira e Unidade representada |
 | 5.4.6.3 | Evidências financeiras da Agenda | Integrada pelo PR #18 em `67f41b0`. V10 e consulta interna por Carteira e Unidade representada |
 | 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
-| 5.4.7   | Adapter RDE do Banco DUP | Implementado e aprovado em Code Review. Integração à `main` pendente |
+| 5.4.7   | Adapter RDE do Banco DUP | Integrada pelo PR #20 em `699467b`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 
 ---
 
@@ -860,8 +860,7 @@ a publicação das duas imagens no GHCR. A Wiki foi atualizada nas páginas
 Implementado no perfil `local` e aprovado em Code Review. A porta `GatewayRde` oferece
 dez operações individuais do Financiador sobre Opt-in, Opt-out, Agenda e
 Carteira. A decisão complementar ao ADR 0009 foi aprovada em Architecture
-Review. A integração legada continua atendendo aos seus casos de uso. CI da
-revisão candidata, integração à `main` e publicação no GHCR permanecem pendentes.
+Review. A integração legada continua atendendo aos seus casos de uso.
 [Adapter RDE](adapter-rde-banco-dup.md) · [ADR 0009](adr/0009-contrato-rde-local-e-limites-de-interoperabilidade.md#decisão-complementar-para-a-547)
 
 **Validação local.** 139 casos focados no Banco DUP, incluindo transporte RDE,
@@ -871,10 +870,16 @@ revalidado isoladamente após ajuste na captura do teste. Passaram também
 Após os ajustes de Code Review, passaram 73 casos focados no Banco DUP
 (27 do adapter RDE, 40 do adapter legado e seis de transporte HTTP).
 
-A atualização da Wiki foi preparada sobre `e7a3d9f` para **Home**,
-**Arquitetura**, **Capacidades e contratos**, **Fluxo da duplicata** e
-**Estado e roadmap**. A publicação acompanha a integração à `main` e depende
-de autorização específica.
+**Integração e publicação.** A 5.4.7 foi integrada à `main` pelo [PR #20](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/20),
+no merge `699467bc3ec646be40e84dd64dd4a5ebea5c8e6e`. O mantenedor confirmou
+o sucesso do [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49300637054)
+e a publicação das imagens do Banco DUP e da Signatária no GHCR, com a tag
+`sha-699467bc3ec646be40e84dd64dd4a5ebea5c8e6e`. O deployment remoto permanece postergado.
+
+A Wiki foi publicada em `333f962` nas páginas **Home**, **Arquitetura**,
+**Capacidades e contratos**, **Fluxo da duplicata** e
+[**Estado e roadmap**](https://github.com/Lildtz/duplicata-escritural-financiamento/wiki/Estado-e-roadmap).
+A confirmação do CI e do GHCR foi acrescentada a **Estado e roadmap** em `6cb30a2`.
 
 ### Próximos incrementos da 5.4
 

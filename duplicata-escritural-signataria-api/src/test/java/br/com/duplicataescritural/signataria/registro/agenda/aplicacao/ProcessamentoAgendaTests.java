@@ -149,7 +149,7 @@ class ProcessamentoAgendaTests {
         RELOGIO.set(AGORA);
         jdbc.sql("TRUNCATE escrituradora.item_agenda, escrituradora.processamento_agenda, escrituradora.processamento_opt_in, "
                 + "escrituradora.opt_in_rde, escrituradora.autorizacao_consulta, escrituradora.processamento_escrituracao, "
-                + "escrituradora.duplicata, escrituradora.sacador").update();
+                + "escrituradora.outbox_escrituracao, escrituradora.duplicata, escrituradora.sacador").update();
         matriz = sacadores.saveAndFlush(ExemploEscrituracao.sacador());
         optIn = aprovar("agenda-principal");
     }

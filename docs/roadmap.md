@@ -968,6 +968,17 @@ Após a revisão, passaram os cenários focados de relay e consumidor sem
 varredura, de timeout real no PostgreSQL com offset pendente e sem DLT e
 de disputa entre o consumo Kafka e a varredura.
 
+O check **Build e testes** do PR #24 falhou em 61 casos após a V11. A chave
+estrangeira de `outbox_escrituracao` impediu o `TRUNCATE` das duas suítes de
+Agenda, que não incluíam essa tabela. O teste de reinício ainda esperava a V10.
+[Log do check](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49335403741/job/151822365762)
+
+A correção, aprovada em Code Review, incluiu a Outbox na limpeza de teste e
+atualizou a verificação do reinício para a V11. A execução focada com PostgreSQL
+real via Testcontainers aprovou os 61 testes afetados, sendo 19 em
+`AgendaPersistenciaTests`, 41 em `ProcessamentoAgendaTests` e um em
+`ReinicioAutorizacaoTests`. O CI da correção segue pendente.
+
 O diff candidato da Wiki cobre **Home**, **Arquitetura**, **Capacidades e
 contratos** e **Estado e roadmap**, sobre a base `936f18a`. A publicação
 segue a integração à `main` e requer autorização específica.

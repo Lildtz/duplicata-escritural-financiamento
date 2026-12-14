@@ -982,9 +982,10 @@ no GHCR para o merge `256b646`. A Wiki foi publicada em `052ff1b` nas páginas
 A inserção idempotente passa a usar SQL nativo no repositório Spring Data
 JPA. A contagem de linhas identifica o vencedor que pode registrar a Outbox
 habilitada. A leitura do recibo persistido continua na mesma transação
-`READ COMMITTED`. A mudança foi aprovada em Code Review na branch
-`refactor/persistencia-escrituracao`. O CI da revisão candidata e a integração
-à `main` seguem pendentes.
+`READ COMMITTED`. A mudança foi aprovada em Code Review e integrada à
+`main` pelo PR #28 no merge `0930b90`. O check **Build e testes** passou
+na revisão candidata `3e120b14`. [PR #28](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/28) ·
+[Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/0930b900410927375bd17ed2a027d86eb5b3dff1) ·
 [Processamento assíncrono](processamento-assincrono-escrituracao.md) ·
 [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md#implementação-do-piloto)
 
@@ -993,9 +994,10 @@ A validação cobriu recibo do vencedor, conflito de conteúdo, isolamento
 por Sacador, JSONB histórico, rollback da admissão e a mesma identidade
 entre processamento e Outbox.
 
-A atualização candidata da Wiki cobre **Arquitetura** e **Estado e roadmap**,
-sobre a base `052ff1b`. A publicação segue a integração à `main` e requer
-autorização específica.
+O mantenedor confirmou o sucesso do CI pós-merge e da publicação das imagens
+no GHCR para o merge `0930b90`. A Wiki foi publicada em `9c785b6` nas páginas
+**Arquitetura** e **Estado e roadmap**, com o diagrama distinguindo JDBC no
+relay e JPA no processamento da Escrituração.
 
 ### Eventos e consistência distribuída
 

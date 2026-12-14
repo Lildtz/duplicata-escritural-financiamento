@@ -951,7 +951,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Eventos e consistência distribuída
 
-- **Piloto Kafka de Escrituração — implementado localmente e aprovado em Code Review em 14/12/2026.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O CI da revisão candidata e a integração à `main` estão pendentes. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
+- **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 - Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. O aceite por papel cobre pools e concorrência limitados, readiness, liveness, backpressure, drenagem e recuperação. A validação inclui um responsável pelas migrations, coexistência de versões e coordenação Agenda–Opt-out. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
@@ -977,11 +977,15 @@ A correção, aprovada em Code Review, incluiu a Outbox na limpeza de teste e
 atualizou a verificação do reinício para a V11. A execução focada com PostgreSQL
 real via Testcontainers aprovou os 61 testes afetados, sendo 19 em
 `AgendaPersistenciaTests`, 41 em `ProcessamentoAgendaTests` e um em
-`ReinicioAutorizacaoTests`. O CI da correção segue pendente.
+`ReinicioAutorizacaoTests`.
 
-O diff candidato da Wiki cobre **Home**, **Arquitetura**, **Capacidades e
-contratos** e **Estado e roadmap**, sobre a base `936f18a`. A publicação
-segue a integração à `main` e requer autorização específica.
+O mantenedor confirmou a aprovação do check **Build e testes** para a revisão
+candidata com a correção (`a59bd9a`). Para o merge `9e1993c`, confirmou o sucesso
+do CI pós-merge e da publicação das imagens no GHCR.
+
+A Wiki foi publicada em `8016197` nas páginas **Home**, **Arquitetura**,
+**Capacidades e contratos** e **Estado e roadmap**, com a restrição a uma única
+JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 ### MCP Server
 

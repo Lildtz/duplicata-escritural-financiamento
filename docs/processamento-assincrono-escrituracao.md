@@ -227,12 +227,14 @@ nos argumentos do bootRun. Habilitar processa também pedidos PENDENTE anteriore
 Os testes de integração desabilitam explicitamente o agendamento; os testes do
 agendador usam um coordenador substituto e sincronização por latch.
 
-## Sequência planejada com Kafka
+<a name="sequência-planejada-com-kafka"></a>
 
-Nível comportamento · **To-Be** · Piloto interno da Signatária.
-Transactional Outbox e Kafka ainda são planejados. O protocolo externo
-permanece REST. O relay e o worker usam JDBC para estado durável e Kafka
-para publicar e receber o disparo.
+## Piloto com Kafka
+
+Nível comportamento · **As-Is no piloto local** · Uma JVM da Signatária.
+O protocolo externo permanece REST. Com o piloto habilitado, somente
+um comando novo recebe Outbox na admissão. O relay e o consumidor usam
+PostgreSQL para estado durável e Kafka para publicar e receber o disparo.
 
 ```mermaid
 ---
@@ -244,7 +246,7 @@ config:
     mirrorActors: false
 ---
 sequenceDiagram
-    accTitle: Piloto planejado de Escrituração com Transactional Outbox e Kafka
+    accTitle: Piloto de Escrituração com Transactional Outbox e Kafka
     actor S as Sacador
     participant A as API<br/>Signatária
     participant P as PostgreSQL<br/>e Outbox
@@ -261,10 +263,16 @@ sequenceDiagram
     R->>P: Marca publicação confirmada com fencing
     Note over R,K: Queda após ACK e antes da marcação<br/>pode republicar
     K->>W: Entrega disparo ou redelivery
-    W->>P: Reserva por ID e valida elegibilidade
-    W->>P: Processa pelas transações da Escrituração
-    P-->>W: Efeito confirmado ou reagendamento durável
-    W->>K: Confirma offset
+    alt Disparo válido
+        W->>P: Reserva por ID e valida elegibilidade
+        W->>P: Processa pelas transações da Escrituração
+        P-->>W: Efeito confirmado ou trabalho coberto pela recuperação
+        W->>K: Confirma offset
+    else Disparo inválido, incompatível ou sem processamento correspondente
+        W->>K: Publica diagnóstico sanitizado na DLT
+        K-->>W: ACK da DLT
+        W->>K: Confirma offset
+    end
     Note over K,W: Queda entre commit e offset<br/>pode causar redelivery
     W->>P: Varre trabalho elegível e reservas expiradas
 ```
@@ -275,6 +283,15 @@ mensagem. A varredura PostgreSQL permanece capaz de recuperar comandos
 mesmo com atraso ou indisponibilidade do disparo. Uma DLT trata mensagens
 inválidas ou incompatíveis. [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md)
+
+A varredura usa agendador próprio. O relay drena em lotes em outro
+agendador, com um envio em voo e espera limitada pelo ACK. Falha de envio
+encerra o ciclo e a reserva expira em 30 segundos. O expurgo remove apenas
+linhas com publicação confirmada fora da janela de retenção. Um backlog
+pendente pode crescer durante indisponibilidade prolongada. O recebimento
+REST segue disponível enquanto o PostgreSQL estiver apto.
+[Ambiente local](../infra/local/README.md#piloto-kafka-da-escrituração) ·
+[Observabilidade da Outbox](observabilidade.md#piloto-kafka-da-escrituração)
 
 ## Resultado REST e diagnóstico
 

@@ -49,12 +49,17 @@ flowchart TB
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · JAR<br/>HTTP e agendadores locais"]
-        pg[("PostgreSQL<br/>schema escrituradora · V1 a V10")]
+        pg[("PostgreSQL<br/>schema escrituradora · V1 a V11")]
         sig -->|"JDBC"| pg
+        piloto[("Kafka interno<br/>piloto local optativo")]
+        sig -.->|"disparos de Escrituração"| piloto
     end
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
+
+No piloto local, a Signatária grava a Outbox no PostgreSQL e usa Kafka no
+mesmo executável. A varredura PostgreSQL mantém a recuperação. [Sequência do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
 O Banco DUP usa modelos próprios e o mesmo transporte `RestClient` para
 os adapters legado e RDE. No perfil `local`, o adapter RDE consome as operações
@@ -90,8 +95,8 @@ flowchart TB
     subgraph signataria["Signatária simulada"]
         sa["E · Signatária API"]
         sw["P · Papel Worker e relay"]
-        sp[("E · PostgreSQL próprio<br/>P · Outbox dentro da base")]
-        sk[("P · Kafka próprio")]
+        sp[("E · PostgreSQL próprio<br/>Outbox dentro da base")]
+        sk[("E · Kafka próprio<br/>piloto local")]
         sa -->|"JDBC · comando e Outbox"| sp
         sw -->|"JDBC · relay e execução"| sp
         sw -->|"publicação Kafka"| sk
@@ -110,8 +115,8 @@ flowchart TB
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sp existente
-    class sw,sk,agente,mcp,regulacao planejado
+    class ba,br,sa,sp,sk existente
+    class sw,agente,mcp,regulacao planejado
     class bw,bp,bk condicionado
 ```
 

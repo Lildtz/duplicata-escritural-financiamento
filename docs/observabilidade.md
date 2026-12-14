@@ -83,6 +83,24 @@ de documento. O cliente usa templates de URI, inclusive para paginação; parâm
 concretos não viram labels. Identificadores técnicos aparecem somente nos logs de
 processamento e, quando inerentes ao HTTP, nos atributos de alta cardinalidade dos spans.
 
+## Piloto Kafka da Escrituração
+
+Os sinais abaixo existem com o piloto local habilitado, no perfil de
+monitoramento já configurado.
+
+| Métrica Micrometer | Leitura |
+| --- | --- |
+| `signataria.escrituracao.outbox.pendentes` | Quantidade sem marcação de publicação, amostrada no início do ciclo do relay. |
+| `signataria.escrituracao.outbox.idade_pendente_segundos` | Idade, em segundos, da pendência mais antiga na última amostra. |
+| `signataria.escrituracao.outbox.publicacao` | Contador com `resultado` igual a `publicado`, `reserva_obsoleta` ou `falha`. |
+| `signataria.escrituracao.kafka.consumo` | Contador com `resultado` igual a `confirmavel`, `dlt` ou `reentrega`. `confirmavel` registra o resultado do processamento antes da confirmação do offset pelo container. |
+
+O ciclo encerra na primeira falha de envio. Use a idade e a quantidade
+das pendências para distinguir acúmulo de um erro transitório. A DLT
+guarda somente código, partição e offset, com chave derivada da posição.
+O log do relay registra a ação operacional sem corpo ou credenciais.
+[Ambiente local](../infra/local/README.md#piloto-kafka-da-escrituração)
+
 ## Inspeção local e segurança
 
 Na Signatária com perfil `local`, GET `/actuator/metrics` e

@@ -54,7 +54,7 @@ class ReinicioAutorizacaoTests {
     static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
 
     @Test
-    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV10() {
+    void preservaSchemasHistoricosEConfirmaIdentidadesEAcessoAposReinicioNaV11() {
         var fonte = new DriverManagerDataSource(POSTGRESQL.getJdbcUrl(), POSTGRESQL.getUsername(), POSTGRESQL.getPassword());
         var jdbc = JdbcClient.create(fonte);
         var v2 = Flyway.configure().dataSource(fonte).schemas("escrituradora").target("2").load();
@@ -143,7 +143,7 @@ class ReinicioAutorizacaoTests {
         String iudNova;
         try (var contexto = iniciar(financiador.id())) {
             var flyway = contexto.getBean(Flyway.class);
-            verificarMigracoes(flyway, 10, checksumsV9);
+            verificarMigracoes(flyway, 11, checksumsV9);
             assertThat(linhas(jdbc, "sacador")).isEqualTo(sacadores);
             assertThat(linhas(jdbc, "processamento_escrituracao")).isEqualTo(pedidos);
             assertThat(linhas(jdbc, "autorizacao_consulta")).isEqualTo(autorizacoes);
@@ -200,7 +200,9 @@ class ReinicioAutorizacaoTests {
         try (var reiniciado = iniciar(financiador.id())) {
             var flyway = reiniciado.getBean(Flyway.class);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            verificarMigracoes(flyway, 10, checksumsV9);
+            verificarMigracoes(flyway, 11, checksumsV9);
+            assertThat(jdbc.sql("SELECT count(*) FROM escrituradora.outbox_escrituracao")
+                    .query(Long.class).single()).isZero();
             assertThat(linhas(jdbc, "processamento_opt_in")).isEqualTo(processamentosOptIn);
             var repositorio = reiniciado.getBean(DuplicataRepository.class);
             assertThat(repositorio.findAllById(List.of(idNumerico, idAlfanumerico, idNova)))

@@ -951,11 +951,26 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Eventos e consistência distribuída
 
-- Após a 5.4.6, piloto de Kafka exclusivamente interno à Signatária, com Escrituração, Transactional Outbox por polling, entrega at-least-once e idempotência dos efeitos. O PostgreSQL permanece autoridade de processamento e de retentativas de negócio. O aceite do piloto cobre atomicidade, redelivery, falhas entre ACK e marcação ou entre commit e offset, além da continuidade do REST durante indisponibilidade do disparo Kafka. A autoridade temporal da coordenação distribuída requer decisão antes de operar publishers e consumers distribuídos.
+- **Piloto Kafka de Escrituração — implementado localmente e aprovado em Code Review em 14/12/2026.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O CI da revisão candidata e a integração à `main` estão pendentes. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 - Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. O aceite por papel cobre pools e concorrência limitados, readiness, liveness, backpressure, drenagem e recuperação. A validação inclui um responsável pelas migrations, coexistência de versões e coordenação Agenda–Opt-out. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
 O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) formaliza as fronteiras institucionais. O [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) detalha o piloto e o [ADR 0007](adr/0007-topologia-operacional-api-worker.md) descreve os critérios para os papéis e as condições de revisão antes de avaliar artefatos distintos.
+
+**Validação local.** Seis cenários com Kafka e PostgreSQL reais passaram na
+revisão final do piloto. Foram validados rollback e admissão concorrente,
+republicação e fencing, redelivery após commit e antes do offset, corrida
+com a varredura, falha da DLT e indisponibilidade do broker. As suítes focadas
+de processamento, HTTP e persistência da Escrituração passaram em conjunto
+na rodada anterior, com 59 testes. A CI cobre a regressão completa da revisão candidata.
+
+Após a revisão, passaram os cenários focados de relay e consumidor sem
+varredura, de timeout real no PostgreSQL com offset pendente e sem DLT e
+de disputa entre o consumo Kafka e a varredura.
+
+O diff candidato da Wiki cobre **Home**, **Arquitetura**, **Capacidades e
+contratos** e **Estado e roadmap**, sobre a base `936f18a`. A publicação
+segue a integração à `main` e requer autorização específica.
 
 ### MCP Server
 

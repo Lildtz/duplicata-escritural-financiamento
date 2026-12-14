@@ -70,6 +70,47 @@ Reimporte o projeto Gradle no IntelliJ após a renomeação e atualize eventuais
 configurações locais de execução para `br.com.duplicataescritural.signataria.SignatariaApplication`.
 Os metadados gerados em `.idea/` não devem ser editados ou versionados por esta refatoração.
 
+## Piloto Kafka da Escrituração
+
+O perfil Compose `kafka` acrescenta um broker KRaft local da Signatária,
+com porta em loopback. Inicie a Signatária no host com Spring `local`,
+mantenha uma única JVM da Signatária e habilite as duas propriedades
+abaixo. A varredura PostgreSQL é exigida mesmo com Kafka ativo.
+
+```powershell
+docker compose -f infra/local/docker-compose.yml --profile kafka up -d
+docker compose -f infra/local/docker-compose.yml exec kafka-escrituradora /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --create --if-not-exists --topic signataria.escrituracao.executar.v1 --partitions 1 --replication-factor 1
+docker compose -f infra/local/docker-compose.yml exec kafka-escrituradora /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --create --if-not-exists --topic signataria.escrituracao.executar.v1.dlt --partitions 1 --replication-factor 1
+```
+
+```yaml
+signataria:
+  escrituracao:
+    processamento:
+      habilitado: true
+    kafka:
+      habilitado: true
+      bootstrap-servers: localhost:9092
+      polling: 1s
+      lote: 16
+      retencao: 7d
+```
+
+O piloto nasce desabilitado. Para desligá-lo, ajuste `kafka.habilitado`
+para `false` e reinicie a Signatária com `processamento.habilitado` ativo.
+A varredura assume a execução. As linhas já gravadas continuam na Outbox,
+com publicação e expurgo suspensos. Ao reativar o piloto, o relay retoma
+as pendências existentes. Comandos admitidos sem Kafka continuam na
+varredura, inclusive quando o cliente repete uma requisição idempotente.
+A ativação não cria registros retroativos na Outbox.
+
+Use `docker compose ... stop kafka-escrituradora`
+para simular indisponibilidade, mantendo o PostgreSQL e a Signatária
+ativos. Pendências ficam na Outbox até o ACK e a marcação confirmada.
+O expurgo remove apenas publicações já marcadas e fora da janela de
+retenção. Para retomar a publicação, inicie o broker com o mesmo volume.
+[Processamento e limites](../../docs/processamento-assincrono-escrituracao.md#piloto-com-kafka)
+
 ## Validação vertical Banco DUP–Signatária (Entrega 3.4)
 
 Com Java 21 e Docker disponíveis, execute na raiz:

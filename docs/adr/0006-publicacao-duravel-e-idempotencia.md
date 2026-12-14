@@ -1,6 +1,6 @@
 # ADR 0006 — Publicação durável, processamento e idempotência
 
-**Status:** Aceito — piloto planejado
+**Status:** Aceito — piloto local implementado e aprovado em Code Review em 14/12/2026. Integração à `main` pendente.
 
 **Data:** 2026-12-09
 
@@ -63,6 +63,35 @@ particionamento, envelope e campos finais serão definidos no piloto.
 Fotografias financeiras, documentos e credenciais permanecem fora da
 mensagem e da DLT.
 
+### Implementação do piloto
+
+O tópico interno `signataria.escrituracao.executar.v1` carrega
+`tipo`, `versao` e `idProcessamento`. O UUID público do processamento é
+a chave e a identidade estável do disparo inicial. A inserção vencedora
+de `INSERT … ON CONFLICT` registra o processamento e a Outbox na mesma
+transação. A varredura PostgreSQL continua obrigatória com Kafka ativo.
+O piloto opera no perfil `local` em uma única JVM da Signatária. A
+coordenação mantém o `Clock` do ADR 0004. Operação entre JVMs independentes
+depende da decisão temporal complementar.
+
+O relay reserva um registro por vez por 30 segundos, publica fora da
+transação e confirma o ACK sob o token vigente. O ciclo usa um envio em
+voo, até 16 mensagens por padrão, e encerra na primeira falha. O expurgo
+em lotes remove somente publicações confirmadas com pelo menos sete dias,
+por padrão. A Outbox conserva pendências durante a indisponibilidade
+do broker. O estado PostgreSQL determina a elegibilidade e a tentativa.
+A confirmação do offset exige retorno confirmável do processamento ou
+ACK da DLT, que contém o código do diagnóstico, a partição e o offset.
+
+Ao desativar o piloto e reiniciar a Signatária, a admissão passa a gravar
+somente o comando. Relay, consumidor e expurgo da Outbox ficam inativos.
+A varredura PostgreSQL continua disponível com a configuração de
+processamento habilitada. A reativação retoma apenas as pendências já
+gravadas na Outbox, respeitando reservas em vigor. Comandos admitidos
+antes da ativação ou durante a desativação seguem pela varredura.
+Um reenvio idempotente mantém o recibo existente e também não gera
+publicação retroativa.
+
 ## 5. Consequências e revisão futura
 
 O desenho permite testar publicação, efeitos e recuperações reais sem
@@ -78,6 +107,6 @@ arquitetural específica.
 
 [ADR 0004](0004-politica-temporal-da-escrituracao.md) ·
 [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md) ·
-[Sequência planejada](../processamento-assincrono-escrituracao.md#sequência-planejada-com-kafka)
+[Sequência do piloto](../processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
 Registro original do commit local `eb4153dcd5b9b7a3c0f0ff298819f3c8197d4474`, na branch `feat/consultas-carteira-rde`.

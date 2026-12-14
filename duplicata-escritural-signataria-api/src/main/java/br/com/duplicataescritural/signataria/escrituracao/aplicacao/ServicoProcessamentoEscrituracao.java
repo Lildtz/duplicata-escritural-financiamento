@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import br.com.duplicataescritural.signataria.escrituracao.dominio.CodigoResultado;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
@@ -56,40 +57,58 @@ public class ServicoProcessamentoEscrituracao {
     }
 
     public void processarProximo() {
-        reservarProximo().ifPresent(reserva -> {
-            try {
-                observabilidade.observar("executar_escrituracao", () -> { executar(reserva); return null; });
-            } catch (RuntimeException exception) {
-                // execute só retorna/lança após commit/rollback: T3 nunca reutiliza uma transação abortada.
-                registrarFalha(reserva, exception);
-            }
-        });
+        reservarProximo().ifPresent(this::processarReserva);
+    }
+
+    public boolean processarDisparo(UUID id) {
+        // Ausência é confirmada sob transação. Estado terminal, reservado ou reagendado
+        // continua coberto pela varredura; uma falha na leitura ou na gravação propaga.
+        var decisao = transacao.execute(status -> processamentos.bloquear(id).map(processamento -> {
+            var agora = agoraOperacional();
+            var prazo = switch (processamento.estado()) {
+                case PENDENTE -> processamento.proximaExecucaoEm();
+                case EM_PROCESSAMENTO -> processamento.reservaExpiraEm();
+                default -> null;
+            };
+            return prazo != null && !prazo.isAfter(agora) ? reservar(processamento, agora) : Optional.<ReservaExecucao>empty();
+        }));
+        if (decisao.isEmpty()) return false;
+        decisao.orElseThrow().ifPresent(this::processarReserva);
+        return true;
+    }
+
+    private void processarReserva(ReservaExecucao reserva) {
+        try {
+            observabilidade.observar("executar_escrituracao", () -> { executar(reserva); return null; });
+        } catch (RuntimeException exception) {
+            // T2 só retorna ou lança após commit ou rollback. T3 abre outra transação.
+            registrarFalha(reserva, exception);
+        }
     }
 
     public Optional<ReservaExecucao> reservarProximo() {
         return transacao.execute(status -> {
             var agora = agoraOperacional();
-            var elegivel = processamentos.buscarElegivel(agora);
-            if (elegivel.isEmpty()) {
-                return Optional.empty();
-            }
-            var processamento = elegivel.get();
-            if (processamento.estado() == ProcessamentoEscrituracao.Estado.EM_PROCESSAMENTO) {
-                var abandonada = new ReservaExecucao(processamento.id(), processamento.tentativas());
-                processamento.falhar(abandonada, agora, true, configuracao.maximoTentativas(),
-                        configuracao.esperaApos(abandonada.tentativa()), CodigoResultado.RESERVA_EXPIRADA);
-                observabilidade.transicaoAposCommit(processamento);
-                return Optional.empty();
-            }
-            if (processamento.tentativas() >= configuracao.maximoTentativas()) {
-                processamento.esgotarTentativas(agora, configuracao.maximoTentativas());
-                observabilidade.transicaoAposCommit(processamento);
-                return Optional.empty();
-            }
-            var reserva = processamento.reservar(agora, configuracao.duracaoReserva(), configuracao.maximoTentativas());
-            observabilidade.transicaoAposCommit(processamento);
-            return Optional.of(reserva);
+            return processamentos.buscarElegivel(agora).flatMap(processamento -> reservar(processamento, agora));
         });
+    }
+
+    private Optional<ReservaExecucao> reservar(ProcessamentoEscrituracao processamento, Instant agora) {
+        if (processamento.estado() == ProcessamentoEscrituracao.Estado.EM_PROCESSAMENTO) {
+            var abandonada = new ReservaExecucao(processamento.id(), processamento.tentativas());
+            processamento.falhar(abandonada, agora, true, configuracao.maximoTentativas(),
+                    configuracao.esperaApos(abandonada.tentativa()), CodigoResultado.RESERVA_EXPIRADA);
+            observabilidade.transicaoAposCommit(processamento);
+            return Optional.empty();
+        }
+        if (processamento.tentativas() >= configuracao.maximoTentativas()) {
+            processamento.esgotarTentativas(agora, configuracao.maximoTentativas());
+            observabilidade.transicaoAposCommit(processamento);
+            return Optional.empty();
+        }
+        var reserva = processamento.reservar(agora, configuracao.duracaoReserva(), configuracao.maximoTentativas());
+        observabilidade.transicaoAposCommit(processamento);
+        return Optional.of(reserva);
     }
 
     public void executar(ReservaExecucao reserva) {

@@ -1,0 +1,419 @@
+package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
+
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.dominio.FotografiaSacador;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
+
+import static br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka.ConfiguracaoKafkaEscrituracao.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+
+@Testcontainers
+@ActiveProfiles("local")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "signataria.escrituracao.kafka.habilitado=true",
+        "signataria.escrituracao.kafka.polling=1h",
+        "signataria.escrituracao.processamento.habilitado=true",
+        "signataria.escrituracao.processamento.polling=1h"
+})
+class PilotoKafkaEscrituracaoTests {
+    @Container @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+
+    @Container
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1")
+            .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");
+
+    private static final UUID SACADOR = UUID.randomUUID();
+    private static final String TOKEN = token();
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final Duration LIMITE = Duration.ofSeconds(25);
+
+    @LocalServerPort int porta;
+    @Autowired JdbcClient jdbc;
+    @Autowired JsonMapper json;
+    @Autowired OutboxEscrituracao outbox;
+    @Autowired RelayEscrituracao relay;
+    @Autowired ServicoEscrituracao admissao;
+    @Autowired PlatformTransactionManager transacoes;
+    @Autowired DataSource conexoes;
+    @Autowired MeterRegistry metricas;
+    @MockitoSpyBean ServicoProcessamentoEscrituracao worker;
+    @MockitoSpyBean TransporteEscrituracaoKafka transporte;
+
+    @DynamicPropertySource
+    static void configurar(DynamicPropertyRegistry propriedades) throws Exception {
+        try (var admin = admin()) {
+            admin.createTopics(List.of(new NewTopic(TOPICO, 1, (short) 1), new NewTopic(DLT, 1, (short) 1)))
+                    .all().get(15, TimeUnit.SECONDS);
+        }
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(TOKEN.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        propriedades.add("signataria.autenticacao-local.tokens[0].sha256", () -> hash);
+        propriedades.add("signataria.autenticacao-local.tokens[0].sacador-id", SACADOR::toString);
+        propriedades.add("signataria.escrituracao.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+    }
+
+    @BeforeEach
+    void preparar() {
+        jdbc.sql("DELETE FROM escrituradora.outbox_escrituracao").update();
+        jdbc.sql("DELETE FROM escrituradora.processamento_escrituracao").update();
+        jdbc.sql("DELETE FROM escrituradora.duplicata").update();
+        jdbc.sql("""
+                INSERT INTO escrituradora.sacador VALUES (:id, '11222333000181', 'Sacador fictício',
+                  '{"logradouro":"Rua Teste","numero":"1","bairro":"Centro","cep":"01001000",
+                    "municipioIbge":"3550308","uf":"SP"}', '2020-01-01', true)
+                ON CONFLICT DO NOTHING
+                """).param("id", SACADOR).update();
+    }
+
+    @Test
+    void rollbackDaAdmissaoDesfazComandoEOutboxEConflitoConcorrentePreservaUmRecibo() throws Exception {
+        var fotografia = new FotografiaSacador(SACADOR, new Cnpj("11222333000181"),
+                "Sacador fictício", ExemploEscrituracao.endereco(), LocalDate.of(2020, 1, 1), true);
+        new TransactionTemplate(transacoes).executeWithoutResult(status -> {
+            admissao.receber(fotografia, new ChaveIdempotencia("rollback"), ExemploEscrituracao.dados());
+            status.setRollbackOnly();
+        });
+        assertThat(contar("processamento_escrituracao")).isZero();
+        assertThat(contar("outbox_escrituracao")).isZero();
+
+        try (var concorrentes = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pronto = new CountDownLatch(1);
+            var primeiro = concorrentes.submit(() -> { pronto.await(); return post("mesma-chave"); });
+            var segundo = concorrentes.submit(() -> { pronto.await(); return post("mesma-chave"); });
+            pronto.countDown();
+            assertThat(primeiro.get(15, TimeUnit.SECONDS)).isEqualTo(segundo.get(15, TimeUnit.SECONDS));
+        }
+        assertThat(contar("processamento_escrituracao")).isEqualTo(1);
+        assertThat(contar("outbox_escrituracao")).isEqualTo(1);
+    }
+
+    @Test
+    void relayEConsumidorConcluemEscrituracaoSemVarredura() throws Exception {
+        clearInvocations(worker);
+        var particao = new TopicPartition(TOPICO, 0);
+        long antes = fim(particao);
+        UUID id = post("fluxo-relay-consumidor");
+
+        relay.publicarPendentes();
+
+        assertThat(publicada(id)).isTrue();
+        long publicado = fim(particao);
+        assertThat(publicado).isEqualTo(antes + 1);
+        await().atMost(LIMITE).untilAsserted(() -> assertThat(offset(particao)).isEqualTo(publicado));
+        assertThat(obter(id)).isEqualTo("CONCLUIDO");
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+        verify(worker).processarDisparo(id);
+        verify(worker, never()).processarProximo();
+    }
+
+    @Test
+    void falhaDeAcessoAoPostgresqlMantemOffsetParaReentregaSemDlt() throws Exception {
+        UUID id = post("falha-de-acesso-postgresql");
+        var particaoDlt = new TopicPartition(DLT, 0);
+        long fimDlt = fim(particaoDlt);
+        var reentregas = metricas.counter("signataria.escrituracao.kafka.consumo", "resultado", "reentrega");
+        double antes = reentregas.count();
+        RecordMetadata disparo;
+        try (var bloqueio = conexoes.getConnection(); var comando = bloqueio.createStatement()) {
+            bloqueio.setAutoCommit(false);
+            comando.execute("LOCK TABLE escrituradora.processamento_escrituracao IN ACCESS EXCLUSIVE MODE");
+            try {
+                disparo = disparar(id);
+                // O timeout transacional dispara enquanto a reserva por ID aguarda o lock real.
+                await().atMost(LIMITE).untilAsserted(() -> assertThat(reentregas.count()).isGreaterThan(antes));
+                assertThat(offset(disparo)).isLessThanOrEqualTo(disparo.offset());
+                assertThat(fim(particaoDlt)).isEqualTo(fimDlt);
+            } finally {
+                bloqueio.rollback();
+            }
+        }
+
+        esperarOffset(disparo);
+        assertThat(obter(id)).isEqualTo("CONCLUIDO");
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+        assertThat(fim(particaoDlt)).isEqualTo(fimDlt);
+    }
+
+    @Test
+    void relayEVarreduraConcorremComUmUnicoEfeito() throws Exception {
+        UUID id = post("concorrencia-disparos");
+        try (var concorrentes = Executors.newVirtualThreadPerTaskExecutor()) {
+            var pronto = new CountDownLatch(1);
+            var relayEmCurso = concorrentes.submit(() -> { pronto.await(); relay.publicarPendentes(); return null; });
+            var varredura = concorrentes.submit(() -> { pronto.await(); worker.processarProximo(); return null; });
+            pronto.countDown();
+            relayEmCurso.get(15, TimeUnit.SECONDS);
+            varredura.get(15, TimeUnit.SECONDS);
+        }
+        assertThat(publicada(id)).isTrue();
+        var particao = new TopicPartition(TOPICO, 0);
+        long fim = fim(particao);
+        await().atMost(LIMITE).untilAsserted(() -> assertThat(offset(particao)).isGreaterThanOrEqualTo(fim));
+        assertThat(obter(id)).isEqualTo("CONCLUIDO");
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+    }
+
+    @Test
+    void republicaAposAckSemMarcacaoEFencingProtegeReservaAtual() throws Exception {
+        UUID id = post("republicacao");
+        Instant agora = Instant.now();
+        var antiga = outbox.reservar(agora, Duration.ofSeconds(1)).orElseThrow();
+        assertThat(antiga.id()).isEqualTo(id);
+
+        // O broker confirma o envio, mas o relay cai antes de gravar publicado_em.
+        var primeiro = disparar(id);
+        esperarOffset(primeiro);
+        assertThat(publicada(id)).isFalse();
+
+        // Simula a retomada após expirar a antiga reserva, sem esperar pelo relógio real.
+        var depois = agora.plusSeconds(2);
+        var atual = outbox.reservar(depois, Duration.ofSeconds(30)).orElseThrow();
+        assertThat(outbox.confirmar(antiga, depois)).isFalse();
+        var segundo = disparar(id);
+        assertThat(outbox.confirmar(atual, depois)).isTrue();
+        esperarOffset(segundo);
+
+        assertThat(obter(id)).isEqualTo("CONCLUIDO");
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+        outbox.expurgar(depois.minusSeconds(1), 1);
+        assertThat(contar("outbox_escrituracao")).isEqualTo(1);
+        outbox.expurgar(depois, 1);
+        assertThat(contar("outbox_escrituracao")).isZero();
+    }
+
+    @Test
+    void commitPostgresqlAntesDoOffsetReentregaSemNovoEfeito() throws Exception {
+        UUID id = post("perda-offset");
+        var entregas = new AtomicInteger();
+        var commit = new CountDownLatch(1);
+        var liberar = new CountDownLatch(1);
+        doAnswer(chamada -> {
+            boolean processado = (boolean) chamada.callRealMethod();
+            if (entregas.incrementAndGet() == 1) {
+                commit.countDown();
+                if (!liberar.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("Expirou a janela de teste");
+                throw new IllegalStateException("Queda simulada antes de confirmar offset");
+            }
+            return processado;
+        }).when(worker).processarDisparo(id);
+
+        var mensagem = disparar(id);
+        try {
+            assertThat(commit.await(15, TimeUnit.SECONDS)).isTrue();
+            assertThat(obter(id)).isEqualTo("CONCLUIDO");
+            assertThat(offset(mensagem)).isLessThanOrEqualTo(mensagem.offset());
+        } finally {
+            liberar.countDown();
+        }
+        esperarOffset(mensagem);
+        assertThat(entregas.get()).isGreaterThanOrEqualTo(2);
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+    }
+
+    @Test
+    void dltSanitizadaRecebeDiagnosticoAntesDaConfirmacaoDoOffset() throws Exception {
+        var tentativas = new AtomicInteger();
+        var entrou = new CountDownLatch(1);
+        var liberar = new CountDownLatch(1);
+        doAnswer(chamada -> {
+            if (tentativas.incrementAndGet() == 1) {
+                entrou.countDown();
+                if (!liberar.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("Expirou a janela de teste");
+                throw new IllegalStateException("DLT sem ACK na primeira tentativa");
+            }
+            return chamada.callRealMethod();
+        }).when(transporte).publicar(eq(DLT), anyString(), anyString());
+        var registro = enviar(TOPICO, "chave-original-descartavel", "{\"segredo\":\"corpo-original-descartavel\"}");
+        try {
+            assertThat(entrou.await(15, TimeUnit.SECONDS)).isTrue();
+            assertThat(offset(registro)).isLessThanOrEqualTo(registro.offset());
+        } finally {
+            liberar.countDown();
+        }
+        esperarOffset(registro);
+        assertThat(tentativas.get()).isGreaterThanOrEqualTo(2);
+
+        var particao = new TopicPartition(DLT, registro.partition());
+        try (var leitor = new KafkaConsumer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers(),
+                "enable.auto.commit", false), new StringDeserializer(), new StringDeserializer())) {
+            leitor.assign(List.of(particao));
+            leitor.seekToBeginning(List.of(particao));
+            var diagnostico = await().atMost(LIMITE).until(
+                    () -> {
+                        for (var item : leitor.poll(Duration.ofMillis(300))) {
+                            if (item.key().equals(registro.partition() + ":" + registro.offset())) return item;
+                        }
+                        return null;
+                    }, java.util.Objects::nonNull);
+            assertThat(diagnostico.value()).contains("MENSAGEM_INVALIDA_OU_INCOMPATIVEL")
+                    .doesNotContain("chave-original-descartavel", "corpo-original-descartavel");
+            assertThat(diagnostico.headers()).isEmpty();
+        }
+    }
+
+    @Test
+    void brokerIndisponivelPreservaRestERecuperacaoSqlEOutboxPendente() throws Exception {
+        var docker = KAFKA.getDockerClient();
+        docker.pauseContainerCmd(KAFKA.getContainerId()).exec();
+        try {
+            UUID id = post("sem-broker");
+            relay.publicarPendentes();
+            assertThat(obter(id)).isEqualTo("PENDENTE");
+            worker.processarProximo();
+            assertThat(obter(id)).isEqualTo("CONCLUIDO");
+            assertThat(publicada(id)).isFalse();
+            outbox.expurgar(Instant.now().plus(Duration.ofDays(10)), 100);
+            assertThat(contar("outbox_escrituracao")).isEqualTo(1);
+        } finally {
+            docker.unpauseContainerCmd(KAFKA.getContainerId()).exec();
+        }
+    }
+
+    private UUID post(String chave) throws Exception {
+        String corpo = """
+                {"sacado":{"cnpj":"12ABC34501DE35","nome":"Sacado fictício","domicilio":{"logradouro":"Rua Teste",
+                "numero":"1","bairro":"Centro","cep":"01001000","municipioIbge":"3550308","uf":"SP"}},
+                "tipoDuplicata":"MERCANTIL","numeroDuplicata":"DUP-KAFKA","numeroFatura":"FAT-KAFKA","numeroParcela":1,
+                "dataFaturamento":"2024-01-10","dataVencimento":"2027-12-31","valorFatura":100,"valorDuplicata":100,
+                "documentoFiscal":{"tipo":"NFE","numero":"123","serie":"1"}}
+                """;
+        var resposta = HTTP.send(HttpRequest.newBuilder(uri("/api/v1/escrituracoes/manuais"))
+                .header("Authorization", "Bearer " + TOKEN).header("Idempotency-Key", chave)
+                .header("Content-Type", "application/json").timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.ofString(corpo)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(resposta.statusCode()).isEqualTo(202);
+        return UUID.fromString(json.readTree(resposta.body()).path("idProcessamento").asString());
+    }
+
+    private String obter(UUID id) throws Exception {
+        var resposta = HTTP.send(HttpRequest.newBuilder(uri("/api/v1/escrituracoes/processamentos/" + id))
+                .header("Authorization", "Bearer " + TOKEN).timeout(Duration.ofSeconds(10)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(resposta.statusCode()).isEqualTo(200);
+        return json.readTree(resposta.body()).path("status").asString();
+    }
+
+    private URI uri(String caminho) { return URI.create("http://127.0.0.1:" + porta + caminho); }
+
+    private long contar(String tabela) {
+        return jdbc.sql("SELECT count(*) FROM escrituradora." + tabela).query(Long.class).single();
+    }
+
+    private int tentativas(UUID id) {
+        return jdbc.sql("SELECT tentativas FROM escrituradora.processamento_escrituracao WHERE id = :id")
+                .param("id", id).query(Integer.class).single();
+    }
+
+    private boolean publicada(UUID id) {
+        return jdbc.sql("SELECT publicado_em IS NOT NULL FROM escrituradora.outbox_escrituracao WHERE processamento_id = :id")
+                .param("id", id).query(Boolean.class).single();
+    }
+
+    private static long offset(RecordMetadata registro) throws Exception {
+        return offset(new TopicPartition(registro.topic(), registro.partition()));
+    }
+
+    private static long offset(TopicPartition particao) throws Exception {
+        try (var admin = admin()) {
+            var posicao = admin.listConsumerGroupOffsets(GRUPO).partitionsToOffsetAndMetadata()
+                    .get(8, TimeUnit.SECONDS).get(particao);
+            return posicao == null ? 0 : posicao.offset();
+        }
+    }
+
+    private static long fim(TopicPartition particao) throws Exception {
+        try (var admin = admin()) {
+            return admin.listOffsets(Map.of(particao, OffsetSpec.latest())).all().get(8, TimeUnit.SECONDS).get(particao).offset();
+        }
+    }
+
+    private static void esperarOffset(RecordMetadata registro) {
+        await().atMost(LIMITE).untilAsserted(() -> assertThat(offset(registro)).isGreaterThan(registro.offset()));
+    }
+
+    private static RecordMetadata disparar(UUID id) throws Exception {
+        return enviar(TOPICO, id.toString(), """
+                {"tipo":"ExecutarEscrituracao","versao":1,"idProcessamento":"%s"}
+                """.formatted(id));
+    }
+
+    private static RecordMetadata enviar(String topico, String chave, String valor) throws Exception {
+        try (var produtor = new KafkaProducer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+                new StringSerializer(), new StringSerializer())) {
+            return produtor.send(new ProducerRecord<>(topico, chave, valor)).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private static Admin admin() { return Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers())); }
+
+    private static String token() {
+        var bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+}

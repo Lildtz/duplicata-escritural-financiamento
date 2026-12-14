@@ -58,3 +58,12 @@ ou requisitos de escala que mudem o custo da transação.
 [Guia das consultas de Carteira](../agenda-online.md#consultas-de-carteira) ·
 [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md)
+
+## Decisão complementar para a 5.4.7
+
+A Architecture Review aprovou uma porta interna específica para o RDE local
+no Banco DUP. `GatewayRde` representa comandos assíncronos e leituras de
+fotografias. `GatewayRegistradora` continua atendendo ao contrato legado.
+Ambas as implementações reutilizam o cliente HTTP da Signatária contratada,
+com modelos próprios do Banco DUP e uma chamada por operação. A 5.4.8
+responde pela integração vertical e pela orquestração. [Adapter RDE](../adapter-rde-banco-dup.md)

@@ -19,14 +19,14 @@ flowchart TB
     sacador["Sacador"] -->|"REST local · escrituração, aceite, recusa e Opt-out"| sig["Signatária simulada<br/>Escrituração, Registro e Agenda"]
     fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
-    banco -.->|"REST/HTTPS RDE futuro"| sig
+    banco -->|"REST RDE local · operações individuais"| sig
     agente["Planejado · agente de IA financiador"] -.->|"MCP de financiamento"| banco
     agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
     mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
 ```
 
 O participante identificado como Financiador no fluxo RDE usa as rotas
-locais da Signatária. A integração atual do Banco DUP usa REST legado.
+locais da Signatária. O Banco DUP tem adapters REST legado e RDE local.
 O Sacador se manifesta sobre o Opt-in e pode solicitar Opt-out. O
 Financiador informa o Opt-in, também pode solicitar Opt-out e solicita
 ou consulta a Agenda. As duas instituições preservam seus próprios dados,
@@ -53,13 +53,14 @@ flowchart TB
         sig -->|"JDBC"| pg
     end
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
+    dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
 
-O Banco DUP usa modelos próprios e o adapter legado via `RestClient`.
-A Signatária expõe no perfil `local` o subconjunto RDE de Opt-in, Opt-out e Agenda
-Online, com resumo da Carteira e busca por IUD. O consumo dessas rotas pelo futuro adapter
-RDE do Banco DUP é uma evolução separada. Esta visão registra somente
-os executáveis e o banco efetivamente usados. [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
+O Banco DUP usa modelos próprios e o mesmo transporte `RestClient` para
+os adapters legado e RDE. No perfil `local`, o adapter RDE consome as operações
+do Financiador de Opt-in, Opt-out, Agenda Online, resumo da Carteira e busca por IUD.
+A 5.4.8 compõe essas chamadas na jornada. [Adapter RDE](adapter-rde-banco-dup.md) ·
+[Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
 [Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
 ## Containers alvo
@@ -76,7 +77,7 @@ flowchart TB
     subgraph banco["Banco DUP"]
         ba["E · Banco DUP API"]
         bw["C · Papel Worker"]
-        br["P · Adaptador RDE<br/>componente interno"]
+        br["E · Adapter RDE<br/>componente interno"]
         bp[("C · PostgreSQL próprio")]
         bk[("C · Kafka próprio")]
         ba -->|"chamada interna"| br
@@ -109,8 +110,8 @@ flowchart TB
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,sa,sp existente
-    class br,sw,sk,agente,mcp,regulacao planejado
+    class ba,br,sa,sp existente
+    class sw,sk,agente,mcp,regulacao planejado
     class bw,bp,bk condicionado
 ```
 
@@ -148,15 +149,18 @@ flowchart TB
         agendas -->|"modelos"| consulta
         consulta --> porta["Porta<br/>GatewayRegistradora"]
         adapter["Adapter HTTP<br/>RestClient"] -.->|"implementa"| porta
+        rde["GatewayRdeHttp<br/>RestClient"] -.->|"implementa"| portarde["Porta<br/>GatewayRde"]
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
     adapter -->|"REST legado local"| externa["Signatária · API externa"]
+    rde -->|"REST RDE local"| externa
 ```
 
 Liquidações e exposição avaliam posições simuladas próprias. A consulta
 mantém falhas tipadas e o isolamento do modelo do Banco. O adapter
-`GatewayRegistradoraHttp` implementa a porta. [Contrato e adapter](autorizacao-consulta.md) ·
+`GatewayRegistradoraHttp` atende à consulta legada. `GatewayRdeHttp` oferece as operações
+da 5.4.7 pela porta `GatewayRde`. [Integração legada](autorizacao-consulta.md) · [Adapter RDE](adapter-rde-banco-dup.md) ·
 [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
 ### Signatária

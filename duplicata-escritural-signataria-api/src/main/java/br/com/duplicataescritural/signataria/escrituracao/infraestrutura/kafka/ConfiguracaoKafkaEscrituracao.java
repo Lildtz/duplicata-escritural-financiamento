@@ -1,11 +1,11 @@
 package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConfiguracaoProcessamento;
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -37,11 +37,12 @@ class ConfiguracaoKafkaEscrituracao {
     static final String PREFIXO = "${signataria.escrituracao.kafka.";
 
     @Bean
-    OutboxEscrituracao outboxEscrituracao(JdbcClient jdbc, ConfiguracaoProcessamento processamento) {
+    OutboxEscrituracao outboxEscrituracao(JdbcClient jdbc, FonteTempoOperacional tempo,
+            ConfiguracaoProcessamento processamento) {
         if (!processamento.habilitado()) {
             throw new IllegalStateException("O piloto Kafka exige a recuperação PostgreSQL da Escrituração ativa");
         }
-        return new OutboxEscrituracao(jdbc);
+        return new OutboxEscrituracao(jdbc, tempo);
     }
 
     @Bean
@@ -71,10 +72,10 @@ class ConfiguracaoKafkaEscrituracao {
 
     @Bean
     RelayEscrituracao relayEscrituracao(OutboxEscrituracao outbox, TransporteEscrituracaoKafka transporte,
-            Clock relogio, MeterRegistry metricas,
+            MeterRegistry metricas,
             @Value(PREFIXO + "lote:16}") int lote,
             @Value(PREFIXO + "retencao:7d}") Duration retencao) {
-        return new RelayEscrituracao(outbox, transporte, relogio, metricas, lote, retencao);
+        return new RelayEscrituracao(outbox, transporte, metricas, lote, retencao);
     }
 
     @Bean

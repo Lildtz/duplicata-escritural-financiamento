@@ -266,10 +266,10 @@ sequenceDiagram
     A->>P: T0 insere comando novo via Spring Data JPA<br/>e registra Outbox via JDBC na mesma transação
     P-->>A: Commit
     A-->>S: HTTP 202 e Location
-    R->>P: Polling reserva mensagens da Outbox
+    R->>P: Reserva uma linha com hora do primário e confirma a transação
     R->>K: Publica disparo por referência do processamento
     K-->>R: ACK do broker
-    R->>P: Marca publicação confirmada com fencing
+    R->>P: Nova transação bloqueia a linha, lê o tempo<br/>e confirma sob o token vigente
     Note over R,K: Queda após ACK e antes da marcação<br/>pode republicar
     K->>W: Entrega disparo ou redelivery
     alt Disparo válido
@@ -299,10 +299,17 @@ encerra o ciclo e a reserva expira em 30 segundos. O expurgo remove apenas
 linhas com publicação confirmada fora da janela de retenção. Um backlog
 pendente pode crescer durante indisponibilidade prolongada. O recebimento
 REST segue disponível enquanto o PostgreSQL estiver apto.
-O relay ainda usa o `Clock` da JVM na reserva, na confirmação do ACK e
-no expurgo. A adoção da fonte PostgreSQL pelo relay pertence ao segundo
-incremento. O corte operacional em múltiplas JVMs é conjunto com a
-Escrituração. [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
+
+O relay usa a fonte temporal PostgreSQL na reserva, na confirmação,
+no expurgo e na amostragem da idade das pendências. A reserva confirma
+antes do envio. Após o ACK, uma transação curta bloqueia a linha e só
+então lê o tempo. A confirmação exige o mesmo token, publicação pendente
+e reserva vigente. Uma falha da fonte temporal interrompe o ciclo e a
+recuperação pode republicar com o mesmo ID. O corte operacional em
+múltiplas JVMs é conjunto com a Escrituração. Antes de ativá-lo, pausar
+os produtores e consumidores envolvidos, drenar o envio em voo,
+verificar as reservas pendentes e retomar sob a mesma fonte.
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 [Ambiente local](../infra/local/README.md#piloto-kafka-da-escrituração) ·
 [Observabilidade da Outbox](observabilidade.md#piloto-kafka-da-escrituração)
 

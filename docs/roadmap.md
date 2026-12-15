@@ -928,8 +928,8 @@ A correção foi integrada à `main` no [PR #17](https://github.com/Lildtz/dupli
 ### Autoridade temporal distribuída da Signatária
 
 O [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md) foi
-aprovado em Architecture Review em 15/12/2026. O incremento 1, em revisão
-na branch `feat/autoridade-temporal-distribuida`, usa
+aprovado em Architecture Review em 15/12/2026. O incremento 1, aprovado
+em Code Review na branch `feat/autoridade-temporal-distribuida`, usa
 `clock_timestamp()` na admissão e no processamento da Escrituração.
 A criação da Outbox reaproveita o instante de admissão.
 [Guia do processamento](processamento-assincrono-escrituracao.md)
@@ -939,10 +939,21 @@ A validação usou PostgreSQL real com dois contextos e relógios locais
 divergentes, incluindo espera por lock no disparo por ID. A rodada também
 cobriu os fluxos de Kafka, o histórico da autorização legada e a Agenda.
 
-O corte operacional de Escrituração e Outbox ocorrerá após o aceite dos
-dois incrementos. Opt-in, Agenda e a autorização legada, inclusive o campo
-`vigente`, têm incrementos próprios. A separação de API e Worker depende
-da validação integral da autoridade temporal.
+O incremento 2, na mesma branch e em revisão, usa a autoridade PostgreSQL
+no relay da Outbox. A reserva confirma antes da publicação Kafka. Após o
+ACK, o relay bloqueia a linha antes da captura temporal e confirma sob o
+token e a vigência da reserva. Retenção e idade das pendências usam a
+mesma fonte.
+
+A suíte local do piloto Kafka passou com 11 casos em PostgreSQL e Kafka
+descartáveis. A cobertura inclui expiração durante a espera pelo lock,
+fencing, republicação após falha da fonte temporal no pós-ACK, retenção
+e idade das pendências.
+
+O corte operacional de Escrituração e Outbox depende do aceite conjunto.
+Opt-in, Agenda e a autorização legada, inclusive o campo `vigente`, têm
+incrementos próprios. A separação de API e Worker depende da validação
+integral da autoridade temporal.
 
 ## Evoluções previstas
 

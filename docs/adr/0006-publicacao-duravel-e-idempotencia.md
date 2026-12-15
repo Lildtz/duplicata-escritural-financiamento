@@ -1,6 +1,6 @@
 # ADR 0006 — Publicação durável, processamento e idempotência
 
-**Status:** Aceito — piloto local implementado e aprovado em Code Review em 14/12/2026. Integração à `main` pendente.
+**Status:** Aceito — piloto local integrado à `main` pelo [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24), no merge `9e1993c`. A evolução temporal segue o ADR 0010.
 
 **Data:** 2026-12-09
 
@@ -75,13 +75,13 @@ nativo e retorna a quantidade de linhas afetadas. A contagem de uma linha
 permite registrar a Outbox com o UUID gerado em Java. A contagem zero
 preserva a leitura do vencedor sem registrar outra Outbox. A varredura
 PostgreSQL continua obrigatória com Kafka ativo.
-O piloto opera no perfil `local` em uma única JVM da Signatária. A
-coordenação mantém o `Clock` do ADR 0004. Operação entre JVMs independentes
-depende da decisão temporal complementar.
-
-O [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)
-define o corte conjunto de Escrituração e Outbox e a captura do instante
-da confirmação após bloquear a linha da Outbox.
+O piloto integrado opera no perfil `local` em uma única JVM da Signatária
+e adotou originalmente o `Clock` do ADR 0004. O
+[ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md) define
+o corte conjunto de Escrituração e Outbox para a autoridade PostgreSQL.
+No incremento do relay, reserva, confirmação, expurgo e idade das
+pendências usam essa fonte. A confirmação captura o instante após
+bloquear a linha da Outbox, em uma transação iniciada após o ACK.
 
 O relay reserva um registro por vez por 30 segundos, publica fora da
 transação e confirma o ACK sob o token vigente. O ciclo usa um envio em

@@ -9,6 +9,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 
@@ -26,6 +28,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempoten
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.FotografiaSacador;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -43,12 +46,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -98,6 +103,7 @@ class PilotoKafkaEscrituracaoTests {
     @Autowired MeterRegistry metricas;
     @MockitoSpyBean ServicoProcessamentoEscrituracao worker;
     @MockitoSpyBean TransporteEscrituracaoKafka transporte;
+    @MockitoSpyBean FonteTempoOperacional tempo;
 
     @DynamicPropertySource
     static void configurar(DynamicPropertyRegistry propriedades) throws Exception {
@@ -229,8 +235,7 @@ class PilotoKafkaEscrituracaoTests {
     @Test
     void republicaAposAckSemMarcacaoEFencingProtegeReservaAtual() throws Exception {
         UUID id = post("republicacao");
-        Instant agora = Instant.now();
-        var antiga = outbox.reservar(agora, Duration.ofSeconds(1)).orElseThrow();
+        var antiga = outbox.reservar(Duration.ofSeconds(30)).orElseThrow();
         assertThat(antiga.id()).isEqualTo(id);
 
         // O broker confirma o envio, mas o relay cai antes de gravar publicado_em.
@@ -238,21 +243,113 @@ class PilotoKafkaEscrituracaoTests {
         esperarOffset(primeiro);
         assertThat(publicada(id)).isFalse();
 
-        // Simula a retomada após expirar a antiga reserva, sem esperar pelo relógio real.
-        var depois = agora.plusSeconds(2);
-        var atual = outbox.reservar(depois, Duration.ofSeconds(30)).orElseThrow();
-        assertThat(outbox.confirmar(antiga, depois)).isFalse();
+        expirarReserva(id);
+        var atual = outbox.reservar(Duration.ofSeconds(30)).orElseThrow();
+        assertThat(atual.token()).isNotEqualTo(antiga.token());
+        assertThat(outbox.confirmar(antiga)).isFalse();
         var segundo = disparar(id);
-        assertThat(outbox.confirmar(atual, depois)).isTrue();
+        assertThat(outbox.confirmar(atual)).isTrue();
         esperarOffset(segundo);
 
         assertThat(obter(id)).isEqualTo("CONCLUIDO");
         assertThat(tentativas(id)).isEqualTo(1);
         assertThat(contar("duplicata")).isEqualTo(1);
-        outbox.expurgar(depois.minusSeconds(1), 1);
+        outbox.expurgar(Duration.ofDays(7), 1);
         assertThat(contar("outbox_escrituracao")).isEqualTo(1);
-        outbox.expurgar(depois, 1);
+        jdbc.sql("""
+                UPDATE escrituradora.outbox_escrituracao SET publicado_em = clock_timestamp() - interval '8 days'
+                WHERE processamento_id = :id
+                """).param("id", id).update();
+        outbox.expurgar(Duration.ofDays(7), 1);
         assertThat(contar("outbox_escrituracao")).isZero();
+    }
+
+    @Test
+    void confirmacaoAposAckAmostraOTempoDepoisDeEsperarPeloLock() throws Exception {
+        UUID id = post("ack-espera-lock");
+        var reserva = outbox.reservar(Duration.ofSeconds(30)).orElseThrow();
+        esperarOffset(disparar(id));
+
+        try (var concorrente = Executors.newSingleThreadExecutor()) {
+            var confirmacao = new TransactionTemplate(transacoes).execute(status -> {
+                jdbc.sql("SELECT processamento_id FROM escrituradora.outbox_escrituracao WHERE processamento_id = :id FOR UPDATE")
+                        .param("id", id).query(UUID.class).single();
+                var bloqueador = jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
+                var pendente = concorrente.submit(() -> outbox.confirmar(reserva));
+                await().pollInSameThread().atMost(Duration.ofSeconds(5)).until(() -> jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))
+                        )
+                        """).param("pid", bloqueador).query(Boolean.class).single());
+                expirarReserva(id);
+                return pendente;
+            });
+            assertThat(confirmacao.get(5, TimeUnit.SECONDS)).isFalse();
+        }
+
+        assertThat(publicada(id)).isFalse();
+        assertThat(jdbc.sql("SELECT reserva FROM escrituradora.outbox_escrituracao WHERE processamento_id = :id")
+                .param("id", id).query(UUID.class).single()).isEqualTo(reserva.token());
+    }
+
+    @Test
+    void fonteIndisponivelAposAckPreservaReservaEPermiteRepublicacao() throws Exception {
+        UUID id = post("ack-sem-fonte-temporal");
+        var falhar = new AtomicBoolean();
+        var threadRelay = Thread.currentThread();
+        doAnswer(chamada -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            chamada.callRealMethod();
+            falhar.set(true);
+            return null;
+        }).doCallRealMethod().when(transporte).publicar(eq(TOPICO), eq(id.toString()), anyString());
+        doAnswer(chamada -> {
+            if (Thread.currentThread() == threadRelay && falhar.getAndSet(false)) {
+                throw new TransientDataAccessResourceException("Fonte temporal indisponível");
+            }
+            return chamada.callRealMethod();
+        }).when(tempo).agora();
+        var particao = new TopicPartition(TOPICO, 0);
+        var falhas = metricas.counter("signataria.escrituracao.outbox.publicacao", "resultado", "falha");
+        long fimAntes = fim(particao);
+        double falhasAntes = falhas.count();
+
+        relay.publicarPendentes();
+
+        assertThat(falhas.count()).isEqualTo(falhasAntes + 1);
+        assertThat(fim(particao)).isEqualTo(fimAntes + 1);
+        assertThat(publicada(id)).isFalse();
+        assertThat(outbox.reservar(Duration.ofSeconds(30))).isEmpty();
+
+        expirarReserva(id);
+        relay.publicarPendentes();
+
+        assertThat(publicada(id)).isTrue();
+        assertThat(fim(particao)).isEqualTo(fimAntes + 2);
+        await().atMost(LIMITE).untilAsserted(() -> assertThat(offset(particao)).isEqualTo(fimAntes + 2));
+        assertThat(tentativas(id)).isOne();
+        assertThat(contar("duplicata")).isOne();
+    }
+
+    @Test
+    void medeIdadeDaPendenciaComHoraDoPostgresql() throws Exception {
+        UUID id = post("idade-pendencia");
+        var criadoEm = jdbc.sql("""
+                UPDATE escrituradora.outbox_escrituracao SET criado_em = clock_timestamp() - interval '2 days'
+                WHERE processamento_id = :id RETURNING criado_em
+                """).param("id", id).query(OffsetDateTime.class).single().toInstant();
+        var inicio = agoraBanco();
+
+        relay.publicarPendentes();
+
+        var fim = agoraBanco();
+        assertThat(metricas.get("signataria.escrituracao.outbox.pendentes").gauge().value()).isEqualTo(1);
+        assertThat(metricas.get("signataria.escrituracao.outbox.idade_pendente_segundos").gauge().value())
+                .isBetween((double) Duration.between(criadoEm, inicio).toSeconds(),
+                        (double) Duration.between(criadoEm, fim).toSeconds());
+        await().atMost(LIMITE).untilAsserted(() -> assertThat(obter(id)).isEqualTo("CONCLUIDO"));
+        relay.publicarPendentes();
+        assertThat(metricas.get("signataria.escrituracao.outbox.idade_pendente_segundos").gauge().value()).isZero();
     }
 
     @Test
@@ -337,7 +434,7 @@ class PilotoKafkaEscrituracaoTests {
             worker.processarProximo();
             assertThat(obter(id)).isEqualTo("CONCLUIDO");
             assertThat(publicada(id)).isFalse();
-            outbox.expurgar(Instant.now().plus(Duration.ofDays(10)), 100);
+            outbox.expurgar(Duration.ofDays(7), 100);
             assertThat(contar("outbox_escrituracao")).isEqualTo(1);
         } finally {
             docker.unpauseContainerCmd(KAFKA.getContainerId()).exec();
@@ -382,6 +479,17 @@ class PilotoKafkaEscrituracaoTests {
     private boolean publicada(UUID id) {
         return jdbc.sql("SELECT publicado_em IS NOT NULL FROM escrituradora.outbox_escrituracao WHERE processamento_id = :id")
                 .param("id", id).query(Boolean.class).single();
+    }
+
+    private void expirarReserva(UUID id) {
+        jdbc.sql("""
+                UPDATE escrituradora.outbox_escrituracao SET reserva_expira_em = clock_timestamp()
+                WHERE processamento_id = :id AND reserva IS NOT NULL
+                """).param("id", id).update();
+    }
+
+    private Instant agoraBanco() {
+        return jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single().toInstant();
     }
 
     private static long offset(RecordMetadata registro) throws Exception {

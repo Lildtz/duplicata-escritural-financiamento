@@ -289,24 +289,32 @@ repositório do evento, ação/status concluídos, workflow `CI` e caminho
 completo, rejeita SHAs inexistentes ou fora do histórico da `main`. Um nome de
 branch isolado não concede confiança.
 
-Somente o job dependente, em matriz para duas aplicações, recebe
-`contents: read` e `packages: write`. Ele faz checkout do **SHA exato aprovado**,
-revalida evento/ancestralidade e confere HEAD antes de autenticar. O workflow
-como um todo tem apenas `contents: read`; não há PAT, `id-token: write`,
-permissão de escrita no Git ou alteração de rulesets. Checkout e upload-artifact
-estão fixados pelos mesmos SHAs completos/versionados já usados no CI.
+O job de autorização recebe `contents: read` e `actions: read`. Pela API,
+confirma que a execução e a tentativa do evento pertencem ao mesmo
+repositório e SHA e que o check **Build e testes** dessa tentativa passou.
+O job dependente, em matriz para duas aplicações, recebe também
+`packages: write`. Ele faz checkout do **SHA exato aprovado**, revalida
+evento e ancestralidade e confere HEAD antes de autenticar. Checkout e
+upload-artifact estão fixados pelos mesmos SHAs completos usados no CI.
 
 O `GITHUB_TOKEN` efêmero é enviado ao `docker login` por stdin e ao cliente de
 consulta por variável, nunca por argumento, build arg, label ou artefato.
 O login fica em diretório temporário próprio e há logout mesmo em falha.
-O código não imprime respostas de autenticação; redirecionamentos HTTP são
-rejeitados para não encaminhar Authorization a outro destino. Dados externos
-não são interpolados em comandos shell; os comandos Git/Docker do script usam
-listas de argumentos, sem `shell=True`.
+As consultas do GHCR rejeitam redirecionamentos. Para baixar o ZIP, o
+token de leitura segue apenas para a API do GitHub. O download segue a
+URL HTTPS temporária sem o cabeçalho de autorização. Os comandos
+Git e Docker da rotina Python recebem listas de argumentos.
 
-Não há download/execução de artefatos do CI anterior nem restauração de caches
-de PR. Build e análise partem do checkout autorizado, em runners efêmeros Ubuntu
-24.04. A concorrência é serializada por SHA entre execuções deste workflow,
+Para uma tag ausente, a publicação localiza pelo nome exato e baixa pelo ID
+o único artefato da aplicação para o SHA, a execução e a tentativa autorizada.
+Confere associação ao repositório e à origem, validade, SHA-256 do ZIP,
+arquivos regulares esperados e identidade declarada em `origem.json`.
+O digest do JDK precisa coincidir com o Dockerfile do checkout e o SHA-256
+do JAR precisa coincidir com o manifesto. Só `app.jar` entra no contexto
+de empacotamento. [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+A publicação executa em runners efêmeros Ubuntu 24.04. A concorrência
+é serializada por SHA entre execuções deste workflow,
 com `cancel-in-progress: false`; os jobs de aplicações distintas podem executar
 em paralelo. A confiança continua dependendo da proteção/revisão da `main` e
 dos mantenedores que podem alterar o workflow.
@@ -323,11 +331,14 @@ branch ou tag semântica automática. Releases exigirão estratégia própria fu
 O SHA identifica o código; o **digest OCI retornado e verificado no GHCR**
 identifica o manifesto efetivamente publicado.
 
-O build usa `docker buildx build --platform linux/amd64 --load` com os Dockerfiles
-e o contexto restrito aprovados, sem alterações na 4.5.1. Somente essa plataforma
-é suportada. `--provenance=false --sbom=false` mantém um manifesto simples de
-uma plataforma; não se implementaram assinatura, attestation ou SBOM publicado.
-Isso não impede inspecionar as dependências do JAR no scan.
+O Buildx empacota o JAR verificado em `linux/amd64` com os Dockerfiles da 4.5.1.
+O workflow usa `--build-context build=<diretório do JAR>` para substituir o
+estágio de compilação e usa esse diretório também como contexto principal.
+Uma tentativa de compilar falha por ausência do Wrapper e das fontes.
+As instruções de build executam com `--network=none`. O workflow confere o
+hash de `/app/app.jar` antes do scan. `--provenance=false --sbom=false`
+mantém o manifesto de plataforma única. Os builds Docker locais continuam
+a usar o estágio Gradle e o contexto do código-fonte.
 
 Labels externas ao Dockerfile: `org.opencontainers.image.source` com a URL do
 repositório, `org.opencontainers.image.revision` com o SHA e
@@ -349,7 +360,7 @@ Não se recompila nem se sobrescreve a tag. Labels/plataforma incompatíveis
 interrompem a execução, exigindo investigação. Labels não constituem assinatura
 nem prova criptográfica de autoria; pressupõem controle dos escritores do pacote.
 
-Se ausente, o fluxo constrói e analisa a imagem. Imediatamente antes do push,
+Se ausente, o fluxo empacota o bootJAR aprovado e analisa a imagem. Antes do push,
 consulta a tag de novo e aborta caso tenha aparecido. Após o push, compara o
 digest de configuração remoto com o hash da configuração contida no archive
 exato enviado ao scanner. Uma nova consulta confirma o digest antes de registrá-lo.
@@ -361,6 +372,13 @@ reexecutar o workflow do mesmo CI/SHA verifica e reutiliza aquela imagem e tenta
 publicar somente a ausente. O mesmo vale para timeout após push aceito ou falha
 no registro de evidência. Um erro transitório não apaga tags ou pacotes.
 
+Para a imagem ausente, a recuperação fica vinculada ao artefato da
+tentativa original da CI durante os sete dias de retenção. Artefato
+ausente, expirado, indisponível ou divergente bloqueia o push dessa
+imagem. Reexecutar a CI para recuperar artefatos expirados exige
+autorização específica. A publicação retomada consome o artefato da
+nova tentativa elegível pelo evento próprio dessa tentativa.
+
 Limite: GHCR não oferece nesta implementação criação condicional atômica de
 tag. A concorrência protege execuções deste workflow, mas outro escritor com
 privilégios pode disputar o intervalo consulta/push. As tags `sha-*` devem ser
@@ -369,7 +387,11 @@ administradores ou outros processos. Remediações de uma imagem já publicada
 exigem um novo commit e nova tag, nunca mover a anterior.
 
 Por imagem, o resumo e o JSON `*-publicacao.json` registram nome, SHA, tag,
-plataforma, digest e URL da execução responsável. Relatório de vulnerabilidades
+plataforma, digest e URL da execução responsável. Para uma imagem nova,
+`bootjarCi` registra execução, tentativa, ID e digest do artefato, hash
+do JAR e digest do JDK. Para uma tag existente, `reutilizada` confirma
+a verificação do digest sem atribuir a origem a uma tentativa posterior.
+O relatório de vulnerabilidades
 e registro são preservados por sete dias, sem credenciais. Falha anterior ao
 registro pode deixar apenas o relatório; o digest da tag é recuperado na
 reexecução. A primeira publicação pode criar pacote privado conforme o padrão
@@ -406,16 +428,16 @@ git diff --check
 ```
 
 Os testes usam um repositório Git temporário para ancestralidade e respostas
-simuladas de registry/Docker para os demais cenários. Não enviam requisições
-ao GHCR nem executam push real. `actionlint` valida YAML, expressões e shell.
-Para repetir o build sem publicação, copie o comando `docker buildx build` do
-workflow, defina APP/SOURCE_SHA/CREATED/IMAGE no ambiente e mantenha `--load`.
-Tag local com prefixo `ghcr.io` não significa publicação.
+simuladas de API, registry e Docker. `actionlint` valida YAML, expressões e shell.
+Para repetir o empacotamento local, prepare um diretório com o
+`app.jar` verificado e defina `APP`, `SOURCE_SHA`, `CREATED` e `IMAGE`.
+Use esse diretório como contexto principal e como contexto nomeado `build`
+no comando Buildx do workflow, mantendo `--load`.
 
-O workflow só passa a receber `workflow_run` quando existir na branch padrão.
-A execução remota após integração, autenticação real, primeira criação dos
-pacotes e digests retornados pelo GHCR ainda precisam de validação autorizada.
-Não há publicação nem aprovação remota comprovada nesta execução local.
+O workflow de publicação recebe `workflow_run` a partir da branch padrão.
+A confirmação do novo consumo no GHCR ocorre após uma CI elegível de
+push na `main`. Os registros abaixo preservam as evidências históricas
+da 4.5.2.
 
 ### Evidências locais da 4.5.2 — execução 1, antes da remediação, 18/11/2026
 

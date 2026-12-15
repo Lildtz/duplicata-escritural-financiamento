@@ -252,6 +252,11 @@ Veja [decisões, configuração externa, execução em loopback e validação](d
 O guia também registra a restrição de HTTP em loopback na integração, a dependência
 PostgreSQL, o fluxo de publicação da 4.5.2 e o planejamento da 4.5.3.
 
+O [ADR 0011](docs/adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+define o empacotamento no GHCR a partir dos bootJARs verificados da
+tentativa aprovada da CI de push. Essa etapa reutiliza os Dockerfiles
+locais e confere o SHA-256 do JAR dentro da imagem antes do scan.
+
 A **4.5.1 foi aprovada tecnicamente em Code Review**, sem achados bloqueantes.
 Foram aprovados 324 testes Gradle e seis PromQL; health, segurança básica e
 graceful shutdown foram verificados. Os JARs recompilados tiveram SHA-256

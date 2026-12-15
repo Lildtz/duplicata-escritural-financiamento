@@ -2,21 +2,28 @@
 
 import base64
 import hashlib
+import io
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 from collections import Counter
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import BadZipFile, ZipFile
 
 REPOSITORIO = "Lildtz/duplicata-escritural-financiamento"
 FONTE = f"https://github.com/{REPOSITORIO}"
+API_ACTIONS = f"https://api.github.com/repos/{REPOSITORIO}/actions"
 APLICACOES = ("duplicata-escritural-financiamento-api", "duplicata-escritural-signataria-api")
 MANIFESTOS = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
 
@@ -42,7 +49,7 @@ def validar_evento(evento, repositorio):
         and run.get("head_branch") == "main"
         and (run.get("head_repository") or {}).get("full_name") == REPOSITORIO
         and run.get("name") == "CI"
-        and run.get("path") == ".github/workflows/ci.yml"
+        and run.get("path") in (".github/workflows/ci.yml", ".github/workflows/ci.yml@main")
         and isinstance(run.get("head_sha"), str)
         and re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha", ""))
     ):
@@ -50,11 +57,16 @@ def validar_evento(evento, repositorio):
     return run["head_sha"]
 
 
-def autorizar():
+def evento_workflow():
     if os.environ.get("GITHUB_EVENT_NAME") != "workflow_run":
         raise ValueError("Gatilho não autorizado")
     evento = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    sha = validar_evento(evento, os.environ["GITHUB_REPOSITORY"])
+    validar_evento(evento, os.environ["GITHUB_REPOSITORY"])
+    return evento
+
+
+def autorizar():
+    sha = evento_workflow()["workflow_run"]["head_sha"]
     executar("git", "merge-base", "--is-ancestor", sha, "refs/remotes/origin/main")
     criado = executar("git", "show", "-s", "--format=%cI", sha, capturar=True).strip()
     saida("sha", sha)
@@ -80,6 +92,154 @@ class SemRedirecionamento(HTTPRedirectHandler):
 def obter(url, headers):
     with build_opener(SemRedirecionamento()).open(Request(url, headers=headers), timeout=30) as resposta:
         return resposta.read(), resposta.headers
+
+
+def consultar_actions(caminho):
+    return obter(f"{API_ACTIONS}/{caminho}", {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {os.environ['ACTIONS_TOKEN']}",
+    })[0]
+
+
+def referencia_ci():
+    evento = evento_workflow()
+    run = evento["workflow_run"]
+    execucao, tentativa, repositorio = run["id"], run["run_attempt"], evento["repository"]["id"]
+    if any(type(valor) is not int or valor <= 0 for valor in (execucao, tentativa, repositorio)):
+        raise ValueError("Identificadores da execução, tentativa ou repositório inválidos")
+    return execucao, tentativa, repositorio, run["head_sha"]
+
+
+def validar_ci():
+    execucao, tentativa, repositorio, sha = referencia_ci()
+    caminho = f"runs/{execucao}/attempts/{tentativa}"
+    run = json.loads(consultar_actions(caminho))
+    if (
+        validar_evento({"action": "completed", "repository": run["repository"], "workflow_run": run}, REPOSITORIO) != sha
+        or (run["id"], run["run_attempt"]) != (execucao, tentativa)
+        or (run["repository"]["id"], run["head_repository"]["id"]) != (repositorio, repositorio)
+    ):
+        raise ValueError("Tentativa da CI diverge do evento autorizado")
+    jobs = json.loads(consultar_actions(f"{caminho}/jobs?per_page=100"))
+    checks = [job for job in jobs["jobs"] if job["name"] == "Build e testes"]
+    if jobs["total_count"] != len(jobs["jobs"]) or len(checks) != 1:
+        raise ValueError("Check Build e testes ausente ou ambíguo na tentativa autorizada")
+    check = checks[0]
+    # A rota de jobs já está vinculada à tentativa validada acima.
+    if (
+        (check["run_id"], check["head_sha"]) != (execucao, sha)
+        or check.get("run_attempt", tentativa) != tentativa
+        or (check["status"], check["conclusion"]) != ("completed", "success")
+    ):
+        raise ValueError("Check Build e testes sem sucesso na tentativa autorizada")
+
+
+def selecionar_artefato(execucao, tentativa, repositorio, sha, app):
+    nome = f"bootjar-{app}-{sha}-{execucao}-{tentativa}"
+    dados = json.loads(consultar_actions(f"runs/{execucao}/artifacts?{urlencode({'name': nome})}"))
+    artefatos = dados["artifacts"]
+    if dados["total_count"] != 1 or len(artefatos) != 1 or artefatos[0]["name"] != nome:
+        raise ValueError(f"Artefato ausente ou ambíguo para {app} na tentativa autorizada")
+    artefato = artefatos[0]
+    origem = artefato["workflow_run"]
+    if (
+        origem["id"] != execucao or origem["head_sha"] != sha or origem["head_branch"] != "main"
+        or (origem["repository_id"], origem["head_repository_id"]) != (repositorio, repositorio)
+        or artefato["expired"] is not False
+        or type(artefato["id"]) is not int or artefato["id"] <= 0
+        or not re.fullmatch(r"sha256:[a-f0-9]{64}", artefato.get("digest") or "")
+    ):
+        raise ValueError(f"Identidade, validade ou digest do artefato incompatível para {app}")
+    return artefato
+
+
+def baixar_artefato(artefato):
+    try:
+        consultar_actions(f"artifacts/{artefato['id']}/zip")
+    except HTTPError as erro:
+        with erro:
+            destino = erro.headers.get("Location", "")
+            url = urlsplit(destino)
+            if erro.code != 302 or url.scheme != "https" or not url.hostname or url.username is not None:
+                raise ValueError(f"Download do artefato indisponível na API do GitHub (HTTP {erro.code})") from None
+        try:
+            corpo, _ = obter(destino, {})
+        except HTTPError as erro_download:
+            with erro_download:
+                raise ValueError(f"Download do ZIP da CI indisponível (HTTP {erro_download.code})") from None
+        except (OSError, ValueError, HTTPException):
+            raise ValueError("Falha de transporte ao baixar o ZIP da CI") from None
+        digest = "sha256:" + hashlib.sha256(corpo).hexdigest()
+        if digest != artefato["digest"]:
+            raise ValueError("Digest do ZIP diverge da API de artefatos")
+        return corpo
+    raise ValueError("API de artefatos não retornou a URL temporária esperada")
+
+
+def extrair_jar(corpo, contexto, origem_esperada):
+    with ZipFile(io.BytesIO(corpo)) as arquivo:
+        entradas = arquivo.infolist()
+        if sorted(entrada.filename for entrada in entradas) != ["app.jar", "origem.json"] or any(
+            entrada.is_dir() or stat.S_IFMT(entrada.external_attr >> 16) not in (0, stat.S_IFREG)
+            for entrada in entradas
+        ):
+            raise ValueError("ZIP deve conter somente os arquivos regulares app.jar e origem.json")
+        origem = json.loads(arquivo.read("origem.json"))
+        hash_jar = origem.get("sha256Jar") or ""
+        if origem != {**origem_esperada, "sha256Jar": hash_jar} or not re.fullmatch(r"[a-f0-9]{64}", hash_jar):
+            raise ValueError("Manifesto de origem ou hash do JAR incompatível")
+        with arquivo.open("app.jar") as jar:
+            if hashlib.file_digest(jar, "sha256").hexdigest() != hash_jar:
+                raise ValueError("Hash do JAR diverge do manifesto de origem")
+        contexto.mkdir()
+        with arquivo.open("app.jar") as jar, (contexto / "app.jar").open("xb") as destino:
+            shutil.copyfileobj(jar, destino)
+    return hash_jar
+
+
+def preparar_artefato():
+    identidade()
+    app = os.environ["APP"]
+    execucao, tentativa, repositorio, sha = referencia_ci()
+    if sha != os.environ["SOURCE_SHA"]:
+        raise ValueError("SHA da CI diverge do checkout autorizado")
+    dockerfile = Path(app, "Dockerfile").read_text(encoding="utf-8")
+    digests = re.findall(r"^FROM [^\s@]+@(sha256:[a-f0-9]{64}) AS build$", dockerfile, flags=re.MULTILINE)
+    if len(digests) != 1:
+        raise ValueError("Dockerfile sem digest único para o JDK de build")
+    origem = {
+        "repositorio": REPOSITORIO, "shaGit": sha, "execucaoCi": execucao, "tentativaCi": tentativa,
+        "aplicacao": app, "digestJdk": digests[0],
+    }
+    artefato = selecionar_artefato(execucao, tentativa, repositorio, sha, app)
+    runner = Path(os.environ["RUNNER_TEMP"])
+    hash_jar = extrair_jar(baixar_artefato(artefato), runner / "contexto-publicacao", origem)
+    registro = {**origem, "artefatoCi": artefato["id"], "digestArtefato": artefato["digest"], "sha256Jar": hash_jar}
+    (runner / "origem-bootjar.json").write_text(json.dumps(registro, indent=2) + "\n", encoding="utf-8")
+
+
+def origem_jar():
+    caminho = Path(os.environ["RUNNER_TEMP"]) / "origem-bootjar.json"
+    return json.loads(caminho.read_text(encoding="utf-8"))
+
+
+def validar_jar_empacotado():
+    imagem, tag = identidade()
+    container = executar("docker", "create", f"{imagem}:{tag}", capturar=True).strip()
+    try:
+        with tempfile.TemporaryFile() as arquivo:
+            subprocess.run(("docker", "cp", f"{container}:/app/app.jar", "-"), stdout=arquivo, check=True)
+            arquivo.seek(0)
+            with tarfile.open(fileobj=arquivo) as conteudo:
+                entrada = conteudo.getmember("app.jar")
+                if not entrada.isfile():
+                    raise ValueError("Arquivo /app/app.jar da imagem não é regular")
+                with conteudo.extractfile(entrada) as jar:
+                    digest = hashlib.file_digest(jar, "sha256").hexdigest()
+        if digest != origem_jar()["sha256Jar"]:
+            raise ValueError("Hash do JAR empacotado diverge do artefato da CI")
+    finally:
+        executar("docker", "rm", container, capturar=True)
 
 
 def manifesto():
@@ -173,6 +333,10 @@ def registrar():
         "plataforma": "linux/amd64", "digestOCI": digest,
         "workflow": f"{FONTE}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}",
     }
+    reutilizada = os.environ["REUTILIZADA"] == "true"
+    registro["reutilizada"] = reutilizada
+    if not reutilizada:
+        registro["bootjarCi"] = origem_jar()
     destino = Path(os.environ["RUNNER_TEMP"]) / f"{os.environ['APP']}-publicacao.json"
     destino.write_text(json.dumps(registro, indent=2) + "\n", encoding="utf-8")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as resumo:
@@ -185,6 +349,12 @@ def main():
     comando = sys.argv[1]
     if comando == "autorizar":
         autorizar()
+    elif comando == "validar-ci":
+        validar_ci()
+    elif comando == "preparar-artefato":
+        preparar_artefato()
+    elif comando == "validar-jar":
+        validar_jar_empacotado()
     elif comando == "consultar":
         consultar()
     elif comando == "validar":
@@ -204,8 +374,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as erro:
+    except (ValueError, KeyError, TypeError, OSError, BadZipFile, tarfile.TarError, subprocess.CalledProcessError) as erro:
         # Não imprimir respostas HTTP, credenciais ou detalhes de subprocessos.
-        motivo = str(erro) if type(erro) is ValueError else type(erro).__name__
+        if isinstance(erro, HTTPError):
+            motivo = f"HTTP {erro.code} durante a consulta de publicação"
+        else:
+            motivo = str(erro) if type(erro) is ValueError else type(erro).__name__
         print(f"Publicação interrompida: {motivo}", file=sys.stderr)
         sys.exit(1)

@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 import subprocess
 import sys
 import tarfile
@@ -11,16 +12,18 @@ from contextlib import chdir, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
+from zipfile import ZipFile, ZipInfo
 
 import publicacao as p
 
 
 def evento(sha="a" * 40):
     return {
-        "action": "completed", "repository": {"full_name": p.REPOSITORIO},
+        "action": "completed", "repository": {"full_name": p.REPOSITORIO, "id": 300},
         "workflow_run": {
+            "id": 42, "run_attempt": 3,
             "status": "completed", "conclusion": "success", "event": "push",
-            "head_branch": "main", "head_repository": {"full_name": p.REPOSITORIO},
+            "head_branch": "main", "head_repository": {"full_name": p.REPOSITORIO, "id": 300},
             "head_sha": sha, "name": "CI", "path": ".github/workflows/ci.yml",
         },
     }
@@ -38,12 +41,16 @@ class PublicacaoTests(unittest.TestCase):
             "RUNNER_TEMP": self.temp.name, "SCAN_DIR": self.temp.name,
             "GITHUB_ACTOR": "operador-teste", "GHCR_TOKEN": "credencial-ficticia-de-teste",
             "GITHUB_RUN_ID": "123", "GITHUB_STEP_SUMMARY": str(Path(self.temp.name) / "summary"),
+            "ACTIONS_TOKEN": "token-actions-ficticio", "REUTILIZADA": "true",
         })
         self.ambiente.start()
         self.addCleanup(self.ambiente.stop)
 
     def test_evento_positivo(self):
         self.assertEqual(p.validar_evento(evento(), p.REPOSITORIO), "a" * 40)
+        dados = evento()
+        dados["workflow_run"]["path"] = ".github/workflows/ci.yml@main"
+        self.assertEqual(p.validar_evento(dados, p.REPOSITORIO), "a" * 40)
 
     def test_origens_negativas(self):
         casos = {
@@ -52,7 +59,8 @@ class PublicacaoTests(unittest.TestCase):
             "head_branch": ["feature", "main; echo injetado"],
             "head_repository": [{"full_name": "invasor/fork"}, None],
             "head_sha": ["a" * 39, "b" * 41, "$(echo injetado)", "A" * 40, "-main", None],
-            "status": ["in_progress"], "name": ["Outro CI"], "path": [".github/workflows/falso.yml"],
+            "status": ["in_progress"], "name": ["Outro CI"],
+            "path": [".github/workflows/falso.yml", ".github/workflows/falso.yml@main", ".github/workflows/ci.yml@outra"],
         }
         for campo, valores in casos.items():
             for valor in valores:
@@ -282,9 +290,196 @@ class PublicacaoTests(unittest.TestCase):
             self.assertEqual(registro["digestOCI"], digest)
             self.assertEqual(registro["plataforma"], "linux/amd64")
             self.assertEqual(registro["workflow"], p.FONTE + "/actions/runs/123")
+            self.assertTrue(registro["reutilizada"])
+            self.assertNotIn("bootjarCi", registro)
         with patch.dict(os.environ, {"DIGEST": digest}), patch.object(p, "manifesto", return_value={"digest": "alterado"}):
             with self.assertRaises(ValueError):
                 p.registrar()
+
+
+class ArtefatosCiTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.pasta = Path(temp.name)
+        self.evento = evento()
+        self.run = {**self.evento["workflow_run"], "repository": self.evento["repository"]}
+        self.check = {
+            "name": "Build e testes", "status": "completed", "conclusion": "success",
+            "run_id": 42, "head_sha": "a" * 40,
+        }
+        self.app = p.APLICACOES[0]
+        self.origem = {
+            "repositorio": p.REPOSITORIO, "shaGit": "a" * 40, "execucaoCi": 42,
+            "tentativaCi": 3, "aplicacao": self.app, "digestJdk": "sha256:" + "b" * 64,
+        }
+        self.jar = b"jar produzido pela CI"
+        self.hash_jar = hashlib.sha256(self.jar).hexdigest()
+        self.artefato = {
+            "id": 71, "expired": False, "digest": "sha256:" + "c" * 64,
+            "name": f"bootjar-{self.app}-{'a' * 40}-42-3",
+            "workflow_run": {"id": 42, "head_sha": "a" * 40, "head_branch": "main",
+                             "repository_id": 300, "head_repository_id": 300},
+        }
+        caminho = self.pasta / "evento.json"
+        caminho.write_text(json.dumps(self.evento), encoding="utf-8")
+        ambiente = patch.dict(os.environ, {
+            "APP": self.app, "SOURCE_SHA": "a" * 40, "CREATED": "2026-12-15T10:00:00+00:00",
+            "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_REPOSITORY": p.REPOSITORIO,
+            "GITHUB_EVENT_PATH": str(caminho), "RUNNER_TEMP": str(self.pasta),
+            "ACTIONS_TOKEN": "token-actions-ficticio", "REUTILIZADA": "false",
+            "DIGEST": "sha256:" + "d" * 64, "GITHUB_RUN_ID": "123",
+            "GITHUB_STEP_SUMMARY": str(self.pasta / "summary"),
+        })
+        ambiente.start()
+        self.addCleanup(ambiente.stop)
+
+    def zip(self, **alteracoes):
+        origem = {**self.origem, "sha256Jar": self.hash_jar}
+        entradas = {"app.jar": self.jar, "origem.json": json.dumps(origem)}
+        entradas.update(alteracoes)
+        dados = io.BytesIO()
+        with ZipFile(dados, "w") as arquivo:
+            for nome, corpo in entradas.items():
+                arquivo.writestr(nome, corpo)
+        return dados.getvalue()
+
+    def test_ci_confirma_a_tentativa_exata_e_o_check_obrigatorio(self):
+        for run, check, valido in (
+            (self.run, self.check, True),
+            ({**self.run, "path": ".github/workflows/ci.yml@main"}, self.check, True),
+            (self.run, {**self.check, "run_attempt": 3}, True),
+            ({**self.run, "path": ".github/workflows/ci.yml@outra"}, self.check, False),
+            ({**self.run, "run_attempt": 2}, self.check, False),
+            ({**self.run, "head_sha": "c" * 40}, self.check, False),
+            ({**self.run, "event": "pull_request"}, self.check, False),
+            ({**self.run, "event": "workflow_dispatch"}, self.check, False),
+            ({**self.run, "head_repository": {"full_name": "terceiro/fork", "id": 7}}, self.check, False),
+            (self.run, {**self.check, "run_attempt": 2}, False),
+            (self.run, {**self.check, "run_id": 43}, False),
+            (self.run, {**self.check, "head_sha": "c" * 40}, False),
+            (self.run, {**self.check, "conclusion": "failure"}, False),
+        ):
+            with self.subTest(run=run, check=check), patch.object(p, "consultar_actions", side_effect=[
+                json.dumps(run), json.dumps({"total_count": 1, "jobs": [check]}),
+            ]) as api:
+                if valido:
+                    p.validar_ci()
+                    self.assertEqual([c.args[0] for c in api.call_args_list],
+                                     ["runs/42/attempts/3", "runs/42/attempts/3/jobs?per_page=100"])
+                else:
+                    with self.assertRaises(ValueError):
+                        p.validar_ci()
+
+    def test_selecao_exige_um_artefato_da_aplicacao_e_tentativa(self):
+        for itens, valido in (
+            ([self.artefato], True), ([], False), ([self.artefato, self.artefato], False),
+            ([{**self.artefato, "expired": True}], False),
+            ([{**self.artefato, "name": self.artefato["name"][:-1] + "2"}], False),
+            ([{**self.artefato, "name": self.artefato["name"].replace(self.app, p.APLICACOES[1])}], False),
+            ([{**self.artefato, "workflow_run": {**self.artefato["workflow_run"], "head_sha": "c" * 40}}], False),
+            ([{**self.artefato, "digest": None}], False),
+        ):
+            dados = {"total_count": len(itens), "artifacts": itens}
+            with self.subTest(itens=itens), patch.object(p, "consultar_actions", return_value=json.dumps(dados)) as api:
+                if valido:
+                    self.assertEqual(p.selecionar_artefato(42, 3, 300, "a" * 40, self.app), self.artefato)
+                    api.assert_called_once_with("runs/42/artifacts?name=" + self.artefato["name"])
+                else:
+                    with self.assertRaises(ValueError):
+                        p.selecionar_artefato(42, 3, 300, "a" * 40, self.app)
+
+    def test_download_confere_zip_e_nao_encaminha_token(self):
+        dados = self.zip()
+        artefato = {**self.artefato, "digest": "sha256:" + hashlib.sha256(dados).hexdigest()}
+        destino = "https://artefatos.example.invalid/zip"
+        for resposta, corpo, valido in (
+            ((302, destino), dados, True), ((302, destino), b"zip alterado", False),
+            ((302, "http://artefatos.example.invalid/zip"), dados, False), ((410, ""), dados, False),
+        ):
+            erro = HTTPError(p.API_ACTIONS, resposta[0], "teste", {"Location": resposta[1]}, io.BytesIO())
+            with self.subTest(resposta=resposta, valido=valido), patch.object(
+                p, "obter", side_effect=[erro, (corpo, {})]
+            ) as obter:
+                if valido:
+                    self.assertEqual(p.baixar_artefato(artefato), dados)
+                else:
+                    with self.assertRaises(ValueError):
+                        p.baixar_artefato(artefato)
+                self.assertEqual(obter.call_args_list[0].args[1]["Authorization"], "Bearer token-actions-ficticio")
+                if resposta == (302, destino):
+                    self.assertEqual(obter.call_args_list[1].args, (destino, {}))
+                else:
+                    self.assertEqual(obter.call_count, 1)
+
+        redireciona = HTTPError(p.API_ACTIONS, 302, "teste", {"Location": destino}, io.BytesIO())
+        indisponivel = HTTPError(destino + "?assinatura=ficticia", 503, "teste", {}, io.BytesIO())
+        with patch.object(p, "obter", side_effect=[redireciona, indisponivel]):
+            with self.assertRaisesRegex(ValueError, r"ZIP da CI indisponível \(HTTP 503\)") as erro:
+                p.baixar_artefato(artefato)
+            self.assertNotIn("assinatura", str(erro.exception))
+
+    def test_rejeita_troca_de_origem_jar_e_entradas_inesperadas(self):
+        contexto = self.pasta / "contexto"
+        for alteracao in (
+            {"shaGit": "c" * 40}, {"tentativaCi": 2}, {"aplicacao": p.APLICACOES[1]},
+            {"digestJdk": "sha256:" + "d" * 64}, {"execucaoCi": 41},
+        ):
+            origem = {**self.origem, "sha256Jar": self.hash_jar, **alteracao}
+            with self.subTest(alteracao=alteracao), self.assertRaises(ValueError):
+                p.extrair_jar(self.zip(**{"origem.json": json.dumps(origem)}), contexto, self.origem)
+        for alteracao in ({"app.jar": b"outro"}, {"../outro": b"extra"}, {"gradlew": b"extra"}):
+            with self.subTest(alteracao=alteracao), self.assertRaises(ValueError):
+                p.extrair_jar(self.zip(**alteracao), contexto, self.origem)
+        link = ZipInfo("app.jar")
+        link.create_system = 3
+        link.external_attr = stat.S_IFLNK << 16
+        dados = io.BytesIO()
+        with ZipFile(dados, "w") as arquivo:
+            arquivo.writestr(link, self.jar)
+            arquivo.writestr("origem.json", json.dumps({**self.origem, "sha256Jar": self.hash_jar}))
+        with self.assertRaises(ValueError):
+            p.extrair_jar(dados.getvalue(), contexto, self.origem)
+        self.assertFalse(contexto.exists())
+        self.assertEqual(p.extrair_jar(self.zip(), contexto, self.origem), self.hash_jar)
+        self.assertEqual([item.name for item in contexto.iterdir()], ["app.jar"])
+
+    def test_coleta_e_registro_vinculam_o_artefato_a_nova_imagem(self):
+        dockerfile = self.pasta / self.app / "Dockerfile"
+        dockerfile.parent.mkdir()
+        dockerfile.write_text(f"FROM temurin@{self.origem['digestJdk']} AS build\n", encoding="utf-8")
+        with chdir(self.pasta), patch.object(p, "selecionar_artefato", return_value=self.artefato), patch.object(
+            p, "baixar_artefato", return_value=self.zip()
+        ):
+            p.preparar_artefato()
+        digest = "sha256:" + "d" * 64
+        with patch.object(p, "manifesto", return_value={"digest": digest}):
+            p.registrar()
+        registro = json.loads((self.pasta / f"{self.app}-publicacao.json").read_text(encoding="utf-8"))
+        self.assertFalse(registro["reutilizada"])
+        self.assertEqual(registro["bootjarCi"], {
+            **self.origem, "sha256Jar": self.hash_jar, "artefatoCi": 71,
+            "digestArtefato": self.artefato["digest"],
+        })
+
+    def test_jar_empacotado_deve_ter_o_hash_do_artefato(self):
+        (self.pasta / "origem-bootjar.json").write_text(json.dumps({"sha256Jar": self.hash_jar}), encoding="utf-8")
+        def copiar(corpo):
+            def escrever_tar(_, *, stdout, check):
+                with tarfile.open(fileobj=stdout, mode="w") as arquivo:
+                    entrada = tarfile.TarInfo("app.jar")
+                    entrada.size = len(corpo)
+                    arquivo.addfile(entrada, io.BytesIO(corpo))
+            return escrever_tar
+        for corpo in (self.jar, b"jar incorreto"):
+            with self.subTest(corpo=corpo), patch.object(p, "executar", return_value="container"), patch.object(
+                p.subprocess, "run", side_effect=copiar(corpo)
+            ):
+                if corpo == self.jar:
+                    p.validar_jar_empacotado()
+                else:
+                    with self.assertRaises(ValueError):
+                        p.validar_jar_empacotado()
 
 
 if __name__ == "__main__":

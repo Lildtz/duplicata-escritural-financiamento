@@ -928,8 +928,12 @@ A correção foi integrada à `main` no [PR #17](https://github.com/Lildtz/dupli
 ### Autoridade temporal distribuída da Signatária
 
 O [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md) foi
-aprovado em Architecture Review em 15/12/2026. O incremento 1, aprovado
-em Code Review na branch `feat/autoridade-temporal-distribuida`, usa
+aprovado em Architecture Review em 15/12/2026. A implementação foi concluída
+e integrada à `main` pelo [PR #32](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/32),
+no merge [`c91cb62`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/c91cb629c85d6ead0e12801d517f7c30b3f14e1a).
+
+O incremento 1, aprovado em Code Review na branch
+`feat/autoridade-temporal-distribuida`, usa
 `clock_timestamp()` na admissão e no processamento da Escrituração.
 A criação da Outbox reaproveita o instante de admissão.
 [Guia do processamento](processamento-assincrono-escrituracao.md)
@@ -990,8 +994,19 @@ O schema V11 e seus checksums permaneceram iguais. A conferência temporal
 bloqueou uma regressão simulada por comparação com um marco futuro.
 [Corte e rollback](../infra/local/README.md#corte-e-rollback-da-autoridade-temporal)
 
-A regressão completa fica para a CI da revisão candidata. A separação de
-API e Worker permanece planejada, com aceite operacional próprio.
+O check **Build e testes** passou na revisão final do PR, com a correção
+que preserva `estadoAutorizacao` nos logs estruturados.
+[CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49604270628)
+
+O mantenedor confirmou o CI pós-merge e a publicação das duas imagens no
+GHCR para esse merge, com a tag
+`sha-c91cb629c85d6ead0e12801d517f7c30b3f14e1a`.
+[Publicação de imagens](continuous-delivery.md)
+
+A sincronização e a troca real de primário seguem o procedimento
+operacional no ambiente de destino. A separação de API e Worker
+permanece planejada, com aceite operacional próprio.
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
 ## Evoluções previstas
 

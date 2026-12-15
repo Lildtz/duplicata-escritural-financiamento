@@ -23,14 +23,26 @@ O merge na `main` pode acionar o CI e, após sucesso do CI de push, a publicaç�
 - Não repetir validações sem alteração relevante ou evidência de necessidade.
 - Priorizar testes focados. Utilizar builds completos quando justificados pelo risco.
 - Aproveitar a CI como validação completa quando equivalente.
-- O acompanhamento de CI e GHCR é responsabilidade do usuário, salvo solicitação explícita.
-- Evitar Computer Use. Priorizar CLI, APIs e verificações automatizadas. Solicitar validação visual ao usuário quando necessário.
+- Acompanhar CI e GHCR automaticamente via CLI ou API, sem exigir confirmação manual do usuário.
+- Priorizar mecanismos de espera automatizada, com intervalos de 60 segundos e saída reduzida.
+- Evitar polling conduzido pelo modelo, consultas redundantes e leitura integral de logs.
+- Em caso de sucesso, informar somente o resultado e as referências das execuções.
+- Em caso de falha, investigar somente os jobs e logs relevantes.
+- Autorizar a reexecução automática exclusivamente dos jobs que falharam por causas transitórias externas comprovadas, como HTTP 429, HTTP 502/503/504, timeout de rede ou indisponibilidade temporária de serviços.
+- Limitar a duas reexecuções adicionais por workflow, com intervalo mínimo de 60 segundos.
+- Preservar o SHA e as verificações obrigatórias da execução original.
+- Não reexecutar automaticamente falhas de testes, compilação por defeito de código, segurança, vulnerabilidades ou autorização.
+- Encerrar as tentativas e reportar o impedimento quando a falha persistir ou sua causa for indeterminada.
+- Essa autorização não abrange commits, pushes, merges, publicação manual ou deployments.
+- Evitar Computer Use e OCR. Priorizar CLI, APIs e verificações automatizadas. Utilizar Computer Use somente mediante autorização e necessidade técnica demonstrável.
 - Utilizar somente as skills pertinentes à atividade.
 - Apresentar diffs incrementais e relatórios objetivos, sem reproduzir evidências anteriores.
 - Evitar abstrações, dependências, documentação e implementações desnecessárias.
+- Considerar consumo de tokens, tempo de execução e intervenção humana na avaliação da eficiência operacional.
 - Preservar os critérios de qualidade, segurança, Definition of Done e limites de autorização.
 
 Exceções devem ser justificadas pelo risco ou pela necessidade técnica.
+
 ## Segurança, credenciais e proteção de dados
 
 - Mantenha credenciais fora do código, do Git, dos artefatos e das saídas de diagnóstico. Isso inclui tokens, senhas, chaves de API, certificados privados e arquivos `.env`. Use configuração externa por ambiente. Exemplos versionados, como `.env.example`, devem conter apenas valores fictícios ou espaços para preenchimento.
@@ -161,6 +173,7 @@ No domínio regulado, identifique a origem, a versão ou data e as seções apli
 - Para mudança de comportamento, compile o módulo afetado e execute os testes relevantes. Amplie a verificação quando houver impacto entre módulos, mudança de infraestrutura, dependência estrutural ou exigência de aceite. Para o build completo local, use `./gradlew clean build` ou `.\gradlew.bat clean build` no Windows, com o Wrapper do repositório.
 - Mudanças só de texto pedem revisão de links, consistência, formatação e diff. Aplique validações de configuração ou ferramentas específicas quando o artefato alterado exigir. Reaproveite evidência equivalente do mesmo código quando pertinente, sem substituir CI obrigatório nem apresentar como executado um teste que não rodou.
 - O CI de PR para a `main` e de push na `main` executa o build completo e testes PromQL no check **Build e testes**. Use o procedimento documentado para validar regras PromQL e indicadores quando alterados ou quando for critério explícito de aceite. Reporte falhas e limitações de ambiente e identifique o que ainda precisa de confirmação.
+
 
 ## Skills, Ponytail e referências documentais
 

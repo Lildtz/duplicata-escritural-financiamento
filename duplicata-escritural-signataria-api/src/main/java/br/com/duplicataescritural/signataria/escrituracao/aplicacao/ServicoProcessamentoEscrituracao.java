@@ -1,10 +1,8 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
-import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
 import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -19,6 +17,8 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ReservaExecuca
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.ProcessamentoEscrituracaoRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -36,19 +36,19 @@ public class ServicoProcessamentoEscrituracao {
     private final ProcessamentoEscrituracaoRepository processamentos;
     private final DuplicataRepository duplicatas;
     private final SacadorRepository sacadores;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
     private final ConfiguracaoProcessamento configuracao;
     private final TransactionTemplate transacao;
     private final Observabilidade observabilidade;
 
     public ServicoProcessamentoEscrituracao(ProcessamentoEscrituracaoRepository processamentos, DuplicataRepository duplicatas,
-            SacadorRepository sacadores, Clock relogio, ConfiguracaoProcessamento configuracao,
+            SacadorRepository sacadores, FonteTempoOperacional tempo, ConfiguracaoProcessamento configuracao,
             PlatformTransactionManager transactionManager, Observabilidade observabilidade) {
         this.observabilidade = observabilidade;
         this.processamentos = processamentos;
         this.duplicatas = duplicatas;
         this.sacadores = sacadores;
-        this.relogio = relogio;
+        this.tempo = tempo;
         this.configuracao = configuracao;
         this.transacao = new TransactionTemplate(transactionManager);
         transacao.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -152,7 +152,7 @@ public class ServicoProcessamentoEscrituracao {
     }
 
     private Instant agoraOperacional() {
-        return relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        return tempo.agora().truncatedTo(ChronoUnit.MICROS);
     }
 
     private CodigoResultado classificar(RuntimeException exception) {

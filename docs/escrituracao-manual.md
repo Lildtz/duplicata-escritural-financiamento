@@ -174,10 +174,12 @@ READ COMMITTED. Uma disputa espera a decisão da transação concorrente;
 o conteúdo vencedor é comparado estruturalmente, sem hash ou lock em memória.
 O controlador recebe o resultado somente após a confirmação transacional.
 
-Cada nova admissão captura o `Clock` injetado, trunca o instante a
-microssegundos e o usa na data comercial UTC, no recebimento e no agendamento
-inicial. A repetição preserva os valores gravados no pedido original.
-[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md)
+Cada nova admissão consulta `clock_timestamp()` no PostgreSQL pela fonte
+temporal injetável. O mesmo instante, em microssegundos, serve à data
+comercial UTC, ao recebimento, ao agendamento inicial e à criação da Outbox
+quando habilitada. A repetição preserva os valores gravados no pedido
+original. [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md) ·
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 * Chave e conteúdo equivalentes: mesmo ID, instante e resposta 202, sem novo registro.
 * Chave e conteúdo diferentes: 409, sem modificar o original.
@@ -351,9 +353,9 @@ Cobrem autenticação, validação, isolamento, snapshots, commit, idempotência
 processamento e estados terminais, constraints comerciais, rollback após INSERT,
 retentativas, abandono e execução atrasada. A migração incremental aplica V1, insere
 um pedido antigo e aplica V2 preservando conteúdo e checksum. O teste JPA continua
-lendo JSON no formato anterior. Triggers no PostgreSQL descartável injetam falhas;
-um Clock controlável determina backoff e expiração. A coordenação concorrente usa
-latches e futures com timeout, sem Thread.sleep.
+lendo JSON no formato anterior. Triggers no PostgreSQL descartável injetam falhas,
+e uma fonte temporal controlável determina backoff e expiração. A coordenação
+concorrente usa sinais e futures com timeout.
 
 ## OpenAPI 3 e Swagger UI — Entrega 4.1
 

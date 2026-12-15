@@ -915,15 +915,34 @@ A Wiki foi publicada em `936f18a` nas páginas **Home**, **Arquitetura**,
 
 ### Correção temporal da Escrituração
 
-O diagnóstico reproduziu dois mecanismos com PostgreSQL real. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa. A 1 ns do limite, a seleção SQL e a decisão Java divergiram. A atribuição causal de episódios históricos específicos permanece indeterminada. A decisão aprovada para a Escrituração atual está no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
+O diagnóstico reproduziu dois mecanismos com PostgreSQL real. Um atraso de 9 ms manteve o comando `PENDENTE` sem tentativa. A 1 ns do limite, a seleção SQL e a decisão Java divergiram. A atribuição causal de episódios históricos específicos permanece indeterminada. A decisão aprovada para a correção está no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md).
 
-A implementação usa o `Clock` injetado na admissão e nas decisões operacionais, com instantes truncados a microssegundos. O recebimento grava o mesmo instante no agendamento inicial, e T1 compara o mesmo instante no SQL e em Java. A duração da reserva e as esperas só aceitam valores representáveis em prazos persistidos. A data comercial permanece em UTC.
+Na correção, a Escrituração adotou o `Clock` injetado na admissão e nas decisões operacionais, com instantes truncados a microssegundos. O recebimento grava o mesmo instante no agendamento inicial, e T1 compara o mesmo instante no SQL e em Java. A duração da reserva e as esperas só aceitam valores representáveis em prazos persistidos. A data comercial permanece em UTC.
 
 Os testes com PostgreSQL real cobrem desvios de relógio de ±9 ms, a seleção 1 ns antes do agendamento, na igualdade e 1 ns depois, e a expiração e recuperação no limite. A suíte focada também verifica retentativas, reservas obsoletas, idempotência, data comercial, JSON legado e a evolução V8 → V9.
 
-Evidências locais da correção no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). Antes da mudança, 8 dos 20 casos executados falharam como esperado. Após a mudança, os 57 testes focados, os 1.064 testes do build completo e os 6 casos PromQL passaram. A autoridade temporal distribuída segue em aberto.
+Evidências locais da correção no [ADR 0004](adr/0004-politica-temporal-da-escrituracao.md). Antes da mudança, 8 dos 20 casos executados falharam como esperado. Após a mudança, os 57 testes focados, os 1.064 testes do build completo e os 6 casos PromQL passaram.
 
 A correção foi integrada à `main` no [PR #17](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/17), no merge `d254d895770de54e21e5265928b959ac44110514`. O build completo e os seis casos PromQL passaram no [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48369557102), e as duas imagens foram publicadas no [GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48370264063).
+
+### Autoridade temporal distribuída da Signatária
+
+O [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md) foi
+aprovado em Architecture Review em 15/12/2026. O incremento 1, em revisão
+na branch `feat/autoridade-temporal-distribuida`, usa
+`clock_timestamp()` na admissão e no processamento da Escrituração.
+A criação da Outbox reaproveita o instante de admissão.
+[Guia do processamento](processamento-assincrono-escrituracao.md)
+
+A compilação e os 226 testes focados da Signatária passaram localmente.
+A validação usou PostgreSQL real com dois contextos e relógios locais
+divergentes, incluindo espera por lock no disparo por ID. A rodada também
+cobriu os fluxos de Kafka, o histórico da autorização legada e a Agenda.
+
+O corte operacional de Escrituração e Outbox ocorrerá após o aceite dos
+dois incrementos. Opt-in, Agenda e a autorização legada, inclusive o campo
+`vigente`, têm incrementos próprios. A separação de API e Worker depende
+da validação integral da autoridade temporal.
 
 ## Evoluções previstas
 
@@ -1028,7 +1047,7 @@ Escrituração para a Agenda e à gravação e leitura da fotografia.
 
 ### Eventos e consistência distribuída
 
-- **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
+- **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A operação em múltiplas JVMs depende do corte conjunto aprovado no ADR 0010. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 - Após o piloto, separação operacional da Signatária em papéis de API e Worker, inicialmente no mesmo artefato. O aceite por papel cobre pools e concorrência limitados, readiness, liveness, backpressure, drenagem e recuperação. A validação inclui um responsável pelas migrations, coexistência de versões e coordenação Agenda–Opt-out. JARs distintos e decomposição por capacidade ficam condicionados a evidência e revisão próprias.
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 

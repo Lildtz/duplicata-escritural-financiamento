@@ -137,12 +137,14 @@ original e detecta mudança no conteúdo. Quando o piloto está habilitado,
 somente a inserção vencedora registra a Outbox na mesma transação.
 Dados e fotografia continuam gravados em JSONB. O mesmo instante de
 admissão é usado em `recebido_em` e `proxima_execucao_em`.
-O `Clock` injetado fornece os instantes operacionais, truncados a microssegundos.
-Em T1, o parâmetro da seleção SQL também é usado na reserva ou recuperação em Java.
-Agendamentos e reservas expiradas tornam-se elegíveis na igualdade. Em T2 e T3
-a validade da reserva é conferida após o lock, e T2 a confere novamente após
-persistir a Duplicata, antes da confirmação.
-[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md)
+A fonte temporal injetável da Escrituração lê `clock_timestamp()` no
+PostgreSQL na transação da operação. Em T1, a varredura usa o mesmo
+instante em microssegundos na seleção SQL e na decisão Java. Agendamentos
+e reservas expiradas tornam-se elegíveis na igualdade. O disparo por ID
+e as decisões em T2 e T3 obtêm o instante depois de bloquear a linha. T2
+revalida a reserva após persistir a Duplicata, antes da conclusão.
+[ADR 0004](adr/0004-politica-temporal-da-escrituracao.md) ·
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 Se T1 falha, a reserva não é presumida. Se T3 falha ou a aplicação reinicia, a reserva
 durável expira e permite recuperação. Um resultado de commit incerto é reavaliado
@@ -171,13 +173,13 @@ sequenceDiagram
     participant P as PostgreSQL<br/>Signatária
     participant W as Agendador<br/>e worker
     S->>A: POST Escrituração Manual<br/>Bearer e chave de idempotência
-    A->>P: T0 insere comando ou recupera recibo
+    A->>P: T0 insere comando com hora do primário<br/>ou recupera recibo
     P-->>A: Commit do recebimento
     A-->>S: HTTP 202 e Location do processamento
-    W->>P: T1 polling de trabalho elegível com SKIP LOCKED
+    W->>P: T1 usa hora do primário na seleção com SKIP LOCKED
     alt Nova tentativa
         W->>P: T1 confirma reserva e tentativa
-        W->>P: T2 valida reserva sob lock<br/>e escreve efeito e conclusão
+        W->>P: T2 lê a hora após o lock, valida a reserva<br/>e escreve efeito e conclusão
         alt Efeito confirmado
             P-->>W: Commit da duplicata, IUD e conclusão
         else Execução revertida
@@ -297,6 +299,10 @@ encerra o ciclo e a reserva expira em 30 segundos. O expurgo remove apenas
 linhas com publicação confirmada fora da janela de retenção. Um backlog
 pendente pode crescer durante indisponibilidade prolongada. O recebimento
 REST segue disponível enquanto o PostgreSQL estiver apto.
+O relay ainda usa o `Clock` da JVM na reserva, na confirmação do ACK e
+no expurgo. A adoção da fonte PostgreSQL pelo relay pertence ao segundo
+incremento. O corte operacional em múltiplas JVMs é conjunto com a
+Escrituração. [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 [Ambiente local](../infra/local/README.md#piloto-kafka-da-escrituração) ·
 [Observabilidade da Outbox](observabilidade.md#piloto-kafka-da-escrituração)
 
@@ -352,7 +358,7 @@ Não há mudança de autenticação, de isolamento por Sacador ou dos códigos H
 Testes PostgreSQL/Testcontainers exercitam unicidades, disputa de consumidores,
 SKIP LOCKED, rollback após INSERT real, backoff, esgotamento, reservas abandonadas,
 execuções antigas, idempotência e consulta autorizada dos estados terminais.
-Triggers no banco descartável injetam falhas determinísticas e um Clock controlável
+Triggers no banco descartável injetam falhas determinísticas e uma fonte temporal controlável
 governa agendamento e expiração, sem Thread.sleep.
 
 O teste incremental aplica V1, insere um pedido e aplica V2 preservando conteúdo e
@@ -366,8 +372,8 @@ Limitações deliberadas:
 
 * Cada instância trata no máximo um trabalho por ciclo; execução e recuperação
   acrescentam tempo ao fixed delay. Não existe meta de vazão nem drenagem em lote.
-* Instâncias distintas ainda precisam de relógios sincronizados. A autoridade
-  temporal para execução distribuída segue em aberto no ADR 0004.
+* A separação de API e Worker depende da validação integral do
+  [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md).
 * O timeout transacional limita operações de banco; não é interrupção forçada de
   código Java arbitrário. O caminho atual executa apenas validações locais e persistência.
 * Não há reprocessamento administrativo, retenção ou remoção automática. Falhas

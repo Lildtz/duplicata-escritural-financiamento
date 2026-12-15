@@ -79,6 +79,10 @@ O piloto opera no perfil `local` em uma única JVM da Signatária. A
 coordenação mantém o `Clock` do ADR 0004. Operação entre JVMs independentes
 depende da decisão temporal complementar.
 
+O [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)
+define o corte conjunto de Escrituração e Outbox e a captura do instante
+da confirmação após bloquear a linha da Outbox.
+
 O relay reserva um registro por vez por 30 segundos, publica fora da
 transação e confirma o ACK sob o token vigente. O ciclo usa um envio em
 voo, até 16 mensagens por padrão, e encerra na primeira falha. O expurgo

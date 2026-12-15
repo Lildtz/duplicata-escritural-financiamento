@@ -149,6 +149,12 @@ class PilotoKafkaEscrituracaoTests {
         assertThat(contar("outbox_escrituracao")).isEqualTo(1);
         assertThat(jdbc.sql("SELECT processamento_id FROM escrituradora.outbox_escrituracao")
                 .query(UUID.class).single()).isEqualTo(vencedor);
+        assertThat(jdbc.sql("""
+                SELECT p.recebido_em = p.proxima_execucao_em AND p.recebido_em = o.criado_em
+                FROM escrituradora.processamento_escrituracao p
+                JOIN escrituradora.outbox_escrituracao o ON o.processamento_id = p.id
+                WHERE p.id = :id
+                """).param("id", vencedor).query(Boolean.class).single()).isTrue();
     }
 
     @Test

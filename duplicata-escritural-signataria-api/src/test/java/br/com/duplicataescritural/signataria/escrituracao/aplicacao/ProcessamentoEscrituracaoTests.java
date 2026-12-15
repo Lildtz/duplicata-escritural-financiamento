@@ -26,6 +26,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.ProcessamentoEscrituracaoRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -459,7 +460,7 @@ class ProcessamentoEscrituracaoTests {
         var curta = new ConfiguracaoProcessamento(false, Duration.ofSeconds(1), 3, Duration.ofSeconds(5),
                 Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(1));
         var executorCurto = new ServicoProcessamentoEscrituracao(processamentos, duplicatas, sacadores,
-                relogio, curta, transactionManager, observabilidade);
+                relogio::instant, curta, transactionManager, observabilidade);
         var bloqueado = new java.util.concurrent.CountDownLatch(1);
         var liberar = new java.util.concurrent.CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -523,7 +524,7 @@ class ProcessamentoEscrituracaoTests {
         var original = worker.reservarProximo().orElseThrow();
         var expiracao = buscar(pedido.id()).reservaExpiraEm();
         var reiniciado = new ServicoProcessamentoEscrituracao(processamentos, duplicatas, sacadores,
-                relogio, configuracao, transactionManager, observabilidade);
+                relogio::instant, configuracao, transactionManager, observabilidade);
         relogio.instante.set(expiracao.minusNanos(1));
         assertThat(reiniciado.reservarProximo()).isEmpty();
         assertThat(buscar(pedido.id()).estado()).isEqualTo(EM_PROCESSAMENTO);
@@ -705,6 +706,10 @@ class ProcessamentoEscrituracaoTests {
         @Bean
         @Primary
         RelogioControlavel relogioControlavel() { return new RelogioControlavel(); }
+
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(RelogioControlavel relogio) { return relogio::instant; }
     }
 
     static final class RelogioControlavel extends Clock {

@@ -29,6 +29,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOp
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -360,6 +361,12 @@ class ReinicioAutorizacaoTests {
         @Primary
         Clock relogioFixo() {
             return Clock.fixed(AGORA, ZoneOffset.UTC);
+        }
+
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoFixo(Clock relogio) {
+            return relogio::instant;
         }
     }
 }

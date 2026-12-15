@@ -1,6 +1,5 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -15,6 +14,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoE
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka.OutboxEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.InsercaoIdempotenteProcessamento;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.ProcessamentoEscrituracaoRepository;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.annotation.Isolation;
@@ -25,14 +25,14 @@ public class ServicoEscrituracao {
 
     private final ProcessamentoEscrituracaoRepository processamentos;
     private final InsercaoIdempotenteProcessamento insercao;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
     private final ObjectProvider<OutboxEscrituracao> outbox;
 
     public ServicoEscrituracao(ProcessamentoEscrituracaoRepository processamentos,
-            InsercaoIdempotenteProcessamento insercao, Clock relogio, ObjectProvider<OutboxEscrituracao> outbox) {
+            InsercaoIdempotenteProcessamento insercao, FonteTempoOperacional tempo, ObjectProvider<OutboxEscrituracao> outbox) {
         this.processamentos = processamentos;
         this.insercao = insercao;
-        this.relogio = relogio;
+        this.tempo = tempo;
         this.outbox = outbox;
     }
 
@@ -43,7 +43,7 @@ public class ServicoEscrituracao {
         if (existente.isPresent()) {
             return conferirRepeticao(existente.get(), dados);
         }
-        var recebidoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        var recebidoEm = tempo.agora().truncatedTo(ChronoUnit.MICROS);
         dados.validarRecebimento(sacador.inicioOperacao(), LocalDate.ofInstant(recebidoEm, ZoneOffset.UTC));
         insercao.inserirSeAusente(sacador, chave.valor(), dados, recebidoEm)
                 .ifPresent(id -> outbox.ifAvailable(fila -> fila.registrar(id, recebidoEm)));

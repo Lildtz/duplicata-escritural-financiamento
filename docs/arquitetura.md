@@ -274,9 +274,12 @@ flowchart TB
 Os papéis da Signatária compartilham a base da própria instituição e
 validam o mesmo schema. Migrations têm um responsável único de
 implantação. Readiness, liveness, pools e drenagem serão verificados
-por papel antes de promover a separação.
+por papel antes de promover a separação. O corte temporal de Escrituração
+e Outbox é conjunto, e a separação depende do aceite dos demais fluxos
+que usam a autoridade do PostgreSQL da Signatária.
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
-[ADR 0007](adr/0007-topologia-operacional-api-worker.md)
+[ADR 0007](adr/0007-topologia-operacional-api-worker.md) ·
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 ## Diagramas na Wiki
 

@@ -220,12 +220,26 @@ ciclo seguinte.
   processamento com backoff, ou termina em `FALHA_DEFINITIVA` quando
   esgotam as tentativas. Uma falha técnica definitiva encerra a tentativa.
 
-As transações usam `READ COMMITTED`. O token e o número da tentativa
-protegem as escritas da fotografia e as transições. Uma falha entre o
-primeiro INSERT e a conclusão reverte todos os itens. Os identificadores
-atribuídos no recebimento permanecem estáveis. As transições duráveis são
-registradas após o commit, sem incluir o token da reserva, CNPJs, valores
-ou evidências.
+`RepositorioAgenda` usa JDBC para obter as referências geradas pelo banco
+na própria inserção, reservar trabalho com `SKIP LOCKED` e confirmar as
+transições pela contagem de linhas afetadas. A inserção em lote usa
+`INSERT … SELECT` e exige uma linha por item, com conferência de UUID e
+CNPJ completo do Sacador, estado, token, tentativa e vigência da reserva.
+Em `READ COMMITTED`, o lote e a conclusão confirmam juntos após a
+revalidação do Opt-in original. Uma falha entre o primeiro INSERT e a
+conclusão reverte todos os itens.
+
+As consultas operam sobre os fatos persistidos da fotografia. A síntese da
+Carteira calcula quantidade e Sacados distintos em uma instrução. A
+leitura financeira recupera versão e itens juntos, inclusive para uma
+Agenda vazia. O Java valida o JSONB e distingue legado, evidência inválida
+e versão incompatível. Um mapeamento JPA para os itens teria de reproduzir
+essas regras de leitura e as garantias do lote, com ganho ainda por
+demonstrar.
+
+Os identificadores atribuídos no recebimento permanecem estáveis. As
+transições duráveis são registradas após o commit, sem incluir o token da
+reserva, CNPJs, valores ou evidências.
 
 ## Materialização e próximos incrementos
 

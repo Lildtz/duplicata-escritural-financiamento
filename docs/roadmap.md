@@ -1009,6 +1009,23 @@ vantagem sobre a leitura do documento inteiro. A projeção SQL nativa
 via Spring Data JPA ficou sem benefício técnico demonstrado.
 [Guia da Agenda](agenda-online.md#fronteiras-e-identidades)
 
+### Encerramento da revisão de persistência da Signatária
+
+A Architecture Review encerrou a avaliação seletiva de persistência e
+aprovou manter JDBC em `RepositorioProcessamentoOptIn` e
+`RepositorioAgenda`. A escolha preserva os recibos retornados na inserção,
+a seleção concorrente, as atualizações condicionais e a gravação atômica
+do lote e da conclusão da Agenda. A revisão estática identificou o custo
+de novos mapeamentos e a necessidade de conservar o SQL específico de
+PostgreSQL nos caminhos críticos.
+
+O resultado consolida Spring Data JPA nas operações convencionais do
+agregado Opt-in e SQL nativo via Spring Data JPA na admissão idempotente
+da Escrituração. JDBC atende às filas de Opt-in e Agenda, à projeção da
+Escrituração para a Agenda e à gravação e leitura da fotografia.
+[Opt-in RDE](opt-in-rde.md#processamento-interno-dos-comandos) ·
+[Agenda Online](agenda-online.md#processamento-assíncrono)
+
 ### Eventos e consistência distribuída
 
 - **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)

@@ -963,7 +963,7 @@ PostgreSQL real e relógio local divergente, a validação HTTP cobriu
 expiração durante espera pelo lock, estado `VENCIDO` e revogação após
 Opt-out. A suíte também verificou fencing e rollback da materialização.
 
-O incremento 4, em revisão na mesma branch, usa a fonte PostgreSQL na
+O incremento 4, aprovado em Code Review na mesma branch, usa a fonte PostgreSQL na
 solicitação, decisão, revogação, autorização por página e projeção do
 campo `vigente` do contrato legado. O `Clock` da JVM na Signatária
 fornece apenas horários informativos dos metadados HTTP da Agenda.
@@ -974,9 +974,24 @@ Com PostgreSQL real, a validação cobriu limites de vigência, espera por
 locks na decisão e na revogação, revalidação por página, relógio local
 divergente e falha SQL injetada na fonte temporal.
 
-Os cortes de Escrituração com Outbox e de Opt-in com Opt-out e Agenda
-seguem o ADR 0010. A separação de API e Worker permanece planejada e
-tem aceite operacional próprio.
+A validação integrada na branch confirmou a fonte PostgreSQL nos pontos
+de decisão, as amostras após os locks aplicáveis e a ausência de outra
+autoridade operacional na revisão candidata. A publicação Kafka permanece
+fora da transação de reserva e a autorização continua revalidada no banco.
+O `CURRENT_TIMESTAMP` histórico da V2 permanece no schema. A admissão
+preenche explicitamente o agendamento inicial com o instante da fonte.
+
+O corte e o rollback foram ensaiados em PostgreSQL 18 e Kafka, com
+o executável anterior e a candidata executados em sequência. Foram
+recuperadas oito reservas expiradas e duas pendências de Escrituração
+com Outbox. As quatro Duplicatas esperadas, os recibos idempotentes,
+as autorizações e a fotografia produzida pela candidata foram preservados.
+O schema V11 e seus checksums permaneceram iguais. A conferência temporal
+bloqueou uma regressão simulada por comparação com um marco futuro.
+[Corte e rollback](../infra/local/README.md#corte-e-rollback-da-autoridade-temporal)
+
+A regressão completa fica para a CI da revisão candidata. A separação de
+API e Worker permanece planejada, com aceite operacional próprio.
 
 ## Evoluções previstas
 

@@ -1,6 +1,6 @@
 # ADR 0010 — Autoridade temporal distribuída da Signatária
 
-**Status:** Aceito em Architecture Review. Implementação incremental.
+**Status:** Aceito em Architecture Review. Quatro incrementos aprovados em Code Review e validação integrada concluída em ambiente descartável.
 
 **Data de aprovação:** 2026-12-15
 
@@ -23,8 +23,10 @@ autoridade para decisões operacionais compartilhadas. Uma fonte temporal
 injetável fornece um `Instant` por ponto de decisão. A leitura usa a mesma
 transação e conexão da operação protegida. O instante é normalizado a
 microssegundos e reutilizado nas comparações Java e nos parâmetros SQL da
-decisão. Testes podem injetar valores fixos ou controláveis. O relógio da JVM
-serve à telemetria estritamente local e aos fluxos ainda fora do corte.
+decisão. Testes podem injetar valores fixos ou controláveis. Na Signatária,
+o `Clock` da JVM fornece apenas o horário informativo dos metadados HTTP
+da Agenda. O estado e a vigência projetados nas respostas de Opt-in e
+de autorização legada usam PostgreSQL.
 
 Java mantém as regras de negócio, as transições e o cálculo dos prazos.
 Permanecem os limites inclusivos e exclusivos, a precisão das durações
@@ -82,9 +84,10 @@ durável previsto no ADR 0006.
 
 O relógio do primário é civil. Ajustes de hora e troca de primário podem
 adiantar o tempo ou fazê-lo regredir. O fencing protege contra tentativas
-substituídas. A operação deve verificar a sincronização do banco, inclusive
-após troca de primário, e suspender decisões afetadas enquanto o tempo
-estiver incerto ou houver desvio relevante.
+substituídas. A operação deve verificar a sincronização com a referência
+de tempo do ambiente, inclusive após troca de primário. Diante de regressão
+ou desvio relevante, deve suspender as decisões afetadas e reconciliar
+eventuais efeitos antes da retomada.
 
 O corte operacional de **Escrituração e Outbox é conjunto**. Inclui
 admissão, varredura, disparo Kafka, relay, confirmação e retenção. Os
@@ -93,12 +96,12 @@ branch. A ativação conjunta exige o aceite de ambos. Opt-in, Opt-out e
 Agenda também fazem um corte conjunto por compartilharem a concessão.
 A autorização legada deve estar validada antes de replicar as APIs.
 
-Para cada corte, suspender entradas e leitores que decidam pela fonte
-anterior, drenar workers e pausar agendadores, relay e consumidores
-envolvidos. Conferir reservas remanescentes e retomá-las pelo fluxo
-durável sob a nova autoridade. Só reabrir o conjunto com uma única fonte.
-O rollback operacional segue a mesma coordenação. A separação dos papéis
-depende da validação integral.
+No executável atual, a troca de revisão abrange a Signatária inteira.
+Corte e rollback exigem drenagem antes da troca e retomada com uma única
+autoridade. Ambos preservam reservas, pendências e offsets. O rollback
+exige compatibilidade com os dados gravados pela candidata e verificação
+dos relógios das JVMs que voltam a decidir pela fonte anterior.
+[Procedimento operacional](../../infra/local/README.md#corte-e-rollback-da-autoridade-temporal)
 
 ## Critérios de aceite por incremento
 
@@ -114,10 +117,30 @@ depende da validação integral.
 3. **Opt-in e Agenda.** Com transações concorrentes, verificar espera por
    lock atravessando a vigência, revogação, tentativa obsoleta, rollback
    do lote, referência e imutabilidade da fotografia.
-4. **Autorização legada e operação por papéis.** Conferir o campo
+4. **Autorização legada.** Conferir o campo
    `vigente` e a revalidação por página nos limites, após revogação e com
-   fonte indisponível. Validar operação e retomada com a mesma autoridade
-   nos papéis separados.
+   fonte indisponível.
+
+O aceite integrado dos quatro incrementos verifica a autoridade por
+fluxo, as fronteiras transacionais e a compatibilidade do histórico,
+além do corte e do rollback no executável atual. A operação e retomada em
+papéis separados têm aceite próprio na evolução prevista pelo ADR 0007.
+
+## Validação integrada
+
+O ensaio alternou o executável anterior, a candidata e o executável
+anterior sobre o mesmo PostgreSQL 18 e Kafka. Em cada troca havia zero
+instâncias e zero sessões da revisão anterior. Em cada direção, a
+retomada recuperou reservas expiradas de Escrituração, Outbox, Opt-in e
+Agenda e concluiu uma Escrituração pendente com seu evento. Os recibos
+idempotentes, as autorizações legadas, a concessão do Opt-in e a fotografia
+gravada pela candidata foram preservados. O schema Flyway permaneceu
+em V11 com os mesmos checksums. Nenhuma migration foi introduzida.
+
+A conferência do primário aceitou o marco real e bloqueou um marco
+futuro usado para simular regressão. O ensaio manteve o relógio do host
+e o primário do laboratório, de modo que sincronização e troca real
+de primário seguem o procedimento operacional no ambiente de destino.
 
 [Guia da Escrituração](../processamento-assincrono-escrituracao.md) ·
 [Roadmap](../roadmap.md#autoridade-temporal-distribuída-da-signatária)

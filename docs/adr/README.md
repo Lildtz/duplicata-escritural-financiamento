@@ -9,7 +9,7 @@
 - [ADR 0007 — Evolução da topologia operacional API e Worker](0007-topologia-operacional-api-worker.md) — Aceito. Separação operacional planejada. JARs independentes condicionados à revisão.
 - [ADR 0008 — Imutabilidade da fotografia financeira da Agenda](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) — Aceito. A 5.4.6.3 implementa a fotografia financeira imutável com V10.
 - [ADR 0009 — Contrato RDE local e limites de interoperabilidade](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) — Aceito. A 5.4.6.4 implementa as duas consultas HTTP do subconjunto local. Decisão complementar aprovada para a porta RDE da 5.4.7 e a jornada interna da 5.4.8.
-- [ADR 0010 — Autoridade temporal distribuída da Signatária](0010-autoridade-temporal-distribuida-da-signataria.md) — Aceito em 15/12/2026. Implementação incremental. O corte operacional de Escrituração e Outbox é conjunto.
+- [ADR 0010 — Autoridade temporal distribuída da Signatária](0010-autoridade-temporal-distribuida-da-signataria.md) — Aceito em 15/12/2026. Quatro incrementos aprovados em Code Review e corte e rollback validados em ambiente descartável. [Procedimento operacional](../../infra/local/README.md#corte-e-rollback-da-autoridade-temporal)
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

@@ -1,6 +1,6 @@
 # ADR 0010 — Autoridade temporal distribuída da Signatária
 
-**Status:** Aceito em Architecture Review. Quatro incrementos aprovados em Code Review e validação integrada concluída em ambiente descartável.
+**Status:** Aceito em Architecture Review. Quatro incrementos aprovados em Code Review, com validação integrada em ambiente descartável. Implementação concluída e integrada à `main` pelo [PR #32](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/32), no merge [`c91cb62`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/c91cb629c85d6ead0e12801d517f7c30b3f14e1a). A separação operacional de API e Worker permanece planejada conforme o [ADR 0007](0007-topologia-operacional-api-worker.md).
 
 **Data de aprovação:** 2026-12-15
 
@@ -141,6 +141,11 @@ A conferência do primário aceitou o marco real e bloqueou um marco
 futuro usado para simular regressão. O ensaio manteve o relógio do host
 e o primário do laboratório, de modo que sincronização e troca real
 de primário seguem o procedimento operacional no ambiente de destino.
+
+O check **Build e testes** passou na revisão final do PR #32. O mantenedor
+confirmou o CI pós-merge e a publicação das duas imagens no GHCR com a tag
+`sha-c91cb629c85d6ead0e12801d517f7c30b3f14e1a`.
+[CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49604270628)
 
 [Guia da Escrituração](../processamento-assincrono-escrituracao.md) ·
 [Roadmap](../roadmap.md#autoridade-temporal-distribuída-da-signatária)

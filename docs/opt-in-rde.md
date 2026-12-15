@@ -81,11 +81,19 @@ O agendador seleciona até uma linha por ciclo com `FOR UPDATE SKIP LOCKED`, na 
 
 Cada tentativa de alteração carrega novamente o Opt-in. O `UPDATE` condicionado à versão protege o agregado quando duas reservas válidas disputam o mesmo alvo. Um conflito otimista reverte a transação e consome uma tentativa. A retentativa relê o estado, aplica novamente as regras e pode rejeitar o comando caso o efeito vencedor o tenha invalidado. O diagnóstico de rejeição ou falha é gravado em transação posterior ao rollback e exige reserva vigente. Se o processo cair ou a reserva expirar antes disso, outro ciclo pode recuperá-la.
 
-A fila conserva `INSERT … RETURNING` para devolver as referências geradas
-pelo banco, `FOR UPDATE SKIP LOCKED` para a seleção limitada e `FOR UPDATE`
-para bloquear um processamento antes de verificar sua reserva. A reserva,
-a conclusão e a gravação do desfecho usam atualizações condicionais, com
-verificação da quantidade de linhas afetadas.
+`RepositorioProcessamentoOptIn` usa JDBC para gravar o comando e obter,
+em um `INSERT … RETURNING`, a referência pública gerada pelo banco e o
+instante persistido do recibo. A fila usa `FOR UPDATE SKIP LOCKED` para
+selecionar o próximo comando disponível e `FOR UPDATE` para bloquear a
+linha antes de verificar a reserva. Reserva, conclusão e desfecho usam
+atualizações condicionadas ao estado e à tentativa esperados. A conclusão
+também exige reserva vigente. Cada atualização deve afetar exatamente uma
+linha. O efeito no agregado e a conclusão do comando confirmam juntos.
+
+A consulta do solicitante projeta o recibo e a referência do Opt-in
+resultante em uma instrução. Uma adoção de JPA exigiria um mapeamento
+próprio para a tabela de comandos. A seleção com `SKIP LOCKED` e o
+recebimento com `RETURNING` conservariam o SQL específico do PostgreSQL.
 
 ### Fontes locais e auditoria
 

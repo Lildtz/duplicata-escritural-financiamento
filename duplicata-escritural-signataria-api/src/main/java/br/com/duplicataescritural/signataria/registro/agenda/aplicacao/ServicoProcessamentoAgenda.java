@@ -3,7 +3,6 @@ package br.com.duplicataescritural.signataria.registro.agenda.aplicacao;
 import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -22,6 +21,7 @@ import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.Re
 import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestrutura.CatalogoDisponibilidadeSimulado;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoAutorizacaoAgenda;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -46,18 +46,18 @@ public class ServicoProcessamentoAgenda {
     private final ConsultaEscrituracaoAgenda escrituracao;
     private final CatalogoDisponibilidadeSimulado catalogo;
     private final PoliticaProcessamentoAgenda politica;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
     private final TransactionTemplate transacao;
 
     public ServicoProcessamentoAgenda(RepositorioAgenda agendas, ServicoAutorizacaoAgenda autorizacoes,
             ConsultaEscrituracaoAgenda escrituracao, CatalogoDisponibilidadeSimulado catalogo,
-            PoliticaProcessamentoAgenda politica, Clock relogio, PlatformTransactionManager gerenciador) {
+            PoliticaProcessamentoAgenda politica, FonteTempoOperacional tempo, PlatformTransactionManager gerenciador) {
         this.agendas = agendas;
         this.autorizacoes = autorizacoes;
         this.escrituracao = escrituracao;
         this.catalogo = catalogo;
         this.politica = politica;
-        this.relogio = relogio;
+        this.tempo = tempo;
         transacao = new TransactionTemplate(gerenciador);
         transacao.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transacao.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -218,7 +218,7 @@ public class ServicoProcessamentoAgenda {
     }
 
     private Instant agora() {
-        return relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        return tempo.agora().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static void registrarAposCommit(String evento, Reserva reserva, Diagnostico diagnostico) {

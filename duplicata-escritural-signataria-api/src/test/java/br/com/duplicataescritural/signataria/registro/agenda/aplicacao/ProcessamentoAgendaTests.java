@@ -65,6 +65,7 @@ import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persi
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -915,6 +916,12 @@ class ProcessamentoAgendaTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ConfiguracaoRelogio {
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio) {
+            return relogio::instant;
+        }
+
         @Bean @Primary
         Clock relogioProcessamentoAgenda() {
             return new Clock() {

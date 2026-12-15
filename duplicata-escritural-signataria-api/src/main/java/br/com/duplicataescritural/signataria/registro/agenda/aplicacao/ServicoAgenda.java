@@ -1,7 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.agenda.aplicacao;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +16,7 @@ import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.pers
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoAutorizacaoAgenda;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoAutorizacaoAgenda.Vinculo;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +26,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class ServicoAgenda {
     private final RepositorioAgenda agendas;
     private final ServicoAutorizacaoAgenda autorizacoes;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
 
-    public ServicoAgenda(RepositorioAgenda agendas, ServicoAutorizacaoAgenda autorizacoes, Clock relogio) {
+    public ServicoAgenda(RepositorioAgenda agendas, ServicoAutorizacaoAgenda autorizacoes, FonteTempoOperacional tempo) {
         this.agendas = agendas;
         this.autorizacoes = autorizacoes;
-        this.relogio = relogio;
+        this.tempo = tempo;
     }
 
     @Transactional(timeout = 10)
@@ -39,7 +39,7 @@ public class ServicoAgenda {
         if (referenciaOptIn == null || referenciaOptIn.isBlank()) {
             throw new IllegalArgumentException("Referência do Opt-in obrigatória");
         }
-        var recebidoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        var recebidoEm = tempo.agora().truncatedTo(ChronoUnit.MICROS);
         return autorizacoes.comOptInAutorizado(referenciaOptIn, financiador, parametros.cnpjSacador(), parametros.abrangencia(),
                 autorizacao -> {
                     var processo = agendas.incluir(UUID.randomUUID(), autorizacao.optInId(), financiador,

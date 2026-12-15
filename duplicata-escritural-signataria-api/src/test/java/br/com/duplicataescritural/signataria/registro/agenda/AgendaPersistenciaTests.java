@@ -41,6 +41,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -559,6 +560,12 @@ class AgendaPersistenciaTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ConfiguracaoRelogio {
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio) {
+            return relogio::instant;
+        }
+
         @Bean
         @Primary
         Clock relogioAgendaTeste() {

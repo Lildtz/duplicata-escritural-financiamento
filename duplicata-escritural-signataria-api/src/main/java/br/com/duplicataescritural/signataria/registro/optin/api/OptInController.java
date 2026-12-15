@@ -1,7 +1,7 @@
 package br.com.duplicataescritural.signataria.registro.optin.api;
 
 import java.io.IOException;
-import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Tipo;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn;
@@ -12,6 +12,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOp
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.VigenciaCivilOptIn;
 import br.com.duplicataescritural.signataria.seguranca.ParticipanteAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -49,12 +50,12 @@ import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 public class OptInController {
     private final ServicoProcessamentoOptIn comandos;
     private final ServicoConsultaOptIn consultas;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
 
-    public OptInController(ServicoProcessamentoOptIn comandos, ServicoConsultaOptIn consultas, Clock relogio) {
+    public OptInController(ServicoProcessamentoOptIn comandos, ServicoConsultaOptIn consultas, FonteTempoOperacional tempo) {
         this.comandos = comandos;
         this.consultas = consultas;
-        this.relogio = relogio;
+        this.tempo = tempo;
     }
 
     @PostMapping(RotasOptIn.INFORME)
@@ -132,7 +133,7 @@ public class OptInController {
                 dataFinal == null ? null : data(dataFinal), sacador == null ? null : cnpj(sacador),
                 codigo == null ? null : codigo(codigo), razao);
         var pagina = consultas.listar(ator, cnpj(numeroDocumento), filtros);
-        var agora = relogio.instant();
+        var agora = tempo.agora().truncatedTo(ChronoUnit.MICROS);
         var itens = pagina.optIns().stream().map(optIn -> new Item(optIn.dados().financiador().documento().valor(),
                 MapeamentoOptIn.referenciaPublicavel(optIn.identificadorExterno().orElseThrow()),
                 MapeamentoOptIn.parametros(optIn, agora))).toList();
@@ -152,7 +153,7 @@ public class OptInController {
         var optIn = consultas.detalhar(ator, referenciaOptIn(idOptIn));
         var resultado = new Detalhe(new DadosDetalhe(optIn.dados().financiador().documento().valor(),
                 MapeamentoOptIn.referenciaPublicavel(optIn.identificadorExterno().orElseThrow()),
-                MapeamentoOptIn.parametros(optIn, relogio.instant())),
+                MapeamentoOptIn.parametros(optIn, tempo.agora().truncatedTo(ChronoUnit.MICROS))),
                 new MetaDetalhe(MapeamentoOptIn.utc(optIn.informadoEm())));
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(resultado);
     }

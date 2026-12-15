@@ -939,7 +939,7 @@ A validação usou PostgreSQL real com dois contextos e relógios locais
 divergentes, incluindo espera por lock no disparo por ID. A rodada também
 cobriu os fluxos de Kafka, o histórico da autorização legada e a Agenda.
 
-O incremento 2, na mesma branch e em revisão, usa a autoridade PostgreSQL
+O incremento 2, aprovado em Code Review na mesma branch, usa a autoridade PostgreSQL
 no relay da Outbox. A reserva confirma antes da publicação Kafka. Após o
 ACK, o relay bloqueia a linha antes da captura temporal e confirma sob o
 token e a vigência da reserva. Retenção e idade das pendências usam a
@@ -950,10 +950,23 @@ descartáveis. A cobertura inclui expiração durante a espera pelo lock,
 fencing, republicação após falha da fonte temporal no pós-ACK, retenção
 e idade das pendências.
 
-O corte operacional de Escrituração e Outbox depende do aceite conjunto.
-Opt-in, Agenda e a autorização legada, inclusive o campo `vigente`, têm
-incrementos próprios. A separação de API e Worker depende da validação
-integral da autoridade temporal.
+O incremento 3, em revisão na mesma branch, usa a fonte PostgreSQL em
+Opt-in, Opt-out e Agenda. Recebimento e manifestação mantêm a referência
+original, e efetivação, autorização e revalidações observam o tempo após
+os locks aplicáveis. A referência da fotografia é única por tentativa.
+A listagem e o detalhe HTTP do Opt-in usam a mesma autoridade na
+projeção da vigência. [Opt-in RDE](opt-in-rde.md#relógio-e-operação) ·
+[Agenda Online](agenda-online.md#autorização-e-concorrência)
+
+A compilação e os 338 testes focados de Opt-in e Agenda passaram. Com
+PostgreSQL real e relógio local divergente, a validação HTTP cobriu
+expiração durante espera pelo lock, estado `VENCIDO` e revogação após
+Opt-out. A suíte também verificou fencing e rollback da materialização.
+
+Os cortes de Escrituração com Outbox e de Opt-in com Opt-out e Agenda
+seguem o ADR 0010. A autorização legada, inclusive o campo `vigente`,
+fica para o incremento 4. A separação de API e Worker depende da
+validação integral da autoridade temporal.
 
 ## Evoluções previstas
 

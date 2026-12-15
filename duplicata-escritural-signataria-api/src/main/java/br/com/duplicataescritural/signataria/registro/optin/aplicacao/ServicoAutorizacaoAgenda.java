@@ -1,6 +1,5 @@
 package br.com.duplicataescritural.signataria.registro.optin.aplicacao;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
@@ -18,6 +17,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.S
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -29,12 +29,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ServicoAutorizacaoAgenda {
     private final RepositorioOptIn optIns;
     private final ConsultaCadastroSacador cadastroSacador;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
 
-    public ServicoAutorizacaoAgenda(RepositorioOptIn optIns, ConsultaCadastroSacador cadastroSacador, Clock relogio) {
+    public ServicoAutorizacaoAgenda(RepositorioOptIn optIns, ConsultaCadastroSacador cadastroSacador,
+            FonteTempoOperacional tempo) {
         this.optIns = optIns;
         this.cadastroSacador = cadastroSacador;
-        this.relogio = relogio;
+        this.tempo = tempo;
     }
 
     public <T> T comOptInAutorizado(String referencia, Financiador financiador, Cnpj cnpjSacador,
@@ -66,7 +67,7 @@ public class ServicoAutorizacaoAgenda {
                         concessoes.put(id, optIn);
                     }
                 }));
-        var decisaoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        var decisaoEm = tempo.agora().truncatedTo(ChronoUnit.MICROS);
         return vinculos.stream().filter(vinculo -> {
             var optIn = concessoes.get(vinculo.id());
             return optIn != null && optIn.autoriza(financiador, vinculo.sacador(), Abrangencia.AGENDA_ATIVA, decisaoEm);
@@ -80,7 +81,7 @@ public class ServicoAutorizacaoAgenda {
         if (!optIn.dados().sacador().equals(sacador)) {
             throw indisponivel();
         }
-        var autorizacao = new Autorizacao(optIn, financiador, sacador, abrangencia, cadastroSacador, relogio);
+        var autorizacao = new Autorizacao(optIn, financiador, sacador, abrangencia, cadastroSacador, tempo);
         try {
             autorizacao.revalidar();
             return operacao.apply(autorizacao);
@@ -103,18 +104,18 @@ public class ServicoAutorizacaoAgenda {
         private final Sacador sacador;
         private final Abrangencia abrangencia;
         private final ConsultaCadastroSacador cadastroSacador;
-        private final Clock relogio;
+        private final FonteTempoOperacional tempo;
         private final Thread proprietaria = Thread.currentThread();
         private boolean aberta = true;
 
         private Autorizacao(OptIn optIn, Financiador financiador, Sacador sacador, Abrangencia abrangencia,
-                ConsultaCadastroSacador cadastroSacador, Clock relogio) {
+                ConsultaCadastroSacador cadastroSacador, FonteTempoOperacional tempo) {
             this.optIn = optIn;
             this.financiador = financiador;
             this.sacador = sacador;
             this.abrangencia = abrangencia;
             this.cadastroSacador = cadastroSacador;
-            this.relogio = relogio;
+            this.tempo = tempo;
         }
 
         public UUID optInId() { return optIn.id(); }
@@ -128,7 +129,7 @@ public class ServicoAutorizacaoAgenda {
             if (!cadastroSacador.habilitado(sacador.id(), sacador.cnpj())) {
                 throw indisponivel();
             }
-            var decisaoEm = relogio.instant().truncatedTo(ChronoUnit.MICROS);
+            var decisaoEm = tempo.agora().truncatedTo(ChronoUnit.MICROS);
             if (!optIn.autoriza(financiador, sacador, abrangencia, decisaoEm)) {
                 throw new AcessoOptIn(AcessoOptIn.Motivo.NEGADO);
             }

@@ -24,6 +24,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscritu
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -651,6 +652,12 @@ class OptInRdeHttpTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ConfiguracaoRelogio {
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio) {
+            return relogio::instant;
+        }
+
         @Bean
         @Primary
         Clock relogioRde() {

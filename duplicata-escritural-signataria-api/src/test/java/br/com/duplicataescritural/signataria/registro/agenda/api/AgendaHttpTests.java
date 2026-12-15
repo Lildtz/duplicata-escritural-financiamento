@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConsultaCadastroSacador;
@@ -45,8 +47,14 @@ import br.com.duplicataescritural.signataria.registro.disponibilidade.infraestru
 import br.com.duplicataescritural.signataria.registro.optin.api.RotasOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.AnuenciaOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.DadosOptIn.Financiador;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
+import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
+import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,6 +62,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -69,6 +78,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -105,6 +116,7 @@ class AgendaHttpTests {
     private static final Instant AGORA = Instant.parse("2026-12-08T15:00:00.123456Z");
     private static final Instant FIM_VIGENCIA = Instant.parse("2026-12-11T03:00:00Z");
     private static final AtomicReference<Instant> RELOGIO = new AtomicReference<>(AGORA);
+    private static final AtomicBoolean TEMPO_POSTGRESQL = new AtomicBoolean();
     private static final JsonMapper JSON = new JsonMapper();
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -115,6 +127,8 @@ class AgendaHttpTests {
     @Autowired ServicoEscrituracao escrituracao;
     @Autowired ServicoProcessamentoOptIn optIn;
     @Autowired ServicoAgenda agendas;
+    @Autowired RepositorioOptIn optIns;
+    @Autowired PlatformTransactionManager transacoes;
     @MockitoSpyBean CatalogoDisponibilidadeSimulado catalogo;
     @MockitoSpyBean ConsultaCadastroSacador cadastro;
     @MockitoSpyBean RepositorioAgenda repositorioAgenda;
@@ -145,6 +159,7 @@ class AgendaHttpTests {
 
     @BeforeEach
     void preparar() {
+        TEMPO_POSTGRESQL.set(false);
         RELOGIO.set(AGORA);
         jdbc.sql("TRUNCATE escrituradora.opt_in_rde, escrituradora.sacador CASCADE").update();
         for (var ator : List.of(SAC, FILIAL)) {
@@ -206,6 +221,83 @@ class AgendaHttpTests {
 
         RELOGIO.set(FIM_VIGENCIA);
         assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
+        get(agenda.detalhe(), FIN, 404);
+        assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
+    }
+
+    @Test
+    void postgresDecideVigenciaAposEsperaPorLockEProjetaOptInVencidoNoHttp() throws Exception {
+        TEMPO_POSTGRESQL.set(true);
+        RELOGIO.set(Instant.EPOCH);
+        var concessao = optInVigenteNoBanco();
+        var referencia = concessao.identificadorExterno().orElseThrow();
+        var antesDaAgenda = agoraBanco().toInstant();
+        var agenda = concluirAgenda(referencia);
+        var tempoDaAgenda = jdbc.sql("""
+                SELECT recebido_em, referencia_recebiveis_em FROM escrituradora.processamento_agenda
+                WHERE referencia_agenda = :referencia
+                """).param("referencia", agenda.id()).query((linha, numero) -> List.of(
+                        linha.getObject("recebido_em", OffsetDateTime.class).toInstant(),
+                        linha.getObject("referencia_recebiveis_em", OffsetDateTime.class).toInstant())).single();
+        assertThat(tempoDaAgenda.getFirst()).isBetween(antesDaAgenda, tempoDaAgenda.getLast());
+        assertThat(tempoDaAgenda.getLast()).isBeforeOrEqualTo(agoraBanco().toInstant());
+
+        var detalheOptIn = RotasOptIn.DETALHE.replace("{idOptIn}", referencia);
+        var listaOptIn = RotasOptIn.LISTA.replace("{numeroDocumento}", FIN.cnpj());
+        assertThat(get(detalheOptIn, SAC, 200).at("/data/parametrosOptIn/descricaoStatus").asString())
+                .isEqualTo("Aprovado pelo Sacador");
+        assertThat(get(listaOptIn, FIN, 200).at("/data/0/parametrosOptIn/statusOptIn").asString())
+                .isEqualTo("APROVADO_SACADOR");
+
+        try (var concorrente = Executors.newSingleThreadExecutor()) {
+            var leitura = new TransactionTemplate(transacoes).execute(status -> {
+                jdbc.sql("SELECT id FROM escrituradora.opt_in_rde WHERE id = :id FOR UPDATE")
+                        .param("id", concessao.id()).query(UUID.class).single();
+                var bloqueador = jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
+                var pendente = concorrente.submit(() -> get(agenda.detalhe(), FIN, 404));
+                await().pollInSameThread().atMost(Duration.ofSeconds(5)).until(() -> jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))
+                        )
+                        """).param("pid", bloqueador).query(Boolean.class).single());
+                jdbc.sql("""
+                        UPDATE escrituradora.opt_in_rde SET fim_vigencia = :fim, anuencia_fim_vigencia = :fim
+                        WHERE id = :id
+                        """).param("fim", agoraBanco()).param("id", concessao.id()).update();
+                return pendente;
+            });
+            assertThat(leitura.get(5, TimeUnit.SECONDS)).isNotNull();
+        }
+
+        assertThat(get(detalheOptIn, SAC, 200).at("/data/parametrosOptIn/statusOptIn").asString())
+                .isEqualTo("VENCIDO");
+        assertThat(get(listaOptIn, FIN, 200).at("/data/0/parametrosOptIn/statusOptIn").asString())
+                .isEqualTo("VENCIDO");
+        assertThat(get(AGENDAS, FIN, 200).at("/meta/totalRegistros").asInt()).isZero();
+    }
+
+    @Test
+    void postgresCarimbaRecebimentoEEfetivacaoDoOptOutERevogaAFotografia() throws Exception {
+        TEMPO_POSTGRESQL.set(true);
+        RELOGIO.set(Instant.EPOCH);
+        var concessao = optInVigenteNoBanco();
+        var referencia = concessao.identificadorExterno().orElseThrow();
+        var agenda = concluirAgenda(referencia);
+        var antes = agoraBanco().toInstant();
+
+        optInHttp("PATCH", RotasOptIn.OPT_OUT_FINANCIADOR.replace("{idOptIn}", referencia), FIN, null);
+
+        var carimbos = jdbc.sql("""
+                SELECT p.recebido_em, p.efetivado_em, o.cancelamento_efetivado_em
+                FROM escrituradora.processamento_opt_in p JOIN escrituradora.opt_in_rde o ON o.id = p.opt_in_alvo_id
+                WHERE o.id = :id AND p.tipo = 'OPT_OUT_FINANCIADOR'
+                """).param("id", concessao.id()).query((linha, numero) -> List.of(
+                        linha.getObject("recebido_em", OffsetDateTime.class).toInstant(),
+                        linha.getObject("efetivado_em", OffsetDateTime.class).toInstant(),
+                        linha.getObject("cancelamento_efetivado_em", OffsetDateTime.class).toInstant())).single();
+        assertThat(carimbos).isSorted();
+        assertThat(carimbos.getFirst()).isAfterOrEqualTo(antes);
+        assertThat(carimbos.get(1)).isEqualTo(carimbos.getLast()).isBeforeOrEqualTo(agoraBanco().toInstant());
         get(agenda.detalhe(), FIN, 404);
         assertThat(get(agenda.recibo().location(), FIN, 200).at("/data/status").asString()).isEqualTo("CONCLUIDO");
     }
@@ -721,6 +813,29 @@ class AgendaHttpTests {
         return optInAprovado("AGENDA-HTTP");
     }
 
+    private OptIn optInVigenteNoBanco() {
+        var agora = agoraBanco().toInstant();
+        var informado = agora.minusSeconds(120);
+        var financiador = new Financiador(FIN.id(), new Cnpj(FIN.cnpj()));
+        var sacador = new DadosOptIn.Sacador(SAC.id(), new Cnpj(SAC.cnpj()));
+        var parametros = new ParametrosOptIn(ParametrosOptIn.Abrangencia.AGENDA_ATIVA,
+                informado, agora.plus(Duration.ofDays(1)));
+        var dataAutorizacao = LocalDate.ofInstant(informado, ZoneOffset.UTC);
+        var dados = new DadosOptIn(financiador, sacador, "AGENDA-TEMPO-POSTGRESQL", dataAutorizacao, parametros);
+        var anuencia = new AnuenciaOptIn(financiador, sacador, dados.codigoAutorizacao(), dataAutorizacao, parametros);
+        var concessao = OptIn.informar(UUID.randomUUID(), financiador, dados, Optional.of(anuencia),
+                informado, informado.plus(Duration.ofHours(24)));
+        concessao.vincularIdentificadorExterno(UUID.randomUUID().toString());
+        var manifestacao = informado.plusSeconds(1);
+        concessao.aprovar(sacador, manifestacao, manifestacao);
+        optIns.incluir(concessao);
+        return concessao;
+    }
+
+    private OffsetDateTime agoraBanco() {
+        return jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single();
+    }
+
     private String optInAprovado(String codigo) throws Exception {
         var id = optInHttp("POST", RotasOptIn.INFORME, FIN, """
                 {"data":{"dadosInteressado":{"tipoDocumento":"CNPJ","numeroDocumento":"%s"},
@@ -951,6 +1066,13 @@ class AgendaHttpTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Configuracao {
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio,
+                @Qualifier("fonteTempoPostgresql") FonteTempoOperacional postgresql) {
+            return () -> TEMPO_POSTGRESQL.get() ? postgresql.agora() : relogio.instant();
+        }
+
         @Bean
         @Primary
         Clock relogioAgenda() {

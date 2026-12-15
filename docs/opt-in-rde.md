@@ -101,13 +101,30 @@ Provisione `signataria.opt-in.anuencias[n]` com `financiador-id`, `financiador-c
 
 Provisione `signataria.opt-in.impedimentos[n]` com `financiador-id`, `financiador-cnpj`, `sacador-cnpj-origem`, `situacao`, `referencia`, `valido-desde` e `valido-ate`. Use referências fictícias identificáveis e limites UTC representáveis em microssegundos. Cada item representa a situação apurada para uma raiz inteira no intervalo `[valido-desde, valido-ate)`. O CNPJ de origem é completo e pode pertencer a outra filial da mesma raiz. A verificação de acesso à Agenda continua usando o CNPJ completo do Sacador autorizado.
 
-O catálogo admite `AUSENCIA_COMPROVADA`, `IMPEDIMENTO_COMPROVADO` ou `INDETERMINADA`. O worker pede uma avaliação para o instante confiável da tentativa. O catálogo emite evidência somente quando o fato provisionado cobre esse instante. Catálogo vazio, chave ausente ou fato fora do intervalo produzem ausência de evidência. Evidência ausente, incompatível, indeterminada ou impeditiva produz rejeição com diagnóstico interno. Os dois catálogos são imutáveis após a inicialização e rejeitam chaves duplicadas. Para impedimentos, a chave é Financiador e raiz do Sacador. Instâncias que compartilham a fila devem usar catálogos e políticas iguais e relógios alinhados. A fonte simula fatos provisionados e tem alcance restrito a eles.
+O catálogo admite `AUSENCIA_COMPROVADA`, `IMPEDIMENTO_COMPROVADO` ou `INDETERMINADA`. O worker pede uma avaliação para o instante confiável da tentativa. O catálogo emite evidência somente quando o fato provisionado cobre esse instante. Catálogo vazio, chave ausente ou fato fora do intervalo produzem ausência de evidência. Evidência ausente, incompatível, indeterminada ou impeditiva produz rejeição com diagnóstico interno. Os dois catálogos são imutáveis após a inicialização e rejeitam chaves duplicadas. Para impedimentos, a chave é Financiador e raiz do Sacador. Instâncias que compartilham a fila usam os mesmos catálogos, políticas e autoridade temporal PostgreSQL. A fonte simula fatos provisionados e tem alcance restrito a eles.
 
 A evidência favorável é registrada na linha do processamento concluído. O registro guarda situação, instante de avaliação e referência com prefixo `catalogo-local:`. O mesmo registro vincula o processamento, o alvo e as partes conferidas. A raiz resulta do CNPJ canônico do Sacador guardado nessa linha. O worker verifica igualdade com o Financiador, a raiz e o instante retornados antes de gravar. O cancelamento, a auditoria e a conclusão confirmam juntos na mesma transação PostgreSQL. Uma falha reverte os três. Rejeições conservam o diagnóstico da decisão. Para cancelamentos anteriores à V6, a auditoria histórica se limita a autor e instante.
 
 ### Relógio e operação
 
-O relógio da aplicação fornece os instantes operacionais truncados para microssegundos. O recebimento original do Informe fixa o início da janela de manifestação de 24 horas. O Informe exige que tanto a janela quanto a vigência permaneçam abertas nas verificações de execução e conclusão. Ao receber confirmação ou recusa, o serviço fixa a manifestação do Sacador no instante daquele recebimento. O worker usa a mesma manifestação em todas as tentativas e registra o efeito no instante da tentativa que o produz. A manifestação é válida em `[informe, limite)`. A confirmação e a recusa tempestivas podem ser efetivadas depois da janela, desde que respeitem o fim exclusivo da vigência e as demais invariantes. O Opt-out corta a autorização no instante efetivado. O resultado e o efeito tornam-se visíveis juntos após o commit. As verificações do relógio ocorrem dentro da transação e não limitam o instante físico do commit.
+O PostgreSQL fornece os instantes operacionais via `clock_timestamp()`,
+normalizados a microssegundos. O recebimento é capturado na transação de
+admissão antes das leituras do comando. O recebimento original do Informe
+fixa a janela de manifestação de 24 horas. O Informe exige que tanto a
+janela quanto a vigência permaneçam abertas nas verificações de execução
+e conclusão. A confirmação e a recusa preservam o instante da
+manifestação recebida em todas as tentativas. A manifestação é válida
+em `[informe, limite)`. Uma manifestação tempestiva pode ser efetivada
+depois da janela, desde que respeite o fim exclusivo da vigência e as
+demais invariantes.
+
+O worker verifica a reserva após bloquear o processamento. No Opt-out,
+captura a efetivação após o lock exclusivo do Opt-in e usa esse instante
+para decidir o cancelamento e vincular a evidência do Sacador, quando
+exigida. As revalidações da tentativa preservam os seus limites antes dos
+efeitos e antes da conclusão da transação. Cancelamento, auditoria e
+resultado tornam-se visíveis juntos após o commit.
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 No perfil `local`, habilite o agendador com `signataria.opt-in.processamento.habilitado=true`. O worker nasce desabilitado. O polling padrão é de `1s`, com reserva de `60s`, timeout transacional de `10s` e até três tentativas. Os atrasos padrão são de `5s` e `30s` (`espera-segunda-tentativa` e `espera-terceira-tentativa`). Logs correlacionam os eventos pelo tipo de comando, UUID interno e número de tentativa. Estados, diagnósticos, identificadores internos e políticas temporais pertencem ao simulador.
 
@@ -228,7 +245,7 @@ Em Java, `ProcessamentoOptIn.Tipo.papel()` define os tipos de recibo consultáve
 
 ### Estados, erros e repetição
 
-O Opt-in projeta `PENDENTE_APROVACAO`, `APROVADO_SACADOR`, `RECUSADO_SACADOR`, `CANCELADO_SACADOR`, `CANCELADO_FINANCIADOR` e `VENCIDO`. O motivo textual distingue aprovação com vigência futura e pendência com janela de manifestação encerrada. Fim da vigência projeta `VENCIDO` para pendente ou aprovado. Recusa e cancelamento preservam os estados históricos. A projeção usa um instante por resposta.
+O Opt-in projeta `PENDENTE_APROVACAO`, `APROVADO_SACADOR`, `RECUSADO_SACADOR`, `CANCELADO_SACADOR`, `CANCELADO_FINANCIADOR` e `VENCIDO`. O motivo textual distingue aprovação com vigência futura e pendência com janela de manifestação encerrada. Fim da vigência projeta `VENCIDO` para pendente ou aprovado. Recusa e cancelamento preservam os estados históricos. A listagem e o detalhe usam um instante do PostgreSQL por resposta para projetar estado e descrição. A interpretação das datas civis continua em `America/Sao_Paulo`.
 
 No acompanhamento, `status` opcional aceita as strings `"1"` a `"4"`. Pendente e em execução projetam `"1"`, rejeitado ou falha definitiva projetam `"2"`, e concluído projeta `"4"`. O simulador admite `"3"` como filtro, com resultado vazio. Processamento próprio com filtro divergente devolve também `data: []`. `tipoSolicitacao` identifica `OPT_IN`, `CONFIRMACAO_OPT_IN`, `RECUSA_OPT_IN`, `OPT_OUT_SACADOR` ou `OPT_OUT_FINANCIADOR`. `dataHoraConclusao` só aparece no terminal, `idUnicosolicitacao` só no sucesso e `resultado` só no desfecho adverso. Recusa efetivada é sucesso da execução.
 

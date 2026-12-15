@@ -42,6 +42,22 @@ Não há integração real ou homologação com B3 ou Núclea.
   responsável pela solicitação e pela fotografia dos membros.
   A análise de crédito continua com o Banco DUP.
 
+`ConsultaEscrituracaoAgenda` usa `JdbcClient` para extrair somente os
+campos necessários do JSONB, com conversão explícita de datas e valor
+nominal e ordenação por instante de Escrituração e UUID. A leitura usa
+os caminhos já presentes no JSONB histórico e evita transferir e
+desserializar o documento inteiro. A leitura pela entidade JPA ou por
+uma projeção JPQL do atributo `dados` carrega todo o documento e aplica
+as validações do tipo `DadosEscrituracao`. Uma projeção SQL nativa via
+Spring Data JPA poderia repetir o mesmo `SELECT`, com outro mapeamento
+do resultado e ganho técnico ainda por demonstrar.
+
+A consulta participa da transação `READ COMMITTED` da materialização,
+sob o lock do Opt-in original. A abrangência, a pertença e a avaliação
+financeira são decididas em Java com a mesma referência. A autorização
+é revalidada antes da conclusão, e as consultas posteriores usam a
+fotografia persistida.
+
 A V9 cria `escrituradora.processamento_agenda` e `escrituradora.item_agenda`.
 O processamento começa em `PENDENTE` e tem espaço para reserva, tentativa,
 recuperação, diagnóstico e resultado. O PostgreSQL gera na inserção as

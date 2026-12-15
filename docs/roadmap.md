@@ -999,6 +999,16 @@ no GHCR para o merge `0930b90`. A Wiki foi publicada em `9c785b6` nas páginas
 **Arquitetura** e **Estado e roadmap**, com o diagrama distinguindo JDBC no
 relay e JPA no processamento da Escrituração.
 
+### Persistência da consulta da Escrituração para a Agenda
+
+A Architecture Review aprovou manter `JdbcClient` em
+`ConsultaEscrituracaoAgenda`. A consulta projeta os fatos em uma única
+instrução PostgreSQL e lê somente os campos necessários do JSONB,
+inclusive no formato histórico. A revisão estática confirmou essa
+vantagem sobre a leitura do documento inteiro. A projeção SQL nativa
+via Spring Data JPA ficou sem benefício técnico demonstrado.
+[Guia da Agenda](agenda-online.md#fronteiras-e-identidades)
+
 ### Eventos e consistência distribuída
 
 - **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto é optativo no perfil `local` e opera em uma única JVM da Signatária. A autoridade temporal distribuída permanece condicionada a revisão antes da operação em múltiplas JVMs. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)

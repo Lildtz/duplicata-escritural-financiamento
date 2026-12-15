@@ -10,6 +10,9 @@ name: CI
 permissions:
   contents: read
 
+env:
+  PRODUZIR_BOOTJARS: ${{ github.repository == 'Lildtz/duplicata-escritural-financiamento' && github.event_name == 'push' && github.ref == 'refs/heads/main' && 'true' || 'false' }}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -26,10 +29,27 @@ jobs:
           persist-credentials: false
 
       - name: Configurar Java 21
+        if: env.PRODUZIR_BOOTJARS != 'true'
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Disponibilizar o JDK fixado por digest para os bootJARs
+        if: env.PRODUZIR_BOOTJARS == 'true'
+        shell: bash
+        env:
+          IMAGEM_JDK: eclipse-temurin:21.0.13_9-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9
+        run: |
+          jdk="$RUNNER_TEMP/jdk-entrega"
+          mkdir "$jdk"
+          container=$(docker create --platform linux/amd64 "$IMAGEM_JDK" java -version)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/opt/java/openjdk/." "$jdk/"
+          "$jdk/bin/java" -version
+          printf 'JAVA_HOME=%s\n' "$jdk" >> "$GITHUB_ENV"
+          printf 'DIGEST_JDK=%s\n' "${IMAGEM_JDK##*@}" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$jdk" >> "$GITHUB_PATH"
 
       - name: Configurar Gradle e validar Wrapper
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -41,7 +61,19 @@ jobs:
         run: docker info --format '{{.ServerVersion}}'
 
       - name: Executar build completo
-        run: ./gradlew clean build --no-daemon --console=plain
+        shell: bash
+        run: |
+          argumentos=(clean build --no-daemon --console=plain)
+          if [[ "$PRODUZIR_BOOTJARS" == 'true' ]]; then
+            argumentos+=(
+              prepararBootJarCi
+              "-Dorg.gradle.java.home=$JAVA_HOME"
+              "-Porg.gradle.java.installations.paths=$JAVA_HOME"
+              -Porg.gradle.java.installations.auto-detect=false
+              -Porg.gradle.java.installations.auto-download=false
+            )
+          fi
+          ./gradlew "${argumentos[@]}"
 
       - name: Executar testes PromQL
         run: |
@@ -50,6 +82,31 @@ jobs:
             --entrypoint /bin/promtool \
             prom/prometheus:v3.13.5 \
             test rules /tests/indicadores.test.yml
+
+      - name: Preparar bootJARs com manifesto de origem
+        if: success() && env.PRODUZIR_BOOTJARS == 'true'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 .github/scripts/preparar_bootjars_ci.py
+
+      - name: Arquivar bootJAR do Banco DUP
+        if: success() && env.PRODUZIR_BOOTJARS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootjar-duplicata-escritural-financiamento-api-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bootjars-ci/duplicata-escritural-financiamento-api/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Arquivar bootJAR da Signatária
+        if: success() && env.PRODUZIR_BOOTJARS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootjar-duplicata-escritural-signataria-api-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bootjars-ci/duplicata-escritural-signataria-api/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Resumir resultados JUnit
         if: ${{ always() }}

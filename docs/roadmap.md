@@ -1008,6 +1008,19 @@ operacional no ambiente de destino. A separação de API e Worker
 permanece planejada, com aceite operacional próprio.
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
+### BootJARs da CI para publicação no GHCR
+
+O [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+foi aprovado em Architecture Review em 15/12/2026. O primeiro incremento,
+em Code Review na branch `feat/artefatos-ci-ghcr`, prepara e arquiva os dois
+bootJARs após o build completo e os testes PromQL no push da `main` do próprio
+repositório. Cada artefato vincula o JAR verificado ao SHA, à execução, à
+tentativa e ao digest do JDK de entrega. A retenção é de sete dias.
+
+O segundo incremento prevê empacotar essas saídas no GHCR depois de validar
+origem e integridade. Até esse corte, a publicação usa o build Docker a partir
+do código-fonte.
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.

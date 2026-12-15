@@ -23,6 +23,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == 'Lildtz/duplicata-escritural-financiamento'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       sha: ${{ steps.origem.outputs.sha }}
       created: ${{ steps.origem.outputs.created }}
@@ -38,6 +41,10 @@ jobs:
       - name: Validar evento e ancestralidade na main
         id: origem
         run: python3 .github/scripts/publicacao.py autorizar
+      - name: Confirmar a tentativa aprovada de Build e testes
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/publicacao.py validar-ci
 
   publicar:
     needs: autorizar
@@ -45,6 +52,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       packages: write
     strategy:
       fail-fast: false
@@ -80,17 +88,27 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/publicacao.py consultar
-      - name: Construir imagem linux/amd64
+      - name: Obter e verificar o bootJAR da tentativa autorizada
+        if: steps.existente.outputs.digest == ''
+        env:
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/publicacao.py preparar-artefato
+      - name: Empacotar bootJAR verificado em imagem linux/amd64
         if: steps.existente.outputs.digest == ''
         run: |
-          docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false \
-            --file "$APP/Dockerfile" --tag "$IMAGE:sha-$SOURCE_SHA" \
+          contexto="$RUNNER_TEMP/contexto-publicacao"
+          docker buildx build --platform linux/amd64 --network=none --load --provenance=false --sbom=false \
+            --build-context "build=$contexto" \
+            --file "$GITHUB_WORKSPACE/$APP/Dockerfile" --tag "$IMAGE:sha-$SOURCE_SHA" \
             --label "org.opencontainers.image.source=https://github.com/Lildtz/duplicata-escritural-financiamento" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --label "org.opencontainers.image.created=$CREATED" \
-            --metadata-file "$RUNNER_TEMP/build.json" .
+            --metadata-file "$RUNNER_TEMP/build.json" "$contexto"
       - name: Validar plataforma, usuário e labels
         run: python3 .github/scripts/publicacao.py validar
+      - name: Conferir hash do JAR dentro da imagem
+        if: steps.existente.outputs.digest == ''
+        run: python3 .github/scripts/publicacao.py validar-jar
       - name: Analisar SO e dependências Java sem montar o socket Docker
         run: |
           mkdir -p "$SCAN_DIR/trivy-cache"
@@ -112,6 +130,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIGEST: ${{ steps.existente.outputs.digest || steps.nova.outputs.digest }}
+          REUTILIZADA: ${{ steps.existente.outputs.digest != '' }}
         run: python3 .github/scripts/publicacao.py registrar
       - name: Preservar análise e rastreabilidade sem credenciais
         if: ${{ always() }}

@@ -1011,15 +1011,23 @@ permanece planejada, com aceite operacional próprio.
 ### BootJARs da CI para publicação no GHCR
 
 O [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
-foi aprovado em Architecture Review em 15/12/2026. O primeiro incremento,
-em Code Review na branch `feat/artefatos-ci-ghcr`, prepara e arquiva os dois
-bootJARs após o build completo e os testes PromQL no push da `main` do próprio
-repositório. Cada artefato vincula o JAR verificado ao SHA, à execução, à
-tentativa e ao digest do JDK de entrega. A retenção é de sete dias.
+foi aprovado em Architecture Review em 15/12/2026. O primeiro incremento
+foi integrado à `main` pelo [PR #34](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/34)
+no merge [`5330b9a`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/5330b9abb0ab6840f796aa417ebb787da5d3eddd).
+A CI desse push produziu os dois bootJARs com retenção de sete dias.
+Foram conferidos os digests dos ZIPs e dos JARs, o SHA Git, o digest
+do JDK, o ID de execução e a tentativa 1.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49627751353)
 
-O segundo incremento prevê empacotar essas saídas no GHCR depois de validar
-origem e integridade. Até esse corte, a publicação usa o build Docker a partir
-do código-fonte.
+O segundo incremento está em Code Review na branch
+`feat/consumo-artefatos-ci-ghcr`. O workflow valida a tentativa e o
+artefato de cada aplicação e empacota o bootJAR em contexto isolado
+com os Dockerfiles existentes. Os dois artefatos do PR #34 foram aceitos
+pela rotina de consumo em um ensaio local com respostas de API simuladas.
+O Buildx empacotou os dois JARs sem executar Gradle e a conferência de
+`/app/app.jar` confirmou os dois hashes. O push das imagens desse segundo incremento
+fica condicionado à integração e à CI de push na `main`.
+[Guia de Continuous Delivery](continuous-delivery.md#autorização-e-permissões)
 
 ## Evoluções previstas
 

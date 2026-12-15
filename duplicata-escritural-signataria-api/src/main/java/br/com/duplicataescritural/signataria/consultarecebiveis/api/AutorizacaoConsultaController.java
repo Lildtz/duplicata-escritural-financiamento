@@ -2,7 +2,6 @@ package br.com.duplicataescritural.signataria.consultarecebiveis.api;
 
 import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
 import java.net.URI;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.List;
@@ -10,6 +9,7 @@ import java.util.Set;
 
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ParametrosConsultaInvalidos;
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ServicoAutorizacaoConsulta;
+import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ServicoAutorizacaoConsulta.AutorizacaoAvaliada;
 import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.AutorizacaoConsulta;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
@@ -56,12 +56,10 @@ import org.springframework.web.server.ResponseStatusException;
         @ApiResponse(responseCode = "503", ref = "#/components/responses/IndisponibilidadeAutorizacao")})
 public class AutorizacaoConsultaController {
     private final ServicoAutorizacaoConsulta servico;
-    private final Clock relogio;
     private final Observabilidade observabilidade;
 
-    public AutorizacaoConsultaController(ServicoAutorizacaoConsulta servico, Clock relogio, Observabilidade observabilidade) {
+    public AutorizacaoConsultaController(ServicoAutorizacaoConsulta servico, Observabilidade observabilidade) {
         this.servico = servico;
-        this.relogio = relogio;
         this.observabilidade = observabilidade;
     }
 
@@ -169,9 +167,10 @@ public class AutorizacaoConsultaController {
         return ResponseEntity.noContent().build();
     }
 
-    private RespostaAutorizacao resposta(AutorizacaoConsulta autorizacao) {
+    private RespostaAutorizacao resposta(AutorizacaoAvaliada avaliada) {
+        var autorizacao = avaliada.autorizacao();
         return new RespostaAutorizacao(autorizacao.id(), autorizacao.financiadorId(), autorizacao.cnpjSacador().valor(),
-                autorizacao.estado(), autorizacao.vigente(relogio.instant()), autorizacao.solicitadaEm(),
+                autorizacao.estado(), avaliada.vigente(), autorizacao.solicitadaEm(),
                 autorizacao.inicioVigencia(), autorizacao.fimVigencia(), autorizacao.decididaEm(),
                 autorizacao.revogadaEm(), autorizacao.revogadoPor());
     }

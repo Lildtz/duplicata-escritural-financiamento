@@ -950,7 +950,7 @@ descartáveis. A cobertura inclui expiração durante a espera pelo lock,
 fencing, republicação após falha da fonte temporal no pós-ACK, retenção
 e idade das pendências.
 
-O incremento 3, em revisão na mesma branch, usa a fonte PostgreSQL em
+O incremento 3, aprovado em Code Review na mesma branch, usa a fonte PostgreSQL em
 Opt-in, Opt-out e Agenda. Recebimento e manifestação mantêm a referência
 original, e efetivação, autorização e revalidações observam o tempo após
 os locks aplicáveis. A referência da fotografia é única por tentativa.
@@ -963,10 +963,20 @@ PostgreSQL real e relógio local divergente, a validação HTTP cobriu
 expiração durante espera pelo lock, estado `VENCIDO` e revogação após
 Opt-out. A suíte também verificou fencing e rollback da materialização.
 
+O incremento 4, em revisão na mesma branch, usa a fonte PostgreSQL na
+solicitação, decisão, revogação, autorização por página e projeção do
+campo `vigente` do contrato legado. O `Clock` da JVM na Signatária
+fornece apenas horários informativos dos metadados HTTP da Agenda.
+[Autorização e consulta legadas](autorizacao-consulta.md)
+
+A compilação e os 50 testes focados da autorização legada passaram.
+Com PostgreSQL real, a validação cobriu limites de vigência, espera por
+locks na decisão e na revogação, revalidação por página, relógio local
+divergente e falha SQL injetada na fonte temporal.
+
 Os cortes de Escrituração com Outbox e de Opt-in com Opt-out e Agenda
-seguem o ADR 0010. A autorização legada, inclusive o campo `vigente`,
-fica para o incremento 4. A separação de API e Worker depende da
-validação integral da autoridade temporal.
+seguem o ADR 0010. A separação de API e Worker permanece planejada e
+tem aceite operacional próprio.
 
 ## Evoluções previstas
 

@@ -182,13 +182,15 @@ class ReinicioAutorizacaoTests {
             assertThat(iudsHistoricos).doesNotHaveDuplicates().allSatisfy(iud -> assertThat(iud).matches("0[0-9]{19}"));
 
             var autorizacao = contexto.getBean(ServicoAutorizacaoConsulta.class);
-            var persistida = autorizacao.consultar(financiador, idAutorizacao);
+            var avaliacao = autorizacao.consultar(financiador, idAutorizacao);
+            var persistida = avaliacao.autorizacao();
             assertThat(persistida.estado()).isEqualTo(AutorizacaoConsulta.Estado.ATIVA);
             assertThat(persistida.decididaEm()).isEqualTo(decidida);
-            assertThat(persistida.vigente(AGORA)).isTrue();
+            assertThat(avaliacao.vigente()).isTrue();
             assertThat(autorizacao.solicitar(financiador, chave, new Cnpj("11.222.333/0001-81"), fim).id())
                     .isEqualTo(idAutorizacao);
-            assertThat(autorizacao.consultar(financiador, idRevogada).estado()).isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
+            assertThat(autorizacao.consultar(financiador, idRevogada).autorizacao().estado())
+                    .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
             assertThat(autorizacao.consultarDuplicatas(financiador, idAutorizacao, 0, 10).duplicatas().getContent())
                     .singleElement().satisfies(item -> assertThat(item.idDuplicata()).isEqualTo(idNumerico));
             autorizacao.revogar(financiador, idAutorizacao);
@@ -218,7 +220,8 @@ class ReinicioAutorizacaoTests {
                     .extracting(Duplicata::id, Duplicata::iud)
                     .containsExactlyInAnyOrder(tuple(idNumerico, iudsHistoricos.get(0)),
                             tuple(idAlfanumerico, iudsHistoricos.get(1)), tuple(idNova, iudNova));
-            assertThat(reiniciado.getBean(ServicoAutorizacaoConsulta.class).consultar(financiador, idAutorizacao).estado())
+            assertThat(reiniciado.getBean(ServicoAutorizacaoConsulta.class)
+                    .consultar(financiador, idAutorizacao).autorizacao().estado())
                     .isEqualTo(AutorizacaoConsulta.Estado.REVOGADA);
         }
     }

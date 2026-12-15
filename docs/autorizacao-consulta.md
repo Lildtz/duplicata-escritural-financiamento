@@ -115,11 +115,18 @@ O DELETE registra revogação; não remove a linha e não aceita identidade pelo
 não cria estado EXPIRADA e não exige agendamento. Repetir aprovação não renova
 vigência. Nova autorização exige outro POST com nova chave.
 
+O GET usa um instante do PostgreSQL para projetar `vigente`. A resposta
+da decisão projeta o mesmo campo com o instante usado para decidir após
+o lock, na transação da operação. O POST conserva a representação
+original de recebimento, inclusive `vigente: false`.
+
 Decisão e revogação fazem leitura JPA com `PESSIMISTIC_WRITE`, restrita ao
 participante autenticado, dentro da mesma transação. Se aprovação vencer o lock,
 a revogação subsequente encontra ATIVA e revoga. Se revogação vencer, a aprovação
 recebe 409. Em ambos os casos, ambas confirmadas as operações possíveis, o estado
-final é REVOGADA. Relógios das instâncias precisam estar sincronizados.
+final é REVOGADA. As duas operações capturam `clock_timestamp()` após
+a aquisição do lock e usam precisão de microssegundos.
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 ## Persistência e idempotência
 
@@ -136,6 +143,10 @@ Uma consulta nativa `INSERT ... ON CONFLICT DO NOTHING` no repositório Spring D
 evita abortar a transação na disputa. A leitura subsequente em READ COMMITTED
 compara o vencedor. As demais operações usam JPA. Não há lock em memória ou retry
 automático. Transações possuem timeout de 10 segundos.
+
+A nova solicitação captura a hora do PostgreSQL na transação de
+admissão. Uma repetição da chave com o mesmo conteúdo retorna o recibo
+persistido, mesmo quando o fim da vigência já passou.
 
 Rotação de credencial preserva o escopo. Chaves novas são solicitações independentes;
 podem existir autorizações distintas para o mesmo par Sacador/Financiador.
@@ -160,10 +171,16 @@ sem SQL, tabelas, payload ou stack trace. Falhas de autenticação preservam as
 respostas de segurança existentes. 503 ou timeout não comprovam ausência de commit;
 reenvie o POST com a mesma chave e conteúdo.
 
-Testes cobrem HTTP real, papéis, isolamento, estados, relógio controlável,
+Falha na leitura do tempo interrompe a decisão ou a consulta que
+depende da vigência. O tratamento de persistência existente classifica
+indisponibilidade transitória como HTTP 503.
+
+Testes cobrem HTTP real, papéis, isolamento, estados, fonte temporal controlável,
 normalização, disputas de POST e aprovação/revogação, constraints, migração V2→V3
 com checksums e dados preservados e encerramento/reabertura do contexto Spring.
-PostgreSQL é descartável via Testcontainers; não se usa o banco persistente local.
+Os testes com PostgreSQL descartável via Testcontainers também cobrem
+relógio local divergente, expiração durante espera por lock e falha de
+leitura da fonte temporal.
 
 ```powershell
 .\gradlew.bat clean build
@@ -207,7 +224,8 @@ sem equivalência com IUD. Não são expostos JSONB, documento fiscal, endereço
 dados de processamento ou informações cadastrais adicionais.
 
 O serviço de aplicação valida a identidade tipada de Financiador local, busca
-a autorização por ID **e beneficiário** e reavalia `vigente` com o Clock injetado.
+a autorização por ID **e beneficiário** e reavalia a vigência na mesma
+transação com um instante da fonte PostgreSQL.
 Sacador não pode assumir o papel de Financiador, mesmo tendo o mesmo UUID.
 O intervalo é `inicioVigencia <= agora < fimVigencia`, somente no estado ATIVA.
 

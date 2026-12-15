@@ -71,6 +71,10 @@ deve considerar a diferença entre início de transação e instante de
 decisão após locks. Uma alteração temporal nos demais módulos requer
 revisão própria.
 
+O [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)
+complementa esta política para múltiplas JVMs e preserva as regras de
+precisão e os prazos persistidos.
+
 [Fluxo atual da Escrituração](../processamento-assincrono-escrituracao.md) ·
 [Aceite e evidências da correção](../roadmap.md#correção-temporal-da-escrituração) ·
 [ADR 0003](0003-consolidacao-papeis-signataria.md) ·

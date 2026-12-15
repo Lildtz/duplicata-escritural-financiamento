@@ -111,6 +111,74 @@ O expurgo remove apenas publicações já marcadas e fora da janela de
 retenção. Para retomar a publicação, inicie o broker com o mesmo volume.
 [Processamento e limites](../../docs/processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
+## Corte e rollback da autoridade temporal
+
+Planeje uma janela com a Signatária parada entre as revisões. Troque
+Escrituração e Outbox juntas, incluindo admissão, varredura, consumidor
+Kafka, relay, confirmação e retenção. Troque Opt-in, Opt-out e Agenda
+juntos pela dependência da mesma concessão. No executável atual,
+a troca inclui também as APIs de autorização legada.
+[ADR 0010](../../docs/adr/0010-autoridade-temporal-distribuida-da-signataria.md)
+
+1. Registre os artefatos atual e anterior, o schema Flyway, a configuração
+   de habilitação dos processamentos, o grupo Kafka, os offsets e os
+   totais de comandos pendentes, reservas e eventos da Outbox. Confirme
+   que o artefato de retorno aceita o schema e os registros da candidata.
+2. Suspenda novas requisições e consultas que dependem de vigência.
+   Drene as requisições e transações em curso e encerre os agendadores,
+   o relay e os consumidores. Confirme que não restam instâncias nem
+   sessões da revisão anterior ou membros ativos do grupo dessa revisão.
+   Registre fora do banco a última amostra confiável do relógio do
+   primário após a drenagem.
+3. Confira o primário no mesmo endereço de conexão que a Signatária
+   usará e valide seu relógio conforme a seção abaixo. Ative apenas a
+   revisão de destino, usando o mesmo PostgreSQL, o mesmo Kafka e o mesmo
+   grupo de consumo. Mantenha o ingresso suspenso até verificar saúde,
+   avanço das filas, diminuição das pendências e o comportamento das
+   consultas com autorização vigente e revogada.
+4. Deixe a recuperação normal retomar comandos pendentes, tentativas
+   agendadas e reservas à medida que expiram. Preserve tokens, contadores
+   de tentativa, prazos e offsets. Um evento com ACK sem confirmação no
+   banco pode ser republicado com o mesmo identificador. Se a recuperação
+   deixar de avançar, investigue a fonte temporal, a fila e os limites da
+   política antes de reabrir o ingresso.
+
+Para rollback, repita a drenagem antes de iniciar o artefato anterior.
+Preserve o banco, o broker e os offsets que receberam operações na
+candidata. Confirme que os relógios de **todas** as JVMs de destino estão
+sincronizados com a referência de tempo e que nenhum ficou atrás do
+último marco confiável da autoridade que gravou os dados. Se o schema
+ou os dados exigirem conversão, ou se houver dúvida sobre o relógio,
+mantenha o ingresso suspenso e avalie a recuperação antes da retomada.
+
+### Sincronização e regressão do relógio do primário
+
+Antes do corte, após troca de primário e após alerta de desvio, confira
+o serviço de sincronização dos hosts do primário e das réplicas com a
+referência de tempo confiável do ambiente. Na conexão usada pela
+Signatária, colete amostras sucessivas em UTC.
+
+```sql
+SELECT NOT pg_is_in_recovery() AS fora_de_recuperacao,
+       clock_timestamp() AT TIME ZONE 'UTC' AS instante_utc;
+```
+
+Confirme também que o endereço aponta para o primário autorizado.
+As amostras devem avançar, respeitar a tolerância de desvio do ambiente
+e alcançar o último marco confiável. A comparação entre amostras
+detecta regressão observada. A comparação com a referência externa
+detecta desvio que uma sequência crescente pode ocultar.
+
+Se o tempo recuar, avançar fora da tolerância ou perder a referência
+confiável, suspenda as decisões afetadas, incluindo leitores de vigência
+e retenção. Registre o intervalo de exposição e verifique reservas,
+retentativas, publicações, expurgos e autorizações afetadas. O fencing
+bloqueia tentativas substituídas. O relógio civil ainda pode antecipar ou
+atrasar a expiração. Retome após estabilizar a sincronização, reconciliar
+os efeitos observados e conferir o marco. Preserve os instantes
+persistidos. [Funções temporais do PostgreSQL](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT) ·
+[Estado de recuperação do PostgreSQL](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-RECOVERY-INFO)
+
 ## Validação vertical Banco DUP–Signatária (Entrega 3.4)
 
 Com Java 21 e Docker disponíveis, execute na raiz:

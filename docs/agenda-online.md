@@ -94,9 +94,9 @@ confere o CNPJ completo do Sacador. A operação pelo Opt-in original
 preserva também o UUID do Sacador. Cada decisão protegida consulta o
 cadastro atual pela Escrituração, na mesma transação, e exige que o
 Sacador exista, corresponda ao UUID e ao CNPJ completo do Opt-in e esteja
-habilitado. Depois da aquisição do lock, `OptIn.autoriza()` decide com o
-relógio da aplicação truncado a microssegundos. A vigência inclui o início
-e exclui o fim.
+habilitado. Depois da aquisição do lock, `OptIn.autoriza()` decide com
+uma amostra de `clock_timestamp()` do PostgreSQL em microssegundos. A
+vigência inclui o início e exclui o fim.
 
 O chamador mantém a mesma transação durante a operação protegida. Na
 admissão, a aplicação captura o recebimento antes de buscar o lock,
@@ -106,7 +106,10 @@ materialização, o ponto final de decisão fica após inserir os itens e
 antes de concluir, ainda sob o lock. Uma operação
 admitida na vigência pode confirmar fisicamente depois dela. O instante
 de decisão não é o instante físico do commit. Cada leitura de dados
-protegidos revalida a concessão original, inclusive a cada página.
+protegidos revalida a concessão original, inclusive a cada página. Os
+horários dos metadados HTTP servem à resposta. A vigência e a referência
+dos recebíveis são determinadas na transação autorizada.
+[ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 A ordem é linha do processamento, quando existente, linha do Opt-in e
 então as leituras ou escritas do resultado. Consultas que usam múltiplos
@@ -205,9 +208,9 @@ ciclo seguinte.
 - **Execução.** A segunda transação bloqueia o processamento, verifica
   estado, token, tentativa e vigência da reserva, registra o início e
   busca autorização pelo Opt-in original. Após a espera pelo lock
-  compartilhado, revalida a reserva. Cada tentativa captura uma única
-  `referenciaRecebiveisEm` para a projeção e para avaliar todos os
-  candidatos. A transação classifica os itens, grava o lote, marca
+  compartilhado, revalida a reserva. Cada tentativa captura do PostgreSQL
+  uma única `referenciaRecebiveisEm` para a projeção e para avaliar todos
+  os candidatos. A transação classifica os itens, grava o lote, marca
   `materializadaEm`, revalida autorização e reserva e confirma
   `CONCLUIDO` com a fotografia. O executor verifica o prazo novamente
   após a operação de conclusão e antes do retorno da transação.

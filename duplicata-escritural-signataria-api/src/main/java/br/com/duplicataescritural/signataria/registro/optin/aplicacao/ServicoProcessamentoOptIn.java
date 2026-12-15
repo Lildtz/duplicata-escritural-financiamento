@@ -3,7 +3,6 @@ package br.com.duplicataescritural.signataria.registro.optin.aplicacao;
 import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +31,7 @@ import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persi
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.ParticipanteAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -58,20 +58,20 @@ public class ServicoProcessamentoOptIn {
     private final FonteAnuenciaOptIn anuencias;
     private final FonteImpedimentoOptOut impedimentos;
     private final PoliticaProcessamentoOptIn politica;
-    private final Clock relogio;
+    private final FonteTempoOperacional tempo;
     private final TransactionTemplate transacao;
 
     public ServicoProcessamentoOptIn(RepositorioProcessamentoOptIn processamentos, RepositorioOptIn optIns,
             SacadorRepository sacadores, FonteAnuenciaOptIn anuencias, FonteImpedimentoOptOut impedimentos,
             PoliticaProcessamentoOptIn politica,
-            Clock relogio, PlatformTransactionManager transactionManager) {
+            FonteTempoOperacional tempo, PlatformTransactionManager transactionManager) {
         this.processamentos = processamentos;
         this.optIns = optIns;
         this.sacadores = sacadores;
         this.anuencias = anuencias;
         this.impedimentos = impedimentos;
         this.politica = politica;
-        this.relogio = relogio;
+        this.tempo = tempo;
         this.transacao = new TransactionTemplate(transactionManager);
         transacao.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         transacao.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -94,8 +94,8 @@ public class ServicoProcessamentoOptIn {
         var financiador = new Financiador(identidade.id(), identidade.documento());
         var parametrosNormalizados = new ParametrosOptIn(parametros.abrangencia(),
                 parametros.inicioVigencia().truncatedTo(ChronoUnit.MICROS), parametros.fimVigencia().truncatedTo(ChronoUnit.MICROS));
-        var recebidoEm = agora();
         return transacao.execute(status -> {
+            var recebidoEm = agora();
             var sacador = sacadores.findByCnpj(cnpjSacador).filter(cadastro -> cadastro.habilitado())
                     .orElseThrow(() -> optInIndisponivel());
             var informe = new DadosOptIn(financiador, new Sacador(sacador.id(), sacador.cnpj()),
@@ -139,8 +139,8 @@ public class ServicoProcessamentoOptIn {
         if (optInId == null && referencia == null) {
             throw new IllegalArgumentException("Identidade do Opt-in obrigatória");
         }
-        var recebidoEm = agora();
         return transacao.execute(status -> {
+            var recebidoEm = agora();
             var optIn = (referencia == null ? optIns.buscarPorId(optInId) : buscarOptInParaAlteracao(ator, referencia, tipo))
                     .orElseThrow(ServicoProcessamentoOptIn::optInIndisponivel).optIn();
             var dados = optIn.dados();
@@ -419,7 +419,7 @@ public class ServicoProcessamentoOptIn {
     }
 
     private Instant agora() {
-        return relogio.instant().truncatedTo(ChronoUnit.MICROS);
+        return tempo.agora().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static void registrarAposCommit(String evento, Tipo tipo, UUID id, int tentativa, Diagnostico diagnostico) {

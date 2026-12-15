@@ -11,6 +11,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -33,12 +34,14 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.springframework.security.access.AccessDeniedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -49,6 +52,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -58,6 +63,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @Testcontainers
 @ActiveProfiles("local")
@@ -80,6 +86,7 @@ class AutorizacaoConsultaHttpTests {
     @Autowired Environment ambiente;
     @Autowired RelogioControlavel relogio;
     @Autowired ServicoAutorizacaoConsulta servico;
+    @Autowired PlatformTransactionManager transacoes;
 
     @DynamicPropertySource
     static void credenciais(DynamicPropertyRegistry propriedades) {
@@ -99,6 +106,7 @@ class AutorizacaoConsultaHttpTests {
     @BeforeEach
     void preparar() {
         relogio.instante.set(AGORA);
+        relogio.modo.set(ModoTempo.CONTROLADO);
         jdbc.sql("DELETE FROM escrituradora.autorizacao_consulta").update();
         jdbc.sql("DELETE FROM escrituradora.processamento_escrituracao").update();
         jdbc.sql("DELETE FROM escrituradora.duplicata").update();
@@ -188,16 +196,137 @@ class AutorizacaoConsultaHttpTests {
         assertThat(enviar(2, "GET", ativa + "/duplicatas", null, null).statusCode()).isEqualTo(200);
         relogio.instante.set(AGORA.minusNanos(1));
         assertThat(enviar(2, "GET", ativa + "/duplicatas", null, null).statusCode()).isEqualTo(403);
+        assertThat(vigente(ativa)).isFalse();
+        relogio.instante.set(AGORA);
+        assertThat(vigente(ativa)).isTrue();
         relogio.instante.set(AGORA.plusSeconds(60).minusNanos(1));
         assertThat(enviar(2, "GET", ativa + "/duplicatas", null, null).statusCode()).isEqualTo(200);
+        assertThat(vigente(ativa)).isTrue();
         relogio.instante.set(AGORA.plusSeconds(60));
         assertThat(enviar(2, "GET", ativa + "/duplicatas", null, null).statusCode()).isEqualTo(403);
+        assertThat(vigente(ativa)).isFalse();
         relogio.instante.set(AGORA);
         assertThat(enviar(0, "DELETE", ativa, null, null).statusCode()).isEqualTo(204);
         // O DELETE retornou após commit; todas estas novas consultas precisam observar REVOGADA.
         var posteriores = concorrer(java.util.stream.IntStream.range(0, 4)
                 .<Callable<HttpResponse<String>>>mapToObj(i -> () -> enviar(2, "GET", ativa + "/duplicatas", null, null)).toList());
         assertThat(posteriores).allSatisfy(r -> assertThat(r.statusCode()).isEqualTo(403));
+    }
+
+    @Test
+    void postgresDefineCarimbosERevalidaVigenciaDaPaginaApesarDoRelogioLocal() throws Exception {
+        relogio.modo.set(ModoTempo.POSTGRESQL);
+        relogio.instante.set(Instant.EPOCH);
+        var antesDaSolicitacao = agoraBanco().toInstant();
+        var dados = entrada().put("fimVigencia", antesDaSolicitacao.plusSeconds(3_600).toString());
+        var recebimento = enviar(2, "POST", BASE, dados, "fonte-postgresql");
+        assertThat(recebimento.statusCode()).isEqualTo(201);
+        var recebidaEm = Instant.parse(json.readTree(recebimento.body()).path("solicitadaEm").asString());
+        assertThat(recebidaEm).isBetween(antesDaSolicitacao, agoraBanco().toInstant());
+        assertThat(recebidaEm.getNano() % 1_000).isZero();
+        var caminho = recebimento.headers().firstValue("Location").orElseThrow();
+
+        relogio.instante.set(Instant.parse("2100-01-01T00:00:00Z"));
+        var decisao = enviar(0, "PUT", caminho + "/decisao", decisao("APROVAR"), null);
+        assertThat(decisao.statusCode()).isEqualTo(200);
+        var aprovada = json.readTree(decisao.body());
+        var decididaEm = Instant.parse(aprovada.path("decididaEm").asString());
+        assertThat(decididaEm).isBetween(recebidaEm, agoraBanco().toInstant());
+        assertThat(aprovada.path("inicioVigencia").asString()).isEqualTo(decididaEm.toString());
+        assertThat(aprovada.path("vigente").asBoolean()).isTrue();
+        assertThat(vigente(caminho)).isTrue();
+        escriturar(SACADOR_A, "11222333000181", "DUP-1", recebidaEm, "10.00");
+        escriturar(SACADOR_A, "11222333000181", "DUP-2", recebidaEm, "20.00");
+        var primeira = enviar(2, "GET", caminho + "/duplicatas?pagina=0&tamanho=1", null, null);
+        assertThat(primeira.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(primeira.body()).path("temProximaPagina").asBoolean()).isTrue();
+
+        var expiracao = agoraBanco();
+        jdbc.sql("""
+                UPDATE escrituradora.autorizacao_consulta SET fim_vigencia = :fim WHERE chave_idempotencia = :chave
+                """).param("fim", expiracao).param("chave", "fonte-postgresql").update();
+        assertThat(vigente(caminho)).isFalse();
+        assertThat(enviar(2, "GET", caminho + "/duplicatas?pagina=1&tamanho=1", null, null).statusCode()).isEqualTo(403);
+
+        assertThat(enviar(2, "DELETE", caminho, null, null).statusCode()).isEqualTo(204);
+        var revogada = json.readTree(enviar(2, "GET", caminho, null, null).body());
+        assertThat(revogada.path("status").asString()).isEqualTo("REVOGADA");
+        assertThat(Instant.parse(revogada.path("revogadaEm").asString()))
+                .isBetween(expiracao.toInstant(), agoraBanco().toInstant());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void postgresAmostraDecisaoERevogacaoAposAEsperaPeloLock(boolean revogar) throws Exception {
+        relogio.modo.set(ModoTempo.POSTGRESQL);
+        var dados = entrada().put("fimVigencia", agoraBanco().plusHours(1).toInstant().toString());
+        var caminho = solicitar("espera-lock", dados);
+        var id = UUID.fromString(caminho.substring(caminho.lastIndexOf('/') + 1));
+
+        try (var concorrente = Executors.newSingleThreadExecutor()) {
+            var disputa = new TransactionTemplate(transacoes).execute(status -> {
+                jdbc.sql("SELECT id FROM escrituradora.autorizacao_consulta WHERE id = :id FOR UPDATE")
+                        .param("id", id).query(UUID.class).single();
+                var bloqueador = jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
+                var resposta = concorrente.submit(() -> revogar ? enviar(2, "DELETE", caminho, null, null)
+                        : enviar(0, "PUT", caminho + "/decisao", decisao("APROVAR"), null));
+                await().pollInSameThread().atMost(Duration.ofSeconds(5)).until(() -> jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))
+                        )
+                        """).param("pid", bloqueador).query(Boolean.class).single());
+                var marco = agoraBanco();
+                jdbc.sql("UPDATE escrituradora.autorizacao_consulta SET fim_vigencia = :fim WHERE id = :id")
+                        .param("fim", marco).param("id", id).update();
+                return new Disputa(resposta, marco.toInstant());
+            });
+
+            var resposta = disputa.resposta().get(5, TimeUnit.SECONDS);
+            var estado = json.readTree(enviar(2, "GET", caminho, null, null).body());
+            if (revogar) {
+                assertThat(resposta.statusCode()).isEqualTo(204);
+                assertThat(estado.path("status").asString()).isEqualTo("REVOGADA");
+                assertThat(Instant.parse(estado.path("revogadaEm").asString())).isAfterOrEqualTo(disputa.marco());
+            } else {
+                assertThat(resposta.statusCode()).isEqualTo(409);
+                assertThat(json.readTree(resposta.body()).path("codigo").asString()).isEqualTo("AUTORIZACAO_EXPIRADA");
+                assertThat(estado.path("status").asString()).isEqualTo("PENDENTE");
+                assertThat(estado.has("decididaEm")).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void falhaDaFonteTemporalAbortaOperacoesEPreservaRecebimentoIdempotente() throws Exception {
+        relogio.modo.set(ModoTempo.POSTGRESQL);
+        var dados = entrada().put("fimVigencia", agoraBanco().plusHours(1).toInstant().toString());
+        var original = enviar(2, "POST", BASE, dados, "queda-fonte");
+        assertThat(original.statusCode()).isEqualTo(201);
+        var ativa = original.headers().firstValue("Location").orElseThrow();
+        assertThat(enviar(0, "PUT", ativa + "/decisao", decisao("APROVAR"), null).statusCode()).isEqualTo(200);
+        var pendente = solicitar("queda-fonte-pendente", dados);
+        relogio.modo.set(ModoTempo.INDISPONIVEL);
+
+        assertThat(List.of(
+                enviar(2, "POST", BASE, dados, "nova"),
+                enviar(0, "PUT", pendente + "/decisao", decisao("APROVAR"), null),
+                enviar(2, "DELETE", ativa, null, null),
+                enviar(2, "GET", ativa, null, null),
+                enviar(2, "GET", ativa + "/duplicatas", null, null)
+        )).allSatisfy(resposta -> {
+            assertThat(resposta.statusCode()).isEqualTo(503);
+            assertThat(json.readTree(resposta.body()).path("codigo").asString()).isEqualTo("INDISPONIBILIDADE_TEMPORARIA");
+        });
+        var repeticao = enviar(2, "POST", BASE, dados, "queda-fonte");
+        assertThat(repeticao.statusCode()).isEqualTo(201);
+        assertThat(repeticao.body()).isEqualTo(original.body());
+
+        relogio.modo.set(ModoTempo.POSTGRESQL);
+        assertThat(contar()).isEqualTo(2);
+        assertThat(vigente(ativa)).isTrue();
+        var preservada = json.readTree(enviar(2, "GET", pendente, null, null).body());
+        assertThat(preservada.path("status").asString()).isEqualTo("PENDENTE");
+        assertThat(preservada.has("decididaEm")).isFalse();
     }
 
     @Test
@@ -439,9 +568,23 @@ class AutorizacaoConsultaHttpTests {
     }
 
     private String solicitar(String chave) throws Exception {
-        var resposta = enviar(2, "POST", BASE, entrada(), chave);
+        return solicitar(chave, entrada());
+    }
+
+    private String solicitar(String chave, ObjectNode dados) throws Exception {
+        var resposta = enviar(2, "POST", BASE, dados, chave);
         assertThat(resposta.statusCode()).isEqualTo(201);
         return resposta.headers().firstValue("Location").orElseThrow();
+    }
+
+    private boolean vigente(String caminho) throws Exception {
+        var resposta = enviar(2, "GET", caminho, null, null);
+        assertThat(resposta.statusCode()).isEqualTo(200);
+        return json.readTree(resposta.body()).path("vigente").asBoolean();
+    }
+
+    private OffsetDateTime agoraBanco() {
+        return jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single();
     }
 
     private ObjectNode entrada() {
@@ -505,10 +648,33 @@ class AutorizacaoConsultaHttpTests {
     @TestConfiguration(proxyBeanMethods = false)
     static class ConfiguracaoRelogio {
         @Bean @Primary RelogioControlavel relogioControlavel() { return new RelogioControlavel(); }
+
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(RelogioControlavel relogio, JdbcClient jdbc,
+                @Qualifier("fonteTempoPostgresql") FonteTempoOperacional postgres) {
+            return () -> switch (relogio.modo.get()) {
+                case CONTROLADO -> relogio.instant();
+                case POSTGRESQL -> postgres.agora();
+                case INDISPONIVEL -> {
+                    jdbc.sql("""
+                            DO $$ BEGIN
+                                RAISE EXCEPTION 'Falha temporal de teste' USING ERRCODE = '40001';
+                            END $$
+                            """).update();
+                    throw new AssertionError("A leitura temporal deveria falhar");
+                }
+            };
+        }
     }
+
+    private record Disputa(Future<HttpResponse<String>> resposta, Instant marco) { }
+
+    private enum ModoTempo { CONTROLADO, POSTGRESQL, INDISPONIVEL }
 
     static final class RelogioControlavel extends Clock {
         final AtomicReference<Instant> instante = new AtomicReference<>(AGORA);
+        final AtomicReference<ModoTempo> modo = new AtomicReference<>(ModoTempo.CONTROLADO);
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
         @Override public Clock withZone(ZoneId zone) { return Clock.fixed(instant(), zone); }
         @Override public Instant instant() { return instante.get(); }

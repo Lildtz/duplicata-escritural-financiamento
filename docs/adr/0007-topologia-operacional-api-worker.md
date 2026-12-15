@@ -68,6 +68,10 @@ exclusivo. A separação de processos só é aceitável se preservar essa
 coordenação e as transações locais. Uma projeção alimentada por eventos
 não substitui a autorização.
 
+A separação operacional também depende da validação integral da
+autoridade temporal da Signatária, com o corte coordenado definido no
+[ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md).
+
 API e Worker em processos separados são papéis de um mesmo sistema
 enquanto compartilham schema e regras de evolução. A extração de JARs
 e a decomposição por capacidades exigem aprovação própria após

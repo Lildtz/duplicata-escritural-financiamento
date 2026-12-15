@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -198,6 +199,12 @@ class OptInRdeAgendadorHttpTests {
         @ServiceConnection
         PostgreSQLContainer postgres() {
             return new PostgreSQLContainer("postgres:18-alpine");
+        }
+
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio) {
+            return relogio::instant;
         }
 
         @Bean

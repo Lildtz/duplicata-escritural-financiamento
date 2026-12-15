@@ -1,7 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia;
 
 import java.sql.SQLException;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -17,6 +16,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.Duplicata;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Sacador;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -216,8 +216,8 @@ class PersistenciaEscrituracaoTests {
     static class RelogioTeste {
         @Bean
         @Primary
-        Clock relogioFixo() {
-            return Clock.fixed(ADMISSAO_LEGADA, ZoneOffset.UTC);
+        FonteTempoOperacional tempoFixo() {
+            return () -> ADMISSAO_LEGADA;
         }
     }
 }

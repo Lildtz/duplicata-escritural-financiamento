@@ -40,6 +40,7 @@ import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persi
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
+import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -240,7 +241,7 @@ class ProcessamentoInformeOptInTests {
     @Test
     void duasInstanciasDisputandoComandoObtemUmaSoReserva() throws Exception {
         var id = informar("anuencia-valida");
-        var outraInstancia = new ServicoProcessamentoOptIn(processamentos, optIns, sacadores, anuencias, impedimentos, politica, RELOGIO,
+        var outraInstancia = new ServicoProcessamentoOptIn(processamentos, optIns, sacadores, anuencias, impedimentos, politica, RELOGIO::instant,
                 transactionManager);
         var largada = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -994,7 +995,7 @@ class ProcessamentoInformeOptInTests {
     private ServicoProcessamentoOptIn worker(RepositorioOptIn repositorio, RepositorioProcessamentoOptIn fila,
             FonteAnuenciaOptIn fonteAnuencia, FonteImpedimentoOptOut fonteImpedimento) {
         return new ServicoProcessamentoOptIn(fila, repositorio, sacadores, fonteAnuencia, fonteImpedimento, politica,
-                RELOGIO, transactionManager);
+                RELOGIO::instant, transactionManager);
     }
 
     private UUID criarPendente() {
@@ -1113,6 +1114,12 @@ class ProcessamentoInformeOptInTests {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class ConfiguracaoRelogio {
+        @Bean
+        @Primary
+        FonteTempoOperacional tempoControlavel(Clock relogio) {
+            return relogio::instant;
+        }
+
         @Bean
         @Primary
         Clock relogioInformeTeste() {

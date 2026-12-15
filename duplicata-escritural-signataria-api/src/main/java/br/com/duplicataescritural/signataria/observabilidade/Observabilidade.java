@@ -4,6 +4,7 @@ import java.util.function.Supplier;
 
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ParametrosConsultaInvalidos;
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.RecursoConsultaNaoEncontrado;
+import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ServicoAutorizacaoConsulta.AutorizacaoAvaliada;
 import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.ConflitoAutorizacao;
 import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.AutorizacaoConsulta;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ConflitoIdempotencia;
@@ -42,7 +43,11 @@ public class Observabilidade {
         try (var scope = observacao.openScope()) {
             try {
                 T retorno = chamada.get();
-                if (retorno instanceof AutorizacaoConsulta autorizacao) estadoAutorizacao = autorizacao.estado().name();
+                if (retorno instanceof AutorizacaoConsulta autorizacao) {
+                    estadoAutorizacao = autorizacao.estado().name();
+                } else if (retorno instanceof AutorizacaoAvaliada avaliada) {
+                    estadoAutorizacao = avaliada.autorizacao().estado().name();
+                }
                 return retorno;
             } catch (RuntimeException falha) {
                 motivo = motivo(falha);

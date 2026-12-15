@@ -91,7 +91,7 @@ monitoramento já configurado.
 | Métrica Micrometer | Leitura |
 | --- | --- |
 | `signataria.escrituracao.outbox.pendentes` | Quantidade sem marcação de publicação, amostrada no início do ciclo do relay. |
-| `signataria.escrituracao.outbox.idade_pendente_segundos` | Idade, em segundos, da pendência mais antiga na última amostra. |
+| `signataria.escrituracao.outbox.idade_pendente_segundos` | Idade, em segundos, da pendência mais antiga em relação à hora do PostgreSQL na última amostra. Vale zero quando a Outbox está sem pendências. |
 | `signataria.escrituracao.outbox.publicacao` | Contador com `resultado` igual a `publicado`, `reserva_obsoleta` ou `falha`. |
 | `signataria.escrituracao.kafka.consumo` | Contador com `resultado` igual a `confirmavel`, `dlt` ou `reentrega`. `confirmavel` registra o resultado do processamento antes da confirmação do offset pelo container. |
 

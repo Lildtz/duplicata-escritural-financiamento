@@ -763,7 +763,7 @@ O aceite da publicação preserva as pendências `HIGH` do ensaio local.
 
 ## Paralelismo Gradle na CI
 
-O primeiro incremento aprovado em Architecture Review acrescenta
+O incremento integrado pelo PR #39 acrescentou
 `--parallel --max-workers=2` ao build completo do check **Build e testes**.
 Cada tarefa `Test` continua usando um fork, com execução serial dentro da suíte.
 O `clean`, o cache básico e a etapa PromQL continuam no workflow. Os dois
@@ -777,8 +777,8 @@ Worker usa um broker Kafka próprio com endereço fornecido pelo Testcontainers.
 Os serviços HTTP e o receptor OTLP usam portas efêmeras. Os JARs da Signatária
 são entradas da fixture, e arquivos temporários ficam separados por teste. Os
 testes de recusa de conexão e de rotas de métricas têm uma janela residual de
-reuso de porta entre o fechamento do socket de reserva e a verificação. Os
-relatórios do runner hospedado devem confirmar a estabilidade sob sobreposição.
+reuso de porta entre o fechamento do socket de reserva e a verificação. As
+execuções de aceite passaram com sobreposição das suítes.
 
 ### Decisão sobre a topologia da CI
 
@@ -824,14 +824,69 @@ e entre os modos. A validação local também passou no PromQL, no actionlint
 A memória foi amostrada a cada segundo. O pico do contêiner do build inclui
 as JVMs filhas e exclui os contêineres irmãos do Testcontainers. Houve maior
 consumo de memória em paralelo, sem falhas por falta de memória no ensaio.
-Um par local, com ordem fixa e cache de dependências aquecido, serve como
-validação inicial. O aceite de desempenho e estabilidade depende do check
-**Build e testes** no futuro PR. Comparar tempos do check e da etapa Gradle
-com a mesma condição de cache, usando o
-[PR #38 com cache restaurado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49827618061)
-como referência de PR. O critério é reduzir ao menos 30s e 10% no tempo do
-check, preservar todos os testes e confirmar margem de recursos. A conferência
-de proveniência no GHCR depende da futura CI autorizada de push na `main`.
+O par local tem ordem fixa e cache de dependências aquecido. As medições do
+runner hospedado e a conferência de proveniência estão registradas abaixo.
+
+### Aceite operacional e encerramento
+
+O mantenedor aprovou o aceite operacional e encerrou a otimização da CI com
+o [PR #39](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/39),
+integrado pelo [Merge Commit `360cddd`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/360cddd4182f675c87a21cd55b99730c5a7db427).
+O check **Build e testes** superou a meta de 30s e 10% nas comparações de PR e
+de push na `main`. Cada comparação usa a mesma chave de cache restaurada,
+imagem Ubuntu e JDK entre controle e candidato.
+
+| Execução | PR #38 | PR #39 | Redução do check | Etapa Gradle, #38 → #39 |
+| --- | ---: | ---: | ---: | ---: |
+| PR | [4m30s](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49827618061/job/153526746150) | [3m20s](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49850754371/job/153609036811) | 70s (25,9%) | 4m00s → 3m00s |
+| Push na `main` | [4m49s](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49829771994/job/153534307968) | [3m31s](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/job/153618624052) | 78s (27,0%) | 4m01s → 2m57s |
+
+As duas execuções do #39 passaram na primeira tentativa com os mesmos
+1.177 casos Java dos respectivos baselines e com PromQL aprovado. O tempo
+total da CI pós-merge caiu de 4m53s para 3m34s. Cada comparação cobre um par
+de execuções hospedadas, sujeito à variação natural do runner. Os logs
+mostraram sobreposição sem falhas observadas de contenção. A CI carece de
+amostras de pico de CPU e memória para quantificar a margem de recursos.
+[JUnit do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49850754371/artifacts/17024279568) ·
+[JUnit pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/artifacts/17024788050)
+
+A [publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49854220893)
+concluiu em 1m37s, ante [1m35s no #38](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49830879545).
+Foram conferidos os SHA-256 dos ZIPs e JARs, os manifestos de origem e o digest
+do JDK. Os três registros confirmam a tentativa 1 da CI `49853410560` de
+push na `main` para o SHA `360cddd4182f675c87a21cd55b99730c5a7db427`.
+O publicador verificou o JAR empacotado, e os digests conferidos no GHCR
+coincidiram com os registros e as configurações das imagens analisadas pelo
+Trivy, com zero achados `CRITICAL`. API e Worker formam o par da mesma
+revisão e tentativa, conforme os ADRs 0007 e 0011.
+
+| Imagem em `ghcr.io/lildtz` | Digest OCI confirmado | BootJAR da CI | Registro de publicação |
+| --- | --- | --- | --- |
+| `duplicata-escritural-financiamento-api` | `sha256:5d4b3166e45e678bd447680d3716eb5e71c982a16377a80fa3e50329c6979e88` | [17024808196](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/artifacts/17024808196) | [17025538246](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49854220893/artifacts/17025538246) |
+| `duplicata-escritural-signataria-api` | `sha256:06706d25574a6b7345286d2e2874594759b3e624824878d9f7977d38e649b08f` | [17026146862](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/artifacts/17026146862) | [17025068022](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49854220893/artifacts/17025068022) |
+| `duplicata-escritural-signataria-worker` | `sha256:109ed5a15d32980a4dc8ea28d23c26890e7053d8292243cc9096069982cadf29` | [17025457289](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/artifacts/17025457289) | [17024433836](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49854220893/artifacts/17024433836) |
+
+### Alternativas avaliadas
+
+- **Subida simultânea da API e do Worker na fixture vertical.** A candidata
+  experimental reduziu a soma de três bootstraps locais de 62,6s para 52,5s
+  (16,1%). A CPU acumulada aproximada nas janelas subiu de 163 para 260
+  CPU-s. Os quatro novos testes somaram 24,9s em Linux e 29,1s em Windows
+  quando executados isoladamente. O Code Review encerrou a candidata sem
+  integração devido ao custo de CPU, à complexidade e à falta de ganho
+  comprovado no caminho crítico. O ensaio usou ordem fixa e reutilizou o
+  build entre braços, o que limita a comparação de memória. Patch e
+  evidências experimentais foram preservados localmente.
+- **Espera de expiração.** No pós-merge do #39, o teste de expiração real
+  durou 30,1s. A suíte da Signatária API liberou o slot para o Worker cerca
+  de 19s antes do fim da suíte do Banco DUP, e o Worker terminou por último.
+  Nesse agendamento, ganhar até 19s no Banco DUP não antecipa o Worker.
+  Preservou-se a prova de expiração real.
+- **Outros ajustes.** O cache básico já teve hit nas comparações. A retirada
+  de `clean` e o cache de saídas Gradle ficaram sem economia medida.
+  PromQL levou cerca de 2s no pós-merge do #39. A divisão em jobs e forks
+  adicionais ficaram sem evidência de ganho que compense o custo de recursos
+  e operações adicionais.
 
 ## 4.5.3 — Deployment remoto postergado
 

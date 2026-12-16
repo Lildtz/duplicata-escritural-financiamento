@@ -50,7 +50,7 @@ flowchart TB
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
         worker["Signatária Worker<br/>Spring Boot · agendadores e relay"]
         pg[("PostgreSQL<br/>schema escrituradora · V1 a V11")]
-        sig -->|"JPA · admissão<br/>JDBC · Outbox, consultas e tempo"| pg
+        sig -->|"SQL nativo via JPA · admissão idempotente da Escrituração<br/>JPA · acessos convencionais<br/>JDBC · Outbox, consultas e tempo"| pg
         worker -->|"JPA · execução<br/>SQL nativo via JPA · reserva de Escrituração<br/>JDBC · demais reservas, Outbox e tempo"| pg
         piloto[("Kafka interno<br/>piloto local optativo")]
         worker -.->|"publicação e consumo de disparos"| piloto
@@ -97,7 +97,7 @@ flowchart TB
         sw["E · Signatária Worker e relay"]
         sp[("E · PostgreSQL próprio<br/>Outbox dentro da base")]
         sk[("E · Kafka próprio<br/>piloto local")]
-        sa -->|"JPA · comando<br/>JDBC · Outbox"| sp
+        sa -->|"SQL nativo via JPA · comando da Escrituração<br/>JPA · acessos convencionais<br/>JDBC · Outbox"| sp
         sw -->|"JPA · execução<br/>SQL nativo via JPA · reserva de Escrituração<br/>JDBC · relay"| sp
         sw -->|"publicação Kafka"| sk
         sk -->|"consumo Kafka"| sw

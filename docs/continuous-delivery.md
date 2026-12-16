@@ -712,6 +712,32 @@ e no GHCR ainda aguardavam validação. O aceite foi registrado sem repetir
 builds ou testes. A validação remota ocorreu depois da integração à `main`,
 conforme registrado no resumo.
 
+## Ensaio local de empacotamento do ADR 0007
+
+Os três bootJARs de `e112b88f639b8a4cf632a3c72af3d579a9e204f7` foram
+empacotados em Linux/amd64 com os Dockerfiles e o contexto `build` externo,
+com rede de build desabilitada. A guarda conferiu a plataforma, o usuário
+`10001:10001`, os labels de origem, revisão e data e o SHA-256 de
+`/app/app.jar` para cada imagem. O ensaio usou ZIPs locais com identidade
+simulada de execução e rejeitou divergências de aplicação, tentativa e
+revisão. As guardas de CI e GHCR já verificadas no ADR 0011 permanecem
+obrigatórias na publicação real.
+
+| Aplicação | Digest do manifesto local | SHA-256 do bootJAR |
+| --- | --- | --- |
+| Banco DUP API | `sha256:899f65605915b8aed19209bf4686fc94c9c665828bb174df587962726beb12f7` | `623c5976ffb91a7d901490a236067873bdc7d5833ee18fc3cadee0a001763530` |
+| Signatária API | `sha256:76393985b125c5a8b65c1fa1f00ec5f67f8de5ec538870dd60b9d85721344d45` | `f1f7e3298898b90652a3a79b449f4e9c32988983f0d7689e730d2fee7abdb9d2` |
+| Signatária Worker | `sha256:911b9eaca26de0f5a2bbb943695e4cd5b2719ae15058d4645aed4e535f271a3b` | `ed8a62f671db4920d920d84ff1834aee01c77fa34227deecf7f3657b95b66396` |
+
+Os digests acima referenciam apenas imagens locais do ensaio. O par para
+promoção deve vir da mesma revisão e tentativa de CI autorizada. [ADR 0007](adr/0007-topologia-operacional-api-worker.md#ensaio-integrado-da-etapa-3) · [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+O Trivy 0.76.2 fixado no workflow analisou o Ubuntu 24.04 e o runtime Java
+dos três archives, usando as bases baixadas em 16/12/2026. A guarda não
+encontrou vulnerabilidades CRITICAL. As contagens HIGH/MEDIUM/LOW foram
+3/206/15 no Banco DUP, 3/206/15 na Signatária API e 6/208/16 no Worker.
+O scan local usou volume Linux após timeout na leitura do bind mount Windows.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

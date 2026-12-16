@@ -135,8 +135,20 @@ O Worker inicia com uma thread de varredura, um relay separado e um
 consumidor Kafka. Em desligamento gracioso, suspenda o ingresso da API e
 envie `SIGTERM` aos processos. O Worker encerra novas reservas e o listener
 para após o registro em curso. As fases do Spring têm limite de 25 s cada.
-O aceite do primeiro corte e do rollback segue na etapa 3.
+O [aceite integrado do ADR 0007](../../docs/adr/0007-topologia-operacional-api-worker.md#ensaio-integrado-da-etapa-3)
+registra o ensaio local e as condições para promoção.
 [ADR 0007](../../docs/adr/0007-topologia-operacional-api-worker.md#7-decisão-complementar--dois-executáveis-da-signatária)
+
+### Privilégios do banco
+
+Provisione identidades distintas para o migrador, a API e o Worker. Execute
+`migrar` como o proprietário do schema e das tabelas. Conceda aos runtimes
+`CONNECT` na base, `USAGE` no schema, leitura do histórico Flyway, acesso DML
+às tabelas do fluxo e uso das sequências necessárias. Preserve o histórico Flyway
+fora das concessões de escrita. Garanta que as identidades de runtime não sejam
+donas dos objetos, nem herdem permissões de criação ou alteração via outros
+papéis, `PUBLIC` ou permissão `TEMP` na base dedicada. Forneça senhas fora do
+repositório e use as credenciais do migrador apenas durante a execução pontual.
 
 ## Corte e rollback da autoridade temporal
 
@@ -172,7 +184,10 @@ de autorização legada na Signatária API.
 
 Para rollback, repita a drenagem antes de iniciar o artefato anterior.
 Preserve o banco, o broker e os offsets que receberam operações na
-candidata. Confirme que os relógios de **todas** as JVMs de destino estão
+candidata. Para retornar ao combinado de `2f2a467` com credencial sem DDL,
+confirme previamente o histórico V11 e as somas de verificação, e inicie
+esse artefato com `spring.flyway.enabled=false` e Hibernate em `validate`.
+Confirme que os relógios de **todas** as JVMs de destino estão
 sincronizados com a referência de tempo e que nenhum ficou atrás do
 último marco confiável da autoridade que gravou os dados. Se o schema
 ou os dados exigirem conversão, ou se houver dúvida sobre o relógio,

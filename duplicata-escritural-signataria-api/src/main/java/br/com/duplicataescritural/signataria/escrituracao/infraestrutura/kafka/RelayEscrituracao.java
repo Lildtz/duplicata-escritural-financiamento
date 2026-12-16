@@ -3,6 +3,7 @@ package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.OutboxEscrituracao;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

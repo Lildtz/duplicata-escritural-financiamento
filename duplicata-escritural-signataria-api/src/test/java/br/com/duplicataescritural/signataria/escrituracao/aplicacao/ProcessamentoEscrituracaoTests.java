@@ -75,7 +75,7 @@ class ProcessamentoEscrituracaoTests {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ApplicationContext contexto;
     @Autowired io.micrometer.core.instrument.MeterRegistry metricas;
-    @Autowired br.com.duplicataescritural.signataria.observabilidade.Observabilidade observabilidade;
+    @Autowired br.com.duplicataescritural.signataria.escrituracao.infraestrutura.ObservabilidadeEscrituracao observabilidade;
     private Sacador sacador;
 
     @BeforeEach

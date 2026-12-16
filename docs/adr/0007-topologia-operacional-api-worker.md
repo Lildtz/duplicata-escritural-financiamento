@@ -1,6 +1,6 @@
 # ADR 0007 — Evolução da topologia operacional API e Worker
 
-**Status:** Aceito — separação operacional planejada
+**Status:** Aceito — decisão complementar aprovada. Biblioteca interna extraída na candidata. Worker executável planejado.
 
 **Data:** 2026-12-09
 
@@ -84,3 +84,38 @@ evidência de ganho em escala, isolamento ou autonomia de implantação.
 [ADR 0006](0006-publicacao-duravel-e-idempotencia.md)
 
 Registro original do commit local `eb4153dcd5b9b7a3c0f0ff298819f3c8197d4474`, na branch `feat/consultas-carteira-rde`.
+
+## 6. Estratégia inicial aprovada
+
+A Architecture Review aprovou a composição no mesmo bootJAR e na mesma imagem da Signatária. A primeira operação separada usará uma instância de cada papel, o mesmo digest, o PostgreSQL primário com schema `escrituradora` V11 e, quando habilitado, o Kafka interno já existente. O modo combinado segue como padrão local. [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md) · [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+### Incremento 1 — composição dos papéis
+
+`signataria.papel` aceita `combinado`, `api` e `worker`. Ausência da propriedade seleciona `combinado`. O papel compõe com `local`, `monitoramento` e as flags dos processamentos existentes.
+
+| Capacidade | Combinado | API | Worker |
+| --- | --- | --- | --- |
+| Controllers e tratamento de erros de negócio | Conforme perfis atuais | Conforme perfis atuais | Desativados |
+| Segurança dos participantes e OpenAPI | Conforme perfis atuais | Conforme perfis atuais | Desativados |
+| Admissão e registro da Outbox | Registro na transação da admissão com piloto ativo | Mesmo registro, sem cliente Kafka | Sem admissão HTTP |
+| Varreduras de Escrituração, Opt-in e Agenda | Pelas flags e perfis atuais | Desativadas | Pelas flags e perfis atuais |
+| Producer, consumidor, relay e expurgo da Outbox | Com piloto local ativo e recuperação por varredura | Desativados | Com piloto local ativo e recuperação por varredura |
+| Actuator | Exposição atual | Exposição atual | Saúde sem detalhes em loopback, com Prometheus e Basic exclusivos no perfil `monitoramento` |
+
+O Worker usa servidor servlet restrito à superfície operacional existente. O Springdoc é desativado mesmo sob `local`, a cadeia de segurança recusa as demais rotas e a autenticação de métricas permanece isolada. A configuração do piloto exige recuperação PostgreSQL habilitada. A API e o Worker devem usar a mesma habilitação do piloto no ambiente separado.
+
+A admissão depende diretamente da Outbox. Com o piloto local habilitado, o registro é obrigatório para o comando vencedor e usa a transação `READ COMMITTED` da admissão. Uma falha de registro reverte o comando. O relay e o consumidor continuam usando as mesmas reservas, fencing e confirmações duráveis. A autorização e as capturas temporais do PostgreSQL mantêm as fronteiras transacionais existentes.
+
+### Incrementos seguintes
+
+O incremento 2 concentra a execução de Flyway em uma etapa pontual anterior aos papéis, usando o mesmo artefato. API e Worker validarão o histórico Flyway e o schema Hibernate. Também serão definidos os limites por papel, as sondas de readiness e liveness e a drenagem com prazo para HTTP, agendadores, relay e listener.
+
+O incremento 3 comprovará o corte e o rollback coordenados com dois processos e a mesma autoridade temporal. O aceite cobre preservação de comandos, fotografias, autorizações, reservas e offsets, compatibilidade com o artefato de retorno e recuperação sob falha. Coexistência entre versões exige verificação própria. [Corte e rollback da autoridade temporal](../../infra/local/README.md#corte-e-rollback-da-autoridade-temporal)
+
+## 7. Decisão complementar — dois executáveis da Signatária
+
+A Architecture Review aprova `duplicata-escritural-signataria-api` e `duplicata-escritural-signataria-worker` como subprojetos Gradle executáveis, com bootJARs e imagens distintos. A decisão sucede a proposta de um único bootJAR das seções 4 e 6. A composição por papel implementada no incremento 1 serve como referência para ativação, segurança e atomicidade. Os dois executáveis pertencem à Signatária e compartilham seu schema e suas regras de evolução. O Banco DUP mantém a fronteira HTTP e a infraestrutura própria. [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md)
+
+1. **Biblioteca interna — extraída na candidata.** `duplicata-escritural-signataria-processamento` usa Java Library e reúne as operações e modelos de Escrituração e Registro, seus repositórios, Outbox JDBC, migrations e fonte temporal PostgreSQL. A instrumentação da execução preserva os sinais e as confirmações após commit. Kafka, HTTP, Springdoc e autenticação HTTP ficam no executável atual. O executável continua usando os perfis, papéis e inicialização Flyway existentes.
+2. **Dois executáveis — planejado.** Separar a composição Spring e os classpaths de API e Worker. Executar as migrations em etapa pontual com o artefato da API, com credencial de DDL, antes da subida dos dois processos. Nos processos em execução, validar o histórico Flyway e o schema Hibernate. Definir limites por papel, sondas e drenagem, e estender a cadeia de publicação existente para o Worker. [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+3. **Corte e rollback — planejado.** Aceitar os dois digests OCI da mesma revisão e tentativa de CI como par, no schema V11, e comprovar recuperação, fencing e revogação entre processos. No rollback, drenar ambos e retomar pelo artefato combinado compatível, preservando schema, dados, reservas e offsets. Coexistência de revisões exige verificação própria. [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)

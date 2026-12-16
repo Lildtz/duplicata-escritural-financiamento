@@ -1,10 +1,12 @@
 package br.com.duplicataescritural.signataria.registro.api;
 
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.registro.agenda.api.AgendaController;
 import br.com.duplicataescritural.signataria.registro.optin.api.OptInController;
 import br.com.duplicataescritural.signataria.registro.optin.api.ProcessamentoRdeController;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.AcessoOptIn;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice(assignableTypes = {OptInController.class, ProcessamentoRdeController.class, AgendaController.class})
+@Conditional(PapelOperacional.ComApi.class)
 @Profile("local")
 public class ErrosRde {
     @ExceptionHandler(PadroesRde.Rejeicao.class)

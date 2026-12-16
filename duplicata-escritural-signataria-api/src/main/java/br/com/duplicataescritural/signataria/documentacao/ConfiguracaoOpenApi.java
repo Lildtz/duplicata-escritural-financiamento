@@ -14,12 +14,15 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
 @Configuration(proxyBeanMethods = false)
+@Conditional(PapelOperacional.ComApi.class)
 @Profile("local")
 public class ConfiguracaoOpenApi {
     @Bean

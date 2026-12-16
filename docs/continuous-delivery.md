@@ -45,9 +45,11 @@ preexistente na máquina do operador. Foram consideradas três alternativas:
 
 Os dois Dockerfiles curtos repetem o setup comum deliberadamente. Isso mantém os
 comandos explícitos, sem script genérico, imagem-base própria ou nova dependência.
-O contexto é a raiz do monorepo: `settings.gradle.kts` inclui os dois subprojetos,
-por isso ambos os build scripts são copiados. Cada imagem copia e compila somente
-as fontes de produção da aplicação correspondente.
+O contexto é a raiz do monorepo. Os dois Dockerfiles copiam os build scripts
+dos subprojetos incluídos em `settings.gradle.kts`. O Banco DUP copia apenas
+suas fontes de produção. A Signatária também copia as fontes e migrations
+da Java Library interna `duplicata-escritural-signataria-processamento`,
+empacotada no bootJAR da Signatária. A CI arquiva os dois bootJARs executáveis.
 
 O checkout Windows pode converter o `gradlew` para CRLF. O build normaliza
 somente essa cópia interna para LF antes de chamar `sh ./gradlew`, sem alterar

@@ -28,6 +28,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempoten
 import br.com.duplicataescritural.signataria.escrituracao.dominio.Cnpj;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ExemploEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.FotografiaSacador;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.OutboxEscrituracao;
 import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.Admin;

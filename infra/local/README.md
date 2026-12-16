@@ -111,6 +111,25 @@ O expurgo remove apenas publicações já marcadas e fora da janela de
 retenção. Para retomar a publicação, inicie o broker com o mesmo volume.
 [Processamento e limites](../../docs/processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
+## Composição local da Signatária por papel
+
+O incremento 1 do ADR 0007 mantém `combinado` como padrão. Em ambiente
+descartável, use o mesmo JAR para iniciar a API com `--signataria.papel=api`
+e o Worker com `--signataria.papel=worker --server.port=8082`. A API mantém
+a porta 8081. O Worker faz bind em `127.0.0.1` e expõe `GET /actuator/health`
+sem detalhes. Ative `local` conforme o fluxo e `monitoramento` para coletar
+Prometheus com a credencial Basic de métricas. A coleta padrão continua no
+alvo da Signatária em 8081.
+
+Se habilitar o piloto Kafka, use a mesma configuração de piloto e de
+recuperação PostgreSQL nos dois processos. A API grava comando e Outbox
+juntos. Apenas o Worker inicia o relay, o consumidor e os agendadores
+habilitados. Para inspecionar a composição, inicialize a API no banco
+descartável e inicie o Worker após o boot da API. A responsabilidade única
+pelas migrations, as sondas por papel e a drenagem seguem no incremento 2.
+O corte operacional dos papéis depende do aceite integrado do incremento 3.
+[ADR 0007](../../docs/adr/0007-topologia-operacional-api-worker.md#6-estratégia-de-implementação-aprovada)
+
 ## Corte e rollback da autoridade temporal
 
 Planeje uma janela com a Signatária parada entre as revisões. Troque

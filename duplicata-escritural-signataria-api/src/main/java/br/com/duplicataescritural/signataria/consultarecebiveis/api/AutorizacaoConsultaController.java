@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.consultarecebiveis.api;
 
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
 import java.net.URI;
 import java.time.Instant;
@@ -28,6 +29,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
+@Conditional(PapelOperacional.ComApi.class)
 @RequestMapping("/api/v1/autorizacoes-consulta")
 @SecurityRequirement(name = "BearerLocal")
 @ApiResponses({

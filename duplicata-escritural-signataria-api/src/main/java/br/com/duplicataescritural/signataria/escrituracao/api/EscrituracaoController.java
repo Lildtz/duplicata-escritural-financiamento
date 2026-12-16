@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.api;
 
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
 import java.net.URI;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoEscri
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ChaveIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.seguranca.SacadorAutenticado;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
+@Conditional(PapelOperacional.ComApi.class)
 @RequestMapping("/api/v1/escrituracoes")
 @SecurityRequirement(name = "BearerLocal")
 @ApiResponses({

@@ -3,9 +3,10 @@ package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka;
 import java.time.Duration;
 import java.util.Map;
 
-import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ConfiguracaoProcessamento;
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.escrituracao.aplicacao.ServicoProcessamentoEscrituracao;
-import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.ConfiguracaoOutboxEscrituracao;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.OutboxEscrituracao;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -13,10 +14,10 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -28,22 +29,14 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration(proxyBeanMethods = false)
+@Conditional(PapelOperacional.ComWorker.class)
 @Profile("local")
-@ConditionalOnProperty(prefix = "signataria.escrituracao.kafka", name = "habilitado", havingValue = "true")
+@ConditionalOnProperty(name = ConfiguracaoOutboxEscrituracao.PILOTO, havingValue = "true")
 class ConfiguracaoKafkaEscrituracao {
     static final String TOPICO = "signataria.escrituracao.executar.v1";
     static final String DLT = TOPICO + ".dlt";
     static final String GRUPO = "signataria-escrituracao-v1";
     static final String PREFIXO = "${signataria.escrituracao.kafka.";
-
-    @Bean
-    OutboxEscrituracao outboxEscrituracao(JdbcClient jdbc, FonteTempoOperacional tempo,
-            ConfiguracaoProcessamento processamento) {
-        if (!processamento.habilitado()) {
-            throw new IllegalStateException("O piloto Kafka exige a recuperação PostgreSQL da Escrituração ativa");
-        }
-        return new OutboxEscrituracao(jdbc, tempo);
-    }
 
     @Bean
     DefaultKafkaProducerFactory<String, String> produtorEscrituracao(

@@ -3,6 +3,7 @@ package br.com.duplicataescritural.signataria.registro.optin.api;
 import java.io.IOException;
 import java.time.temporal.ChronoUnit;
 
+import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ProcessamentoOptIn.Tipo;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn.Filtros;
@@ -23,6 +24,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +39,7 @@ import static br.com.duplicataescritural.signataria.registro.optin.api.ContratoO
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 
 @RestController
+@Conditional(PapelOperacional.ComApi.class)
 @Profile("local")
 @SecurityRequirement(name = "BearerLocal")
 @Tag(name = "Opt-in RDE local", description = "Subconjunto da Signatária simulada. Envelopes, erros e temporalidade seguem hipóteses locais.")

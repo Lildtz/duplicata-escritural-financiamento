@@ -17,7 +17,7 @@ import br.com.duplicataescritural.signataria.escrituracao.dominio.ReservaExecuca
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.DuplicataRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.ProcessamentoEscrituracaoRepository;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
-import br.com.duplicataescritural.signataria.observabilidade.Observabilidade;
+import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.ObservabilidadeEscrituracao;
 import br.com.duplicataescritural.signataria.tempo.FonteTempoOperacional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.RecoverableDataAccessException;
@@ -39,11 +39,11 @@ public class ServicoProcessamentoEscrituracao {
     private final FonteTempoOperacional tempo;
     private final ConfiguracaoProcessamento configuracao;
     private final TransactionTemplate transacao;
-    private final Observabilidade observabilidade;
+    private final ObservabilidadeEscrituracao observabilidade;
 
     public ServicoProcessamentoEscrituracao(ProcessamentoEscrituracaoRepository processamentos, DuplicataRepository duplicatas,
             SacadorRepository sacadores, FonteTempoOperacional tempo, ConfiguracaoProcessamento configuracao,
-            PlatformTransactionManager transactionManager, Observabilidade observabilidade) {
+            PlatformTransactionManager transactionManager, ObservabilidadeEscrituracao observabilidade) {
         this.observabilidade = observabilidade;
         this.processamentos = processamentos;
         this.duplicatas = duplicatas;
@@ -79,7 +79,7 @@ public class ServicoProcessamentoEscrituracao {
 
     private void processarReserva(ReservaExecucao reserva) {
         try {
-            observabilidade.observar("executar_escrituracao", () -> { executar(reserva); return null; });
+            observabilidade.observarExecucao(() -> executar(reserva));
         } catch (RuntimeException exception) {
             // T2 só retorna ou lança após commit ou rollback. T3 abre outra transação.
             registrarFalha(reserva, exception);

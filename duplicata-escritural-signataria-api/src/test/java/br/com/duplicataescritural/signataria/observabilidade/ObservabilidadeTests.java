@@ -35,7 +35,7 @@ class ObservabilidadeTests {
                 assertThat(contexto.getError().getMessage()).isEqualTo(motivo).doesNotContain(SEGREDO);
             }
         });
-        var observabilidade = new Observabilidade(registro, metricas);
+        var observabilidade = new Observabilidade(registro);
         assertThatThrownBy(() -> observabilidade.observar("consultar_duplicatas", () -> { throw falha; })).isSameAs(falha);
         var timer = metricas.get("signataria.operacao").tag("operacao", "consultar_duplicatas")
                 .tag("resultado", resultado).tag("motivo", motivo).timer();

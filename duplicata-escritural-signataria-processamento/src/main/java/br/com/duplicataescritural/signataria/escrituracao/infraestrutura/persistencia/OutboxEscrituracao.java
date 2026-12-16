@@ -1,4 +1,4 @@
-package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.kafka;
+package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -17,21 +17,26 @@ import org.springframework.transaction.annotation.Transactional;
 public class OutboxEscrituracao {
     private final JdbcClient jdbc;
     private final FonteTempoOperacional tempo;
+    private final boolean habilitada;
 
-    OutboxEscrituracao(JdbcClient jdbc, FonteTempoOperacional tempo) {
+    OutboxEscrituracao(JdbcClient jdbc, FonteTempoOperacional tempo, boolean habilitada) {
         this.jdbc = jdbc;
         this.tempo = tempo;
+        this.habilitada = habilitada;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void registrar(UUID id, Instant recebidoEm) {
+        if (!habilitada) {
+            return;
+        }
         jdbc.sql("""
                 INSERT INTO escrituradora.outbox_escrituracao (processamento_id, criado_em)
                 VALUES (:id, :recebidoEm)
                 """).param("id", id).param("recebidoEm", recebidoEm.atOffset(ZoneOffset.UTC)).update();
     }
 
-    Optional<Reserva> reservar(Duration duracao) {
+    public Optional<Reserva> reservar(Duration duracao) {
         var agora = agora();
         var token = UUID.randomUUID();
         return jdbc.sql("""
@@ -50,7 +55,7 @@ public class OutboxEscrituracao {
                 .query(UUID.class).optional().map(id -> new Reserva(id, token));
     }
 
-    boolean confirmar(Reserva reserva) {
+    public boolean confirmar(Reserva reserva) {
         var bloqueada = jdbc.sql("""
                 SELECT processamento_id FROM escrituradora.outbox_escrituracao
                 WHERE processamento_id = :id AND reserva = :token AND publicado_em IS NULL
@@ -69,7 +74,7 @@ public class OutboxEscrituracao {
                 .param("id", reserva.id()).param("token", reserva.token()).update() == 1;
     }
 
-    void expurgar(Duration retencao, int lote) {
+    public void expurgar(Duration retencao, int lote) {
         var limite = agora().minus(retencao).truncatedTo(ChronoUnit.MICROS);
         jdbc.sql("""
                 DELETE FROM escrituradora.outbox_escrituracao
@@ -80,7 +85,7 @@ public class OutboxEscrituracao {
                 """).param("limite", limite.atOffset(ZoneOffset.UTC)).param("lote", lote).update();
     }
 
-    Pendencias pendencias() {
+    public Pendencias pendencias() {
         var agora = agora();
         return jdbc.sql("""
                 SELECT count(*) AS total, min(criado_em) AS mais_antiga
@@ -97,6 +102,6 @@ public class OutboxEscrituracao {
         return tempo.agora().truncatedTo(ChronoUnit.MICROS);
     }
 
-    record Pendencias(long total, long idadeSegundos) { }
-    record Reserva(UUID id, UUID token) { }
+    public record Pendencias(long total, long idadeSegundos) { }
+    public record Reserva(UUID id, UUID token) { }
 }

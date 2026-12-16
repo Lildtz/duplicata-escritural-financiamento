@@ -1,12 +1,12 @@
 # ADR 0011 — Reaproveitamento dos bootJARs da CI na publicação GHCR
 
-**Status:** Aceito em Architecture Review.
+**Status:** Aceito em Architecture Review, implementado na `main` e com aceite operacional aprovado pelo mantenedor.
 
 **Data de aprovação:** 2026-12-15
 
 ## Contexto
 
-A CI executa o build Gradle completo das duas aplicações e os testes PromQL. A publicação recompila cada `bootJar` em um runner separado. Essa repetição volta a depender do Gradle e do Maven Central. No merge `000cdd8`, a Signatária recebeu HTTP 429 durante a resolução de dependências. A primeira reexecução do job recuperou a entrega e o digest do Banco DUP foi preservado. [CI do merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49614991344) · [Publicação e recuperação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49616139520)
+A CI executa o build Gradle completo das duas aplicações e os testes PromQL. Antes deste ADR, a publicação recompilava cada `bootJar` em um runner separado, com nova resolução de dependências pelo Gradle. No merge `000cdd8`, a Signatária recebeu HTTP 429 durante a resolução de dependências. A primeira reexecução do job recuperou a entrega e preservou o digest do Banco DUP. [CI do merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49614991344) · [Publicação e recuperação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49616139520)
 
 O objetivo é empacotar os binários da execução aprovada uma única vez, preservando a compilação autônoma para usos locais e a separação de permissões entre CI e publicação.
 
@@ -57,3 +57,16 @@ Uma tag existente segue a validação atual por digest e o scan antes de confirm
 - Atualizar `docs/continuous-delivery.md` com origem, permissões, cadeia de digests, retenção e recuperação. Preservar as evidências históricas do fluxo de recompilação.
 - Após aprovação, registrar o ADR 0011 no índice e acompanhar no roadmap a implantação em dois incrementos. Revisar a seção de contêineres e CI do README para explicar a origem das imagens publicadas e os comandos locais.
 - Após integração e, conforme autorização, refletir a decisão nas páginas **Arquitetura** e **Estado e roadmap** da Wiki.
+
+## Encerramento e aceite operacional
+
+| Incremento | PR e merge na `main` | CI do PR | CI de push | Publicação no GHCR |
+| --- | --- | --- | --- | --- |
+| Produção dos bootJARs | [PR #34](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/34), [`5330b9a`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/5330b9abb0ab6840f796aa417ebb787da5d3eddd) | [49626131493](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49626131493) | [49627751353](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49627751353) | [49628857979](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49628857979), ainda com recompilação |
+| Consumo na publicação | [PR #35](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/35), [`eef63da`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/eef63dafb143853de4920bc1af5a1684df3c0696) | [49634767521](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49634767521) | [49636638656](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49636638656) | [49637730870](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49637730870), com bootJARs da CI |
+
+Os checks **Build e testes** passaram. No incremento 1, a tentativa 1 do CI de push arquivou os dois bootJARs com retenção de sete dias. A validação conferiu a identidade da tentativa, os SHA-256 dos ZIPs e dos JARs e o digest do JDK. O PR #35 registra os testes das guardas, o ensaio de consumo dos dois artefatos do PR #34 com respostas simuladas da API e a validação do Compose local. [Evidências da revisão do PR #35](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/35)
+
+No incremento 2, a publicação autorizou a tentativa 1 do CI `49636638656` e criou as duas imagens para `sha-eef63dafb143853de4920bc1af5a1684df3c0696`. O aceite conferiu os registros de publicação, o inventário de SO e Java do Trivy sem achados críticos, os manifestos e as configurações no GHCR e o SHA-256 de `/app/app.jar` nas imagens publicadas. O empacotamento levou cerca de 6 s no Banco DUP e 8 s na Signatária, frente a cerca de 55 s e 58 s na execução com recompilação do PR #34. O build completo continua na CI. [Digests e medição](../continuous-delivery.md#aceite-operacional-do-adr-0011)
+
+O deployment remoto permanece postergado. As páginas **Arquitetura** e **Estado e roadmap** da Wiki foram atualizadas em candidata local, com publicação pendente.

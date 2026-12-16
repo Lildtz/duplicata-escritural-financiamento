@@ -449,16 +449,22 @@ não havia commit, push ou PR; o encerramento remoto posterior está registrado 
 
 ### Paralelismo Gradle do check obrigatório
 
-**Situação:** primeiro incremento aprovado em Architecture Review e implementado
-na branch de trabalho, com Code Review e aceite no runner hospedado pendentes.
-O build completo usa dois workers Gradle e mantém as suítes seriais e o PromQL.
-Em um par local no Linux, o build passou de 496,4s para 421,1s (15,2%), com
-1.177 testes aprovados em ambos os modos e hashes idênticos dos três bootJARs.
-O pico de memória foi maior no modo paralelo.
-A CI do PR deverá demonstrar redução de pelo menos 30s e 10% no tempo do check
-**Build e testes** em condições comparáveis, preservando todos os testes,
-estabilidade, recursos e as guardas de proveniência dos ADRs 0007 e 0011.
-[Evidências e limites do ensaio](continuous-delivery.md#paralelismo-gradle-na-ci)
+**Situação:** capacidade encerrada com aceite operacional do
+[PR #39](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/39),
+integrado à `main` em `360cddd`. O job obrigatório **Build e testes** usa dois
+workers Gradle, com execução serial dentro das suítes e PromQL. No pós-merge
+com cache quente, o check caiu de 4m49s para 3m31s, redução de 78s (27,0%),
+com os mesmos 1.177 casos Java aprovados. A publicação concluiu e as três
+imagens foram verificadas no GHCR.
+
+A subida simultânea na fixture vertical ficou como experimento local devido
+ao custo de CPU, à complexidade e à falta de ganho comprovado no caminho
+crítico. A vigência usada no teste de expiração real e a topologia de job
+único foram mantidas. A amostra hospedada valida o ganho observado e carece
+de medição direta de pico de CPU e memória.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49853410560/job/153618624052) ·
+[Publicação GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49854220893) ·
+[Evidências, alternativas e limites](continuous-delivery.md#aceite-operacional-e-encerramento)
 
 ## Planejamento restante da Fase 4
 

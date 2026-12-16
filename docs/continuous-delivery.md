@@ -435,9 +435,56 @@ Use esse diretório como contexto principal e como contexto nomeado `build`
 no comando Buildx do workflow, mantendo `--load`.
 
 O workflow de publicação recebe `workflow_run` a partir da branch padrão.
-A confirmação do novo consumo no GHCR ocorre após uma CI elegível de
-push na `main`. Os registros abaixo preservam as evidências históricas
-da 4.5.2.
+A publicação do PR #35 confirmou o consumo remoto após uma CI elegível
+de push na `main`.
+
+### Aceite operacional do ADR 0011
+
+O [PR #34](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/34)
+integrou a produção dos artefatos em `5330b9a`. A CI de push arquivou os
+bootJARs do Banco DUP (`16919574771`) e da Signatária (`16920519009`) na
+tentativa 1. A publicação desse merge ainda usou o caminho com Gradle no Docker.
+[CI de push](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49627751353) ·
+[Publicação com recompilação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49628857979)
+
+O [PR #35](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/35)
+integrou o consumo em `eef63da`. A tentativa 1 da publicação `49637730870`
+usou os artefatos da tentativa 1 da CI `49636638656`. Os jobs verificaram
+a origem, o ZIP e o JAR, conferiram o JAR empacotado e passaram pela guarda
+do Trivy para SO e dependências Java. A publicação registrou `reutilizada: false`
+para as duas imagens novas. [CI de push](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49636638656) ·
+[Publicação com os bootJARs verificados](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49637730870)
+
+As imagens usam a tag `sha-eef63dafb143853de4920bc1af5a1684df3c0696`.
+Os manifestos e as configurações consultados no GHCR conferiram com os
+registros da publicação. O SHA-256 de `/app/app.jar` extraído da camada
+publicada conferiu com o bootJAR da CI para cada aplicação.
+
+| Imagem | ID do artefato da CI | SHA-256 do JAR | Digest OCI confirmado no GHCR |
+| --- | --- | --- | --- |
+| `ghcr.io/lildtz/duplicata-escritural-financiamento-api` | `16926480603` | `30b1f068c244fbbba61ade28b27182dce15e02d1ba82ce30c84754f43dbe9cb6` | `sha256:3da62d84abb07c8b724854842fe031e484717a3bc1bb542a60f49ed91edb9eb2` |
+| `ghcr.io/lildtz/duplicata-escritural-signataria-api` | `16926545569` | `112d29070ab3de026aaa08fd105a2c482b94a868f11d377fc7af1f46737cdd0f` | `sha256:b259c87f86d2f9d0f47ba5f47814628b17e005625d4ce50d5dbde7286bc406aa` |
+
+Os registros de publicação do Banco DUP (`16924939151`) e da Signatária
+(`16927245025`) guardaram também o SHA-256 do ZIP e o digest comum do JDK
+`sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9`.
+A retenção dos artefatos e registros é de sete dias.
+
+| Aplicação | Buildx com recompilação, PR #34 | Empacotamento com bootJAR da CI, PR #35 |
+| --- | --- | --- |
+| Banco DUP | ~55 s | ~6 s |
+| Signatária | ~58 s | ~8 s |
+
+Os tempos aproximados vêm dos logs e dos horários das etapas no GitHub
+Actions. A comparação cobre o Buildx em duas execuções observadas, com o
+download e a verificação do bootJAR, o scan e o push em etapas próprias na
+publicação nova. O workflow novo levou cerca de 1 min 34 s do início até o
+término do último job. Gradle e a resolução Maven ficaram na CI.
+[Jobs com recompilação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49628857979) ·
+[Jobs com bootJAR da CI](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49637730870)
+
+O mantenedor aprovou o aceite operacional. O deployment remoto permanece
+postergado. [Encerramento do ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md#encerramento-e-aceite-operacional)
 
 ### Evidências locais da 4.5.2 — execução 1, antes da remediação, 18/11/2026
 

@@ -43,7 +43,7 @@ e publicação das duas imagens no GHCR concluída.
 | 4.2     | Observabilidade                          | Aprovação técnica final em 13/11/2026; versionada em `54357e8` |
 | 4.3     | CI com GitHub Actions                     | Aprovada técnica e operacionalmente em 13/11/2026; integrada em `482b7f5` |
 | 4.4     | Monitoramento                            | Integrada pelo PR #3 em `42be1338`; CI pós-merge: 324 testes Gradle e seis PromQL aprovados |
-| 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas à `main` pelo PR #4 em `01783f8`. Publicação no GHCR validada. 4.5.3 postergada para o final do projeto |
+| 4.5     | Continuous Delivery                      | 4.5.1 e 4.5.2 integradas pelo PR #4 em `01783f8`. Publicação no GHCR validada com os bootJARs da CI no aceite operacional do ADR 0011. 4.5.3 postergada para o final do projeto |
 | 5.1     | Motor de Elegibilidade de Duplicatas      | Integrada à `main` pelo PR #5 em `3fe10c9`. CI pós-merge aprovado |
 | 5.1.5   | Otimização do AGENTS.md                   | Integrada à `main` pelo PR #6 em `5e46882`. CI pós-merge aprovado |
 | 5.2     | Concentração nominal por sacado           | Integrada à `main` pelo PR #7 em `f0135ca`. CI pós-merge aprovado |
@@ -1017,17 +1017,24 @@ no merge [`5330b9a`](https://github.com/Lildtz/duplicata-escritural-financiament
 A CI desse push produziu os dois bootJARs com retenção de sete dias.
 Foram conferidos os digests dos ZIPs e dos JARs, o SHA Git, o digest
 do JDK, o ID de execução e a tentativa 1.
-[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49627751353)
+[CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49626131493) ·
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49627751353) ·
+[Publicação com recompilação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49628857979)
 
-O segundo incremento está em Code Review na branch
-`feat/consumo-artefatos-ci-ghcr`. O workflow valida a tentativa e o
-artefato de cada aplicação e empacota o bootJAR em contexto isolado
-com os Dockerfiles existentes. Os dois artefatos do PR #34 foram aceitos
-pela rotina de consumo em um ensaio local com respostas de API simuladas.
-O Buildx empacotou os dois JARs sem executar Gradle e a conferência de
-`/app/app.jar` confirmou os dois hashes. O push das imagens desse segundo incremento
-fica condicionado à integração e à CI de push na `main`.
-[Guia de Continuous Delivery](continuous-delivery.md#autorização-e-permissões)
+O segundo incremento foi integrado pelo [PR #35](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/35)
+no merge [`eef63da`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/eef63dafb143853de4920bc1af5a1684df3c0696).
+O check **Build e testes** passou no PR e na `main`. A publicação consumiu os
+dois bootJARs da tentativa 1 da CI de push, verificou os hashes e publicou
+as duas imagens novas no GHCR. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49634767521) ·
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49636638656) ·
+[Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49637730870)
+
+O mantenedor aprovou o aceite operacional. A etapa de empacotamento levou
+cerca de 6 s no Banco DUP e 8 s na Signatária, frente a cerca de 55 s e 58 s
+na publicação do PR #34, que ainda recompilava os JARs. O deployment remoto
+permanece postergado. A atualização de **Arquitetura** e **Estado e roadmap**
+da Wiki está preparada em candidata local. [Encerramento do ADR](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md#encerramento-e-aceite-operacional) ·
+[Digests e medição](continuous-delivery.md#aceite-operacional-do-adr-0011)
 
 ## Evoluções previstas
 

@@ -447,6 +447,19 @@ ou ignorados. O conteúdo do Wrapper foi preservado; somente seu modo Git mudou
 de 100644 para 100755. `git diff --check` passou. Naquela preparação local ainda
 não havia commit, push ou PR; o encerramento remoto posterior está registrado acima.
 
+### Paralelismo Gradle do check obrigatório
+
+**Situação:** primeiro incremento aprovado em Architecture Review e implementado
+na branch de trabalho, com Code Review e aceite no runner hospedado pendentes.
+O build completo usa dois workers Gradle e mantém as suítes seriais e o PromQL.
+Em um par local no Linux, o build passou de 496,4s para 421,1s (15,2%), com
+1.177 testes aprovados em ambos os modos e hashes idênticos dos três bootJARs.
+O pico de memória foi maior no modo paralelo.
+A CI do PR deverá demonstrar redução de pelo menos 30s e 10% no tempo do check
+**Build e testes** em condições comparáveis, preservando todos os testes,
+estabilidade, recursos e as guardas de proveniência dos ADRs 0007 e 0011.
+[Evidências e limites do ensaio](continuous-delivery.md#paralelismo-gradle-na-ci)
+
 ## Planejamento restante da Fase 4
 
 Sequência aprovada. A 4.4 foi integrada em `42be1338`, com CI pós-merge aprovado.

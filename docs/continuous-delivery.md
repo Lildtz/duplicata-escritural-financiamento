@@ -761,6 +761,78 @@ API e Worker da Signatária pertencem à mesma revisão e tentativa autorizada.
 O aceite da publicação preserva as pendências `HIGH` do ensaio local.
 [Encerramento do ADR 0007](adr/0007-topologia-operacional-api-worker.md#encerramento-e-aceite-operacional) · [Pendência de segurança](roadmap.md#eventos-e-consistência-distribuída)
 
+## Paralelismo Gradle na CI
+
+O primeiro incremento aprovado em Architecture Review acrescenta
+`--parallel --max-workers=2` ao build completo do check **Build e testes**.
+Cada tarefa `Test` continua usando um fork, com execução serial dentro da suíte.
+O `clean`, o cache básico e a etapa PromQL continuam no workflow. Os dois
+`bootJar` da Signatária são pré-requisitos da suíte vertical do Banco DUP.
+A preparação e publicação dos três bootJARs seguem os ADRs [0007](adr/0007-topologia-operacional-api-worker.md)
+e [0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
+
+As suítes criam instâncias próprias de PostgreSQL no Testcontainers. A fixture
+vertical compartilha seu banco apenas entre os processos que ela inicia. O
+Worker usa um broker Kafka próprio com endereço fornecido pelo Testcontainers.
+Os serviços HTTP e o receptor OTLP usam portas efêmeras. Os JARs da Signatária
+são entradas da fixture, e arquivos temporários ficam separados por teste. Os
+testes de recusa de conexão e de rotas de métricas têm uma janela residual de
+reuso de porta entre o fechamento do socket de reserva e a verificação. Os
+relatórios do runner hospedado devem confirmar a estabilidade sob sobreposição.
+
+### Decisão sobre a topologia da CI
+
+A Architecture Review complementar aprovou o job único. Ele compila uma vez e
+mantém no mesmo runner os bootJARs usados nos testes verticais e arquivados
+pela CI de entrega. Jobs separados para build, testes por módulo, PromQL e
+gate obrigatório facilitariam o diagnóstico e isolariam a disputa por portas
+e memória **entre** módulos. Ainda haveria disputa dentro da própria suíte.
+A divisão acrescentaria setup de runners, transferência e verificação de
+artefatos e poderia elevar os minutos totais de runner ou duplicar compilação.
+
+Reconsiderar a divisão se a CI hospedada mostrar pressão de recursos ou
+instabilidade sob sobreposição, ou se houver evidência de redução adicional
+do caminho crítico que justifique o custo. Antes da adoção, revisar o ADR 0011
+para preservar o check obrigatório e vincular os binários testados e publicados
+à mesma revisão e tentativa autorizadas.
+
+### Comparação local em 16/12/2026
+
+Foram feitos dois builds completos, primeiro sequencial e depois paralelo,
+sobre cópias limpas do mesmo código (`259fb1e`). O ensaio usou Docker Desktop
+Linux/amd64 com 6 CPUs lógicas e cerca de 3,7 GiB de RAM, Gradle 9.8.0 e a
+mesma imagem Temurin 21.0.13+9 fixada por digest na CI de entrega. Cada execução
+começou com uma cópia idêntica do cache de dependências e do Wrapper, e usou
+`clean build prepararBootJarCi`, `--offline`, `--profile`, `--no-daemon` e
+`--max-workers=2`. A variável da comparação foi `--no-parallel` ou `--parallel`.
+
+| Medida | Sequencial | Paralelo |
+| --- | ---: | ---: |
+| Tempo decorrido do comando Gradle | 496,4s | 421,1s |
+| Testes Java aprovados | 1.177 | 1.177 |
+| Pico de memória anônima do contêiner do build | 1.977 MiB | 2.394 MiB |
+| Mínimo de memória disponível na VM Linux | 1.103 MiB | 627 MiB |
+
+A redução observada foi de **75,3s (15,2%) neste par local**. Os horários dos
+JUnit confirmaram sobreposição das suítes. Os 73 XMLs por execução contêm
+os mesmos casos, após normalizar parâmetros dinâmicos, com 538 do Banco DUP,
+600 da API da Signatária e 39 do Worker, sem falhas, erros ou ignorados. Os
+três `app.jar` coincidiram por SHA-256 com as respectivas saídas de `bootJar`
+e entre os modos. A validação local também passou no PromQL, no actionlint
+1.7.12 e nos 29 testes das guardas de publicação.
+
+A memória foi amostrada a cada segundo. O pico do contêiner do build inclui
+as JVMs filhas e exclui os contêineres irmãos do Testcontainers. Houve maior
+consumo de memória em paralelo, sem falhas por falta de memória no ensaio.
+Um par local, com ordem fixa e cache de dependências aquecido, serve como
+validação inicial. O aceite de desempenho e estabilidade depende do check
+**Build e testes** no futuro PR. Comparar tempos do check e da etapa Gradle
+com a mesma condição de cache, usando o
+[PR #38 com cache restaurado](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49827618061)
+como referência de PR. O critério é reduzir ao menos 30s e 10% no tempo do
+check, preservar todos os testes e confirmar margem de recursos. A conferência
+de proveniência no GHCR depende da futura CI autorizada de push na `main`.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

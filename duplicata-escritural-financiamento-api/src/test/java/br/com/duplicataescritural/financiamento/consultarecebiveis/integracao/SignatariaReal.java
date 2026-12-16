@@ -224,9 +224,12 @@ final class SignatariaReal implements AutoCloseable {
         if (execucao == null) return;
         var processo = execucao.processo();
         if (processo.isAlive()) {
-            processo.destroy();
+            // Process.destroy() pode fechar o pipe de logs no Linux durante transferTo().
+            // Sinalize pelo handle e deixe a cópia consumir a saída até EOF.
+            var handle = processo.toHandle();
+            handle.destroy();
             if (!processo.waitFor(10, TimeUnit.SECONDS)) {
-                processo.destroyForcibly();
+                handle.destroyForcibly();
                 assertThat(processo.waitFor(10, TimeUnit.SECONDS)).as("Encerramento da Signatária").isTrue();
             }
         }

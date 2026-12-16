@@ -64,8 +64,8 @@ não depende da versão no nome. `bootJar` não executa testes. O CI obrigatóri
 
 ## Bases, repetibilidade e segurança
 
-As bases oficiais Eclipse Temurin são `21.0.13_9-jdk-noble` no build e
-`21.0.13_9-jre-noble` no runtime, ambas fixadas por digest de índice OCI nos
+As bases oficiais Eclipse Temurin são `21.0.13.1_2-jdk-noble` no build e
+`21.0.13.1_2-jre-noble` no runtime, ambas fixadas por digest de índice OCI nos
 Dockerfiles. Java permanece na versão principal 21. A 4.5.1 foi validada com
 Spring Boot 4.1.1; a remediação da 4.5.2 atualiza somente a declaração central
 para 4.1.2. Dependency management 1.1.7 e Wrapper Gradle 9.8.0 permanecem inalterados.
@@ -423,6 +423,37 @@ Os digests Temurin aprovados permanecem fixos. Avaliar novos boletins/releases
 e os relatórios antes de publicação/promoção; para atualizar bases, propor novo
 commit revisado com novos digests, rebuild, scan e smoke tests. Não se atualiza
 base silenciosamente nem se relaxa a guarda para viabilizar publicação.
+
+#### Atualização Temurin para a CVE-2026-136270
+
+A candidata local baseada em `05187ef` usa Temurin `21.0.13.1+2` em Ubuntu
+24.04 Noble. O digest do JDK coincide nos três Dockerfiles e na CI de entrega.
+Os pins referenciam os índices OCI oficiais. O SBOM do manifesto `linux/amd64`
+de cada base registra `libc-bin`, `libc6` e `locales` em `2.39-0ubuntu8.13`,
+a versão corrigida para Noble. [Temurin](https://hub.docker.com/_/eclipse-temurin/tags?name=21.0.13.1_2) ·
+[Ubuntu USN-9730-1](https://ubuntu.com/security/notices/USN-9730-1)
+
+| Base | Digest do índice OCI |
+| --- | --- |
+| JDK `21.0.13.1_2-jdk-noble` | `sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138` |
+| JRE `21.0.13.1_2-jre-noble` | `sha256:db4cf61361c5cea7f09b6bbfecfc909f5be488e00f8fb03a17c4426df1e05a25` |
+
+Em 16/12/2026, o Trivy 0.76.2 confirmou nos três empacotamentos locais os
+pacotes atualizados, a remoção da CVE e zero `CRITICAL`. A comparação por
+CVE e pacote com os relatórios da última publicação da `main` encontrou
+zero achados novos e nenhuma mudança de severidade. Restaram três achados
+`HIGH` Java no Worker. O ensaio usou bootJARs compilados localmente e reproduziu
+o empacotamento do ADR 0011. O aceite da CI de entrega e a confirmação dos
+digests no GHCR ficam pendentes de integração. [Relatórios de referência](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49867218584#artifacts)
+
+O build Gradle local inicial com o JDK fixado executou 1.138 casos. Um teste
+vertical da jornada RDE expirou no primeiro POST de Escrituração Manual. O
+cliente tinha prazo de cinco segundos. O JUnit preservou a exceção, sem logs
+da Signatária que permitissem identificar a causa ou o resultado do comando.
+A execução complementar com o mesmo JDK aprovou esse cenário isoladamente
+e os 39 casos do Worker. Os relatórios cobrem 1.177 casos distintos, com ao
+menos uma aprovação por caso. A reexecução isolada não reproduziu as
+condições do build completo. O resultado original do build foi falha.
 
 ### Validação sem publicação
 

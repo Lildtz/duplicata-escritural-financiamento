@@ -1,6 +1,6 @@
 # Observabilidade fundamental — Entrega 4.2
 
-As duas aplicações usam Actuator, Micrometer Metrics/Observation/Tracing e o starter
+Os três executáveis usam Actuator, Micrometer Metrics/Observation/Tracing e o starter
 OpenTelemetry gerenciado pelo Spring Boot 4.1.1. Instrumentação não exige exportação:
 não é necessário instalar um coletor, Prometheus ou uma plataforma de visualização.
 Não há novos endpoints de negócio, tabelas, mudanças de autorização ou retry da integração.
@@ -128,7 +128,7 @@ provisionamento de identidades pelo operador, conforme o guia de autorização.
 `TRACING_SAMPLING_PROBABILITY` configura `management.tracing.sampling.probability`:
 padrão `1.0` em `local` e `0.1` nos demais perfis. O sampler nativo padrão é
 `parent-based-trace-id-ratio`: respeita o contexto pai e aplica a probabilidade às
-raízes. Testes verticais fixam explicitamente `1.0` nas duas aplicações.
+raízes. Os testes verticais fixam explicitamente `1.0` no Banco DUP e nos dois processos da Signatária.
 `management.tracing.propagation.type=w3c` limita a propagação ao padrão W3C.
 
 Nenhum endpoint OTLP de traces ou logs é definido no repositório. Sem endpoint,
@@ -164,10 +164,10 @@ Java 21 e Docker disponíveis, na raiz:
 git diff --check
 ```
 
-A fixture vertical da 3.4 é reutilizada: Signatária em JAR/JVM independente,
-PostgreSQL/Testcontainers, Flyway, agendador e segurança reais; Banco DUP em seu
-contexto Spring, sem servidor HTTP. Um receptor HTTP OTLP efêmero em loopback e porta
-dinâmica recebe os spans das duas aplicações. Os bindings oficiais
+A fixture vertical da 3.4 usa PostgreSQL/Testcontainers, a migration pontual e
+JARs independentes para a API autenticada e o Worker com agendadores reais. O Banco
+DUP usa seu contexto Spring sem servidor HTTP. Um receptor HTTP OTLP efêmero em
+loopback e porta dinâmica recebe os spans dos três processos. Os bindings oficiais
 `opentelemetry-proto:1.9.0-alpha` são usados **somente nos testes** para decodificar
 o protobuf, sem parser próprio. Não há serviço permanente nem novo executável.
 
@@ -179,7 +179,7 @@ rollback real do PostgreSQL: não conta conclusão revertida e registra a conclu
 somente após a tentativa posterior confirmada. Testes de classificação verificam
 falhas sem expor mensagens internas ou duplicar medições.
 
-Contextos, processo, receptor e container são encerrados pela fixture. Logs do
+Contextos, processos, receptor e container são encerrados pela fixture. Logs do
 JUnit ficam em diretório temporário, preservados somente em falha. O build padrão
 não depende de coletor externo. Resultados finais desta entrega estão no [roadmap](roadmap.md).
 
@@ -223,8 +223,8 @@ atual está no [roadmap](roadmap.md).
 na feature branch `feat/4.4-monitoramento`, ainda não integrada à `main`.
 Na aprovação da 4.4.1, a Entrega 4.4 ainda estava incompleta.**
 
-As duas aplicações usam `micrometer-registry-prometheus`, com versão gerenciada
-pelo Spring Boot 4.1.1. O registry exporta os medidores da 4.2, sem novos contadores,
+Na entrega 4.4.1, Banco DUP e Signatária adotaram `micrometer-registry-prometheus`,
+com versão gerenciada pelo Spring Boot 4.1.1. O registry exporta os medidores da 4.2, sem novos contadores,
 buckets ou exportação OTLP adicional. O build não exige Prometheus/Grafana.
 
 ### Perfis e credenciais externas
@@ -443,13 +443,14 @@ ainda não foi validado.
 O [Compose complementar](../infra/local/docker-compose.monitoramento.yml) executa
 somente a imagem oficial fixa `prom/prometheus:v3.13.5`, em rede própria e com
 volume persistente. Publica apenas `127.0.0.1:9090`. O Compose PostgreSQL, seus
-volumes e as duas aplicações no Windows permanecem independentes. Não há coletor
+volumes e os três executáveis no Windows permanecem independentes. Não há coletor
 OTLP adicional, Grafana, alertas, buckets ou alteração de medidores.
 
 A [configuração de scrape](../infra/local/prometheus/prometheus.yml) define:
 
 - `banco-dup` → `http://host.docker.internal:8080/actuator/prometheus`;
 - `signataria` → `http://host.docker.internal:8081/actuator/prometheus`;
+- `signataria-worker` → `http://host.docker.internal:8082/actuator/prometheus`;
 - intervalo de 15s, timeout de 5s e redirecionamentos desabilitados;
 - labels estáticos `aplicacao` e `ambiente=local`, com cardinalidade finita;
 - `basic_auth.username_file/password_file` independentes por job.
@@ -521,7 +522,7 @@ consulta pelo bean do Banco DUP:
 sum(financiamento_registradora_operacao_seconds_count{job="banco-dup",operacao="consultar_duplicatas",resultado="sucesso"})
 # antes: 2; depois: 3; delta: +1
 
-sum(signataria_escrituracao_transicoes_total{job="signataria",estado="CONCLUIDO"})
+sum(signataria_escrituracao_transicoes_total{job="signataria-worker",estado="CONCLUIDO"})
 # 1 apos o processamento real
 ```
 
@@ -711,7 +712,7 @@ Consultas principais (as expressões completas dos indicadores estão nos JSONs)
 up{job=~"banco-dup|signataria"}
 sum by(job,operacao,resultado,motivo) (rate(financiamento_registradora_operacao_seconds_count[5m]))
 sum by(operacao,resultado,motivo) (rate(signataria_operacao_seconds_count{job="signataria"}[5m]))
-sum by(estado) (signataria_escrituracao_transicoes_total{job="signataria"})
+sum by(estado) (signataria_escrituracao_transicoes_total{job="signataria-worker"})
 sum by(job,operacao,le) (rate(financiamento_registradora_operacao_seconds_bucket[15m]))
 ```
 

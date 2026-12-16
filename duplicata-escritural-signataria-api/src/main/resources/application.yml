@@ -9,6 +9,10 @@ spring:
     url: jdbc:postgresql://${ESCRITURADORA_DB_HOST:localhost}:${ESCRITURADORA_DB_PORT:5432}/${ESCRITURADORA_DB_NAME:escrituradora}
     username: ${ESCRITURADORA_DB_USERNAME:escrituradora}
     password: ${ESCRITURADORA_DB_PASSWORD:escrituradora_local}
+    hikari:
+      maximum-pool-size: ${SIGNATARIA_API_DB_POOL:10}
+      minimum-idle: 1
+      connection-timeout: 2000
   flyway:
     schemas: escrituradora
   jpa:
@@ -18,9 +22,18 @@ spring:
     properties:
       hibernate:
         default_schema: escrituradora
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
 
 server:
   port: 8081
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 20
+      min-spare: 2
+    max-connections: 32
+    accept-count: 16
 
 signataria:
   escrituracao:
@@ -35,6 +48,12 @@ signataria:
 
 management:
   endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,primario
     prometheus:
       access: none
   otlp:

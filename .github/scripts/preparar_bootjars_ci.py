@@ -9,6 +9,7 @@ from pathlib import Path
 APLICACOES = (
     "duplicata-escritural-financiamento-api",
     "duplicata-escritural-signataria-api",
+    "duplicata-escritural-signataria-worker",
 )
 
 

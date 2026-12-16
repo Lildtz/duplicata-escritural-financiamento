@@ -190,7 +190,7 @@ original. [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.m
 
 ## Processamento assíncrono
 
-No perfil `local`, habilite `signataria.agenda.processamento.habilitado=true`
+No Worker com perfil `local`, habilite `signataria.agenda.processamento.habilitado=true`
 para o agendador. O padrão é desabilitado. O prefixo também aceita
 `polling` (1 s), `maximo-tentativas` (3), `espera-segunda-tentativa` (5 s),
 `espera-terceira-tentativa` (30 s), `duracao-reserva` (60 s) e

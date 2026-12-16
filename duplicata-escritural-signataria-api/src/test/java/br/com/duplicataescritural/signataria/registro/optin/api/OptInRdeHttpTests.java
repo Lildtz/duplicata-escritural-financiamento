@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.optin.api;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -60,7 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 class OptInRdeHttpTests {
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
 
     record Ator(String token, UUID id, String cnpj) { }
     static final Ator FIN = new Ator("F".repeat(48), UUID.randomUUID(), "11222333000181");

@@ -36,10 +36,9 @@ estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
 
 ## Containers atuais
 
-Nível C4 Containers · **As-Is** · Os dois executáveis usam a topologia abaixo. As setas indicam
-uso pelo chamador. Os dois JARs Spring Boot são executáveis. O worker
-de cada capacidade da Signatária é ativado por configuração dentro do
-mesmo processo.
+Nível C4 Containers · **As-Is** · A plataforma tem três executáveis Spring Boot.
+Na Signatária, API e Worker dependem da mesma biblioteca interna de processamento
+e acessam o mesmo primário PostgreSQL. Os agendadores ficam no Worker.
 
 ```mermaid
 flowchart TB
@@ -48,18 +47,20 @@ flowchart TB
         dup["Financiamento API<br/>Spring Boot · JAR"]
     end
     subgraph signataria["Signatária simulada"]
-        sig["Signatária API<br/>Spring Boot · JAR<br/>HTTP e agendadores locais"]
+        sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
+        worker["Signatária Worker<br/>Spring Boot · agendadores e relay"]
         pg[("PostgreSQL<br/>schema escrituradora · V1 a V11")]
-        sig -->|"JDBC"| pg
+        sig -->|"SQL nativo via JPA · admissão idempotente da Escrituração<br/>JPA · acessos convencionais<br/>JDBC · Outbox, consultas e tempo"| pg
+        worker -->|"JPA · execução<br/>SQL nativo via JPA · reserva de Escrituração<br/>JDBC · demais reservas, Outbox e tempo"| pg
         piloto[("Kafka interno<br/>piloto local optativo")]
-        sig -.->|"disparos de Escrituração"| piloto
+        worker -.->|"publicação e consumo de disparos"| piloto
     end
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
 
-No piloto local, a Signatária grava a Outbox no PostgreSQL e usa Kafka no
-mesmo executável. A varredura PostgreSQL mantém a recuperação. [Sequência do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
+No piloto local, a API grava a Outbox na transação de admissão. O Worker publica e
+consome os disparos em Kafka. A varredura PostgreSQL mantém a recuperação. [Sequência do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
 O Banco DUP usa modelos próprios e o mesmo transporte `RestClient` para
 os adapters legado e RDE. No perfil `local`, o adapter RDE consome as operações
@@ -72,9 +73,8 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 
 Nível C4 Containers · **To-Be** · Horizonte de médio prazo. **E** marca
 unidade existente, **P** marca entrega planejada e **C** marca evolução
-condicionada a um caso de uso ou aceite específico. Uma API existente
-pode ganhar configuração de papel no futuro. Worker representa um
-runtime do mesmo artefato no primeiro incremento de separação.
+condicionada a um caso de uso ou aceite específico. O Worker da Signatária
+tem empacotamento próprio. Seu corte operacional ainda depende de aceite.
 
 ```mermaid
 flowchart TB
@@ -94,11 +94,11 @@ flowchart TB
     end
     subgraph signataria["Signatária simulada"]
         sa["E · Signatária API"]
-        sw["P · Papel Worker e relay"]
+        sw["E · Signatária Worker e relay"]
         sp[("E · PostgreSQL próprio<br/>Outbox dentro da base")]
         sk[("E · Kafka próprio<br/>piloto local")]
-        sa -->|"JDBC · comando e Outbox"| sp
-        sw -->|"JDBC · relay e execução"| sp
+        sa -->|"SQL nativo via JPA · comando da Escrituração<br/>JPA · acessos convencionais<br/>JDBC · Outbox"| sp
+        sw -->|"JPA · execução<br/>SQL nativo via JPA · reserva de Escrituração<br/>JDBC · relay"| sp
         sw -->|"publicação Kafka"| sk
         sk -->|"consumo Kafka"| sw
     end
@@ -115,8 +115,8 @@ flowchart TB
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sp,sk existente
-    class sw,agente,mcp,regulacao planejado
+    class ba,br,sa,sw,sp,sk existente
+    class agente,mcp,regulacao planejado
     class bw,bp,bk condicionado
 ```
 
@@ -133,8 +133,8 @@ financeiras e decisões efetivas ficam no código determinístico do Banco.
 
 Nível C4 Components · **As-Is** · As setas representam chamadas,
 dependências de código ou colaboração entre componentes na instituição
-indicada. São capacidades e componentes lógicos dos dois executáveis.
-O Gradle mantém um subprojeto por executável.
+indicada. Cada executável tem um subprojeto Gradle. As capacidades da Signatária
+ficam na biblioteca interna `duplicata-escritural-signataria-processamento`.
 
 ### Banco DUP
 
@@ -181,7 +181,7 @@ config:
 ---
 flowchart TB
     accTitle: Componentes de escrituração e registro na Signatária
-    subgraph signataria["Signatária · signataria-api"]
+    subgraph signataria["Signatária · biblioteca de processamento"]
         agenda["Agenda<br/>e fotografia"] -->|"Opt-in original"| opt["Opt-in e Opt-out<br/>fila comum"]
         agenda -->|"projeta fatos da emissão"| escritura["Escrituração<br/>e cadastro"]
         agenda -->|"consulta evidência categórica e financeira (local)"| disponibilidade["Disponibilidade"]
@@ -217,7 +217,8 @@ flowchart TB
     accTitle: Implantação local atual com dois projetos Docker Compose
     subgraph host["Host · aplicações executadas fora dos dois Compose"]
         ba["Banco DUP · JVM · 8080"]
-        sa["Signatária · JVM · 8081"]
+        sa["Signatária API · JVM · 8081"]
+        sw["Signatária Worker · JVM · 8082"]
         ba -->|"HTTP REST legado"| sa
     end
     subgraph base["Compose base · rede padrão"]
@@ -228,9 +229,11 @@ flowchart TB
         gra["Grafana"]
         gra -->|"HTTP · datasource"| prom
     end
-    sa -->|"JDBC · porta publicada 5432 por padrão"| pg
+    sa -->|"JPA e JDBC · 5432 por padrão"| pg
+    sw -->|"JPA, SQL nativo via JPA e JDBC · 5432 por padrão"| pg
     prom -->|"HTTP · métricas via host.docker.internal"| ba
     prom -->|"HTTP · métricas via host.docker.internal"| sa
+    prom -->|"HTTP · métricas via host.docker.internal"| sw
 ```
 
 [Roteiro local](../infra/local/README.md) · [Compose base](../infra/local/docker-compose.yml) ·
@@ -239,12 +242,10 @@ flowchart TB
 
 ## Implantação futura
 
-Nível C4 Deployment · **To-Be** · Primeiro alvo após o piloto. As redes
-são fronteiras conceituais, ainda sem provisionamento. A etapa inicial
-de Kafka da Signatária pode operar no executável combinado. O diagrama
-mostra a etapa seguinte, com escalabilidade por papel e observabilidade
-por instituição. O PostgreSQL e o Kafka próprios do Banco DUP ficam
-condicionados a um caso de uso durável.
+Nível C4 Deployment · **To-Be** · As redes são fronteiras conceituais, ainda
+sem provisionamento. A API e o Worker da Signatária têm imagens próprias.
+O PostgreSQL e o Kafka próprios do Banco DUP ficam condicionados a um caso
+de uso durável.
 
 ```mermaid
 flowchart TB
@@ -258,12 +259,12 @@ flowchart TB
     end
     subgraph sig["Rede da Signatária"]
         a["API Signatária"]
-        w["Worker e relay<br/>mesma imagem, outro papel"]
+        w["Signatária Worker e relay<br/>imagem própria"]
         p[("PostgreSQL<br/>processamentos e Outbox")]
         k[("Kafka interno")]
         so["Observabilidade própria"]
-        a -->|"JDBC"| p
-        w -->|"JDBC"| p
+        a -->|"JPA e JDBC"| p
+        w -->|"JPA, SQL nativo via JPA e JDBC"| p
         w <-->|"publicação e consumo Kafka"| k
         so -.->|"métricas"| a
         so -.->|"métricas"| w

@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -48,7 +49,7 @@ class PersistenciaEscrituracaoTests {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
 
     @Autowired SacadorRepository sacadores;
     @Autowired ProcessamentoEscrituracaoRepository processamentos;

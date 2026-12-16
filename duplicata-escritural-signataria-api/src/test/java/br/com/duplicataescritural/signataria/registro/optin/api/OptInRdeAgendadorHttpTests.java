@@ -1,5 +1,8 @@
 package br.com.duplicataescritural.signataria.registro.optin.api;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
+import br.com.duplicataescritural.worker.registro.optin.infraestrutura.AgendadorProcessamentoOptIn;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "signataria.opt-in.processamento.habilitado=true",
         "signataria.opt-in.processamento.polling=50ms"
 })
-@Import(OptInRdeAgendadorHttpTests.AmbienteDeTeste.class)
+@Import({OptInRdeAgendadorHttpTests.AmbienteDeTeste.class, AgendadorProcessamentoOptIn.class})
 @DirtiesContext
 class OptInRdeAgendadorHttpTests {
     private static final Duration PRAZO = Duration.ofSeconds(10);
@@ -198,7 +201,7 @@ class OptInRdeAgendadorHttpTests {
         @Bean
         @ServiceConnection
         PostgreSQLContainer postgres() {
-            return new PostgreSQLContainer("postgres:18-alpine");
+            return new PostgresqlSignataria();
         }
 
         @Bean

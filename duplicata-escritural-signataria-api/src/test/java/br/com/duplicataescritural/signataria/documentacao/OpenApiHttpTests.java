@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.documentacao;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OpenApiHttpTests {
     @Container @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
     private static final String ESCRITURACAO = "/api/v1/escrituracoes/manuais";
     private static final String PROCESSAMENTO = "/api/v1/escrituracoes/processamentos/{idProcessamento}";
     private static final String AUTORIZACOES = "/api/v1/autorizacoes-consulta";

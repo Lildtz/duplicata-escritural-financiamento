@@ -33,8 +33,8 @@ Digests OCI comprovados no GHCR para o merge `01783f8`.
 | Banco DUP | `sha256:9d4f7c4ab7f293e3b6a6c95c73aab01e4c47143dc39619f81fbaa3892a80c069` |
 | Signatária | `sha256:1e3d389b6fb4df67fc5a795553aa08932a603cdfa8e8101ed476dababb823b5c` |
 
-O problema atual é executar as duas aplicações sem depender do JDK ou de um JAR
-preexistente na máquina do operador. Foram consideradas três alternativas:
+Na 4.5.1, o problema era executar as duas aplicações da época sem depender do
+JDK ou de um JAR preexistente na máquina do operador. Foram consideradas três alternativas:
 
 1. Copiar JARs produzidos no host: Dockerfile menor, mas depende de um build
    anterior e pode empacotar artefato desatualizado.
@@ -43,21 +43,21 @@ preexistente na máquina do operador. Foram consideradas três alternativas:
 3. Buildpacks ou Dockerfile parametrizado: adicionam convenções/configuração
    desnecessárias para apenas duas aplicações.
 
-Os dois Dockerfiles curtos repetem o setup comum deliberadamente. Isso mantém os
+Os três Dockerfiles curtos repetem o setup comum deliberadamente. Isso mantém os
 comandos explícitos, sem script genérico, imagem-base própria ou nova dependência.
-O contexto é a raiz do monorepo: `settings.gradle.kts` inclui os dois subprojetos,
-por isso ambos os build scripts são copiados. Cada imagem copia e compila somente
-as fontes de produção da aplicação correspondente.
+O contexto é a raiz do monorepo. Os Dockerfiles copiam os build scripts
+dos subprojetos incluídos em `settings.gradle.kts`. O Banco DUP copia apenas
+suas fontes de produção. A API e o Worker da Signatária copiam suas fontes
+e a Java Library interna `duplicata-escritural-signataria-processamento`,
+com as migrations, em bootJARs separados. A CI arquiva os três bootJARs executáveis.
 
 O checkout Windows pode converter o `gradlew` para CRLF. O build normaliza
 somente essa cópia interna para LF antes de chamar `sh ./gradlew`, sem alterar
 o Wrapper versionado ou depender de seu bit executável no host.
 
-As tarefas verificadas são `:duplicata-escritural-financiamento-api:bootJar` e
-`:duplicata-escritural-signataria-api:bootJar`. Com a versão atual dos subprojetos,
-`0.0.1-SNAPSHOT`, produzem respectivamente
-`duplicata-escritural-financiamento-api-0.0.1-SNAPSHOT.jar` e
-`duplicata-escritural-signataria-api-0.0.1-SNAPSHOT.jar`. O Dockerfile seleciona o
+As tarefas são `:duplicata-escritural-financiamento-api:bootJar`,
+`:duplicata-escritural-signataria-api:bootJar` e
+`:duplicata-escritural-signataria-worker:bootJar`. O Dockerfile seleciona o
 único JAR de `build/libs` gerado por `bootJar` e o renomeia para `/app/app.jar`;
 não depende da versão no nome. `bootJar` não executa testes. O CI obrigatório
 **Build e testes**, incluindo os verticais e PromQL, continua sendo necessário.
@@ -78,8 +78,8 @@ não se promete igualdade de digest da imagem OCI entre builds (metadados e
 proveniência podem variar). O teste de repetibilidade compara o SHA-256 dos JARs.
 Builds sem cache precisam de rede para registry, distribuição Gradle e Maven.
 
-O `.dockerignore` admite somente scripts do build, Wrapper e `src/main` das duas
-aplicações; exclui `.git`, `.agents`, `.codex`, `.idea`, `.gradle`, `build`, testes,
+O `.dockerignore` admite somente scripts do build, Wrapper e `src/main` dos
+subprojetos cujas fontes entram no build. Exclui `.git`, `.agents`, `.codex`, `.idea`, `.gradle`, `build`, testes,
 relatórios, infraestrutura, `.env*` e arquivos privados. Há exclusões adicionais
 para arquivos ocultos, `secrets` e chaves/keystores entre as fontes. Isso não
 substitui revisar fontes: um segredo escrito em Java/YAML de produção entraria
@@ -107,10 +107,11 @@ Execute na raiz, com Docker Desktop em modo Linux:
 ```powershell
 docker build --progress=plain -f duplicata-escritural-financiamento-api/Dockerfile -t duplicata-escritural-financiamento-api:4.5.1-local .
 docker build --progress=plain -f duplicata-escritural-signataria-api/Dockerfile -t duplicata-escritural-signataria-api:4.5.1-local .
+docker build --progress=plain -f duplicata-escritural-signataria-worker/Dockerfile -t duplicata-escritural-signataria-worker:local .
 ```
 
 As tags acima são exclusivamente locais. Nenhuma imagem é publicada nesta etapa.
-`EXPOSE` documenta 8080/8081; quem publica portas é o operador. Os exemplos usam
+`EXPOSE` documenta 8080/8081/8082; quem publica portas é o operador. Os exemplos das APIs usam
 somente `127.0.0.1` no host e portas alternativas para coexistir com as JVMs locais.
 O bind interno padrão da aplicação permite o encaminhamento Docker; não sobrescreva
 a segurança da 4.4 para habilitar monitoramento em containers.
@@ -122,8 +123,8 @@ docker run -d --name dup-451-banco -p 127.0.0.1:18080:8080 duplicata-escritural-
 curl.exe --fail http://127.0.0.1:18080/actuator/health
 ```
 
-Signatária sem perfil: requer PostgreSQL e aplica as migrations existentes;
-as APIs de negócio ficam bloqueadas. Use o PostgreSQL local já provisionado
+Signatária API sem perfil: requer PostgreSQL com schema migrado e bloqueia as
+rotas de negócio. Use o PostgreSQL local provisionado
 conforme o [guia local](../infra/local/README.md), sem remover volumes.
 No Docker Desktop, `localhost` dentro do container é o próprio container;
 para banco publicado no host, utilize `host.docker.internal` e a porta real.
@@ -134,9 +135,13 @@ no ambiente do terminal, além do host, porta e nome do banco escolhido:
 $env:ESCRITURADORA_DB_HOST = 'host.docker.internal'
 # Defina ESCRITURADORA_DB_PORT e ESCRITURADORA_DB_NAME conforme seu banco.
 # Usuário e senha devem estar no ambiente privado, sem valores em comandos.
+docker run --rm --env ESCRITURADORA_DB_HOST --env ESCRITURADORA_DB_PORT --env ESCRITURADORA_DB_NAME --env ESCRITURADORA_DB_USERNAME --env ESCRITURADORA_DB_PASSWORD duplicata-escritural-signataria-api:4.5.1-local migrar
 docker run -d --name dup-451-signataria -p 127.0.0.1:18081:8081 --env ESCRITURADORA_DB_HOST --env ESCRITURADORA_DB_PORT --env ESCRITURADORA_DB_NAME --env ESCRITURADORA_DB_USERNAME --env ESCRITURADORA_DB_PASSWORD duplicata-escritural-signataria-api:4.5.1-local
 curl.exe --fail http://127.0.0.1:18081/actuator/health
 ```
+
+Para exercitar o fluxo local completo, inicie também o Worker conforme o
+[roteiro da Signatária](../infra/local/README.md#composição-local-da-signatária).
 
 O health pode demorar enquanto a JVM inicializa. Aguarde HTTP 200 e JSON
 `status=UP`; não considere apenas `docker run` como sucesso. O health da
@@ -204,7 +209,7 @@ financeiro pelos containers permanecem válidas.
 
 Execução real no Docker Desktop 4.91.0, Engine 29.8.0, Linux/amd64:
 
-- Os dois comandos `docker build --progress=plain` documentados acima passaram.
+- Os builds das imagens do Banco DUP e da Signatária API passaram nessa revisão anterior ao Worker.
   A etapa Gradle sem cache levou **5min53s** no Banco DUP e **6min36s** na
   Signatária, além de download/exportação das bases. Nova execução com o contexto
   final restrito reutilizou as camadas e passou para ambas.
@@ -292,7 +297,7 @@ branch isolado não concede confiança.
 O job de autorização recebe `contents: read` e `actions: read`. Pela API,
 confirma que a execução e a tentativa do evento pertencem ao mesmo
 repositório e SHA e que o check **Build e testes** dessa tentativa passou.
-O job dependente, em matriz para duas aplicações, recebe também
+O job dependente, em matriz para Banco DUP, API e Worker da Signatária, recebe também
 `packages: write`. Ele faz checkout do **SHA exato aprovado**, revalida
 evento e ancestralidade e confere HEAD antes de autenticar. Checkout e
 upload-artifact estão fixados pelos mesmos SHAs completos usados no CI.
@@ -707,6 +712,32 @@ e no GHCR ainda aguardavam validação. O aceite foi registrado sem repetir
 builds ou testes. A validação remota ocorreu depois da integração à `main`,
 conforme registrado no resumo.
 
+## Ensaio local de empacotamento do ADR 0007
+
+Os três bootJARs de `e112b88f639b8a4cf632a3c72af3d579a9e204f7` foram
+empacotados em Linux/amd64 com os Dockerfiles e o contexto `build` externo,
+com rede de build desabilitada. A guarda conferiu a plataforma, o usuário
+`10001:10001`, os labels de origem, revisão e data e o SHA-256 de
+`/app/app.jar` para cada imagem. O ensaio usou ZIPs locais com identidade
+simulada de execução e rejeitou divergências de aplicação, tentativa e
+revisão. As guardas de CI e GHCR já verificadas no ADR 0011 permanecem
+obrigatórias na publicação real.
+
+| Aplicação | Digest do manifesto local | SHA-256 do bootJAR |
+| --- | --- | --- |
+| Banco DUP API | `sha256:899f65605915b8aed19209bf4686fc94c9c665828bb174df587962726beb12f7` | `623c5976ffb91a7d901490a236067873bdc7d5833ee18fc3cadee0a001763530` |
+| Signatária API | `sha256:76393985b125c5a8b65c1fa1f00ec5f67f8de5ec538870dd60b9d85721344d45` | `f1f7e3298898b90652a3a79b449f4e9c32988983f0d7689e730d2fee7abdb9d2` |
+| Signatária Worker | `sha256:911b9eaca26de0f5a2bbb943695e4cd5b2719ae15058d4645aed4e535f271a3b` | `ed8a62f671db4920d920d84ff1834aee01c77fa34227deecf7f3657b95b66396` |
+
+Os digests acima referenciam apenas imagens locais do ensaio. O par para
+promoção deve vir da mesma revisão e tentativa de CI autorizada. [ADR 0007](adr/0007-topologia-operacional-api-worker.md#ensaio-integrado-da-etapa-3) · [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+O Trivy 0.76.2 fixado no workflow analisou o Ubuntu 24.04 e o runtime Java
+dos três archives, usando as bases baixadas em 16/12/2026. A guarda não
+encontrou vulnerabilidades CRITICAL. As contagens HIGH/MEDIUM/LOW foram
+3/206/15 no Banco DUP, 3/206/15 na Signatária API e 6/208/16 no Worker.
+O scan local usou volume Linux após timeout na leitura do bind mount Windows.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,
@@ -715,19 +746,21 @@ operacional. O deployment remoto foi postergado para o final do projeto, sem
 contratação de infraestrutura. A autenticação atual é exclusivamente
 local/simulada e não constitui solução pronta de produção.
 
-Implantar as duas imagens **publicadas por digest**, sem recompilar no destino.
+Implantar as imagens **publicadas por digest**, sem recompilar no destino.
 Configuração e secrets variam por ambiente e ficam fora da imagem. Antes de
-promover, validar conectividade PostgreSQL, migrações, identidade da integração,
-health de ambas e smoke test autenticado do fluxo aprovado. Health isolado não
+promover, validar conectividade PostgreSQL, migration pontual da Signatária, identidade da integração,
+readiness dos executáveis e smoke test autenticado do fluxo aprovado. Health isolado não
 atesta autorização/consulta de recebíveis. Definir timeout de startup e critérios
 de sucesso/falha de modo explícito no mecanismo de deploy escolhido.
 
-Registrar o par de digests anterior e o novo junto com a configuração da versão.
-Rollback deve reaplicar o par anterior, esperar health e repetir o smoke test,
+Registrar os digests anteriores e os novos junto com a configuração da versão.
+Rollback deve reaplicar os digests anteriores, esperar readiness e repetir o smoke test,
 com logs/evidência do resultado. Flyway pode ter alterado o banco: rollback de
 imagem não reverte migrations. Antes de deploy, verificar compatibilidade das
 migrations com a versão anterior e planejar backup/restauração quando necessário.
 Ensaiar o procedimento em ambiente de teste antes de qualquer promoção.
+O primeiro corte da Signatária e o retorno ao artefato combinado compatível
+seguem a etapa 3 do [ADR 0007](adr/0007-topologia-operacional-api-worker.md#7-decisão-complementar--dois-executáveis-da-signatária).
 
 Trade-off: adiar o destino evita custo e operação prematuros; publicação por
 digest já define a fronteira necessária entre build e deploy.

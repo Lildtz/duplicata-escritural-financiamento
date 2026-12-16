@@ -183,7 +183,9 @@ class FluxoConsultaAutorizadaVerticalTests {
             assertThat(e.path("spanId").asString()).matches("[0-9a-f]{16}");
             assertThat(e.has("@timestamp") && e.has("level") && e.has("logger_name") && e.has("message")).isTrue();
         });
-        var eventosSignataria = linhasJson(signataria.logs());
+        String logsApi = signataria.logs();
+        String logsWorker = signataria.logsWorker();
+        var eventosSignataria = linhasJson(logsApi);
         assertThat(eventosSignataria).anySatisfy(e -> {
             assertThat(e.path("traceId").asString()).isEqualTo(trace);
             assertThat(e.path("service").asString()).endsWith("signataria-api");
@@ -196,11 +198,12 @@ class FluxoConsultaAutorizadaVerticalTests {
         });
         for (var titulo : ESCRITURADAS) {
             // IDs das Duplicatas não entram nos logs: a correlação do worker é pelo processamento.
-            assertThat(signataria.logs()).doesNotContain(titulo.idDuplicata().toString());
+            assertThat(logsApi + logsWorker).doesNotContain(titulo.idDuplicata().toString());
         }
-        var transicoes = eventosSignataria.stream().filter(e -> e.has("estado") && e.has("processamentoId")).toList();
+        var transicoes = linhasJson(logsWorker).stream().filter(e -> e.has("estado") && e.has("processamentoId")).toList();
         assertThat(transicoes).isNotEmpty();
         var concluida = transicoes.stream().filter(e -> e.path("estado").asString().equals("CONCLUIDO")).findFirst().orElseThrow();
+        assertThat(concluida.path("service").asString()).endsWith("signataria-worker");
         String processamento = concluida.path("processamentoId").asString();
         assertThat(transicoes).anySatisfy(e -> {
             assertThat(e.path("processamentoId").asString()).isEqualTo(processamento);
@@ -210,9 +213,10 @@ class FluxoConsultaAutorizadaVerticalTests {
                 && !e.has("estado")).findFirst().orElseThrow();
         assertThat(concluida.path("traceId").asString()).isNotBlank().isNotEqualTo(recebimento.path("traceId").asString());
         assertThat(concluida.path("spanId").asString()).matches("[0-9a-f]{16}");
-        assertThat(output.getAll() + signataria.logs() + otlp.spans.toString())
+        var sinais = output.getAll() + logsApi + logsWorker + otlp.spans;
+        assertThat(sinais)
                 .doesNotContain(TOKEN_FINANCIADOR, TOKEN_SACADOR, "Authorization: Bearer", "Bearer " + TOKEN_INVALIDO);
-        verificarAusenciaDeCredenciais(output.getAll() + signataria.logs() + otlp.spans.toString());
+        verificarAusenciaDeCredenciais(sinais);
         assertThat(otlp.spans.toString()).doesNotContain(CNPJ, OUTRO_CNPJ, "Sacado fict", "Sacador fict");
     }
 

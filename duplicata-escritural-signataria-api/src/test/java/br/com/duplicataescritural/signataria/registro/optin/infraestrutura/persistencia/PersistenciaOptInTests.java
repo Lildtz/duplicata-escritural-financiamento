@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -56,7 +57,7 @@ class PersistenciaOptInTests {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
 
     private static final Financiador FINANCIADOR = new Financiador(UUID.randomUUID(), new Cnpj("11222333000181"));
     private static final Sacador SACADOR = new Sacador(UUID.randomUUID(), new Cnpj("12ABC34501DE35"));

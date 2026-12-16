@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.agenda;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -84,7 +85,7 @@ import static org.mockito.Mockito.doAnswer;
 class AgendaPersistenciaTests {
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
 
     private static final Instant AGORA = Instant.parse("2026-11-12T09:00:00.123456Z");
     private static final Instant FIM = AGORA.plusSeconds(3600);

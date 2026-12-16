@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,7 +37,7 @@ import static org.awaitility.Awaitility.await;
 @Testcontainers
 class AutoridadeTemporalEscrituracaoTests {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
 
     @Test
     void admiteEProcessaComTempoDoMesmoBancoApesarDosRelogiosLocaisEDaEsperaPorLock() throws Exception {

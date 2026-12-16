@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.escrituracao.api;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -53,7 +54,7 @@ class EscrituracaoHttpTests {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
 
     private static final UUID SACADOR_A = UUID.randomUUID();
     private static final UUID SACADOR_B = UUID.randomUUID();

@@ -4,6 +4,8 @@ COPY gradlew build.gradle.kts settings.gradle.kts ./
 COPY gradle/wrapper/ gradle/wrapper/
 COPY duplicata-escritural-financiamento-api/build.gradle.kts duplicata-escritural-financiamento-api/
 COPY duplicata-escritural-signataria-api/build.gradle.kts duplicata-escritural-signataria-api/
+COPY duplicata-escritural-signataria-processamento/build.gradle.kts duplicata-escritural-signataria-processamento/
+COPY duplicata-escritural-signataria-worker/build.gradle.kts duplicata-escritural-signataria-worker/
 COPY duplicata-escritural-financiamento-api/src/main/ duplicata-escritural-financiamento-api/src/main/
 RUN sed -i 's/\r$//' gradlew \
     && sh ./gradlew :duplicata-escritural-financiamento-api:bootJar --no-daemon --console=plain \

@@ -1,5 +1,8 @@
 package br.com.duplicataescritural.signataria.escrituracao.aplicacao;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
+import br.com.duplicataescritural.worker.escrituracao.aplicacao.AgendadorEscrituracao;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -62,7 +65,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 class ProcessamentoEscrituracaoTests {
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
 
     @Autowired ServicoProcessamentoEscrituracao worker;
     @Autowired ServicoEscrituracao recebimento;
@@ -75,7 +78,7 @@ class ProcessamentoEscrituracaoTests {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired ApplicationContext contexto;
     @Autowired io.micrometer.core.instrument.MeterRegistry metricas;
-    @Autowired br.com.duplicataescritural.signataria.observabilidade.Observabilidade observabilidade;
+    @Autowired br.com.duplicataescritural.signataria.escrituracao.infraestrutura.ObservabilidadeEscrituracao observabilidade;
     private Sacador sacador;
 
     @BeforeEach

@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.observabilidade;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -42,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ExtendWith(OutputCaptureExtension.class)
 class MonitoramentoHttpTests {
     @Container @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
     static final String USUARIO = "operador-" + UUID.randomUUID();
     static final String SENHA = segredo();
     static final String HASH = new BCryptPasswordEncoder().encode(SENHA);

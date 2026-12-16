@@ -10,7 +10,6 @@ import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.Autoriza
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ConflitoIdempotencia;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ProcessamentoEscrituracao;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.RejeicaoEscrituracao;
-import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
@@ -19,18 +18,13 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 public class Observabilidade {
     private static final Logger LOG = LoggerFactory.getLogger(Observabilidade.class);
     private final ObservationRegistry observacoes;
-    private final MeterRegistry metricas;
-
-    public Observabilidade(ObservationRegistry observacoes, MeterRegistry metricas) {
+    public Observabilidade(ObservationRegistry observacoes) {
         this.observacoes = observacoes;
-        this.metricas = metricas;
     }
 
     // Chamadores HTTP envolvem o proxy transacional: sucesso só após seu retorno/commit.
@@ -64,22 +58,6 @@ public class Observabilidade {
         } finally {
             observacao.stop();
         }
-    }
-
-    public void transicaoAposCommit(ProcessamentoEscrituracao processamento) {
-        var id = processamento.id();
-        var estado = processamento.estado().name();
-        var tentativa = processamento.tentativas();
-        var motivo = processamento.codigoResultado() == null ? "nenhum" : processamento.codigoResultado().name();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                metricas.counter("signataria.escrituracao.transicoes", "estado", estado, "motivo", motivo).increment();
-                LOG.atInfo().addKeyValue("processamentoId", id).addKeyValue("tentativa", tentativa)
-                        .addKeyValue("estado", estado).addKeyValue("motivo", motivo)
-                        .log("Transição de Escrituração confirmada");
-            }
-        });
     }
 
     public void recebimentoConfirmado(ProcessamentoEscrituracao processamento) {

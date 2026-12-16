@@ -28,3 +28,16 @@ scrape_configs:
         labels:
           aplicacao: duplicata-escritural-signataria-api
           ambiente: local
+
+  - job_name: signataria-worker
+    metrics_path: /actuator/prometheus
+    follow_redirects: false
+    basic_auth:
+      username_file: /run/secrets/signataria_usuario
+      password_file: /run/secrets/signataria_senha
+    static_configs:
+      - targets:
+          - host.docker.internal:8082
+        labels:
+          aplicacao: duplicata-escritural-signataria-worker
+          ambiente: local

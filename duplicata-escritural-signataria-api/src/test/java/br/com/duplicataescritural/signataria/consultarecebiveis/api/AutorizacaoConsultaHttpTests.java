@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.consultarecebiveis.api;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.net.URI;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -71,7 +72,7 @@ import static org.awaitility.Awaitility.await;
         properties = "signataria.escrituracao.processamento.habilitado=false")
 class AutorizacaoConsultaHttpTests {
     @Container @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
     private static final String BASE = "/api/v1/autorizacoes-consulta";
     private static final Instant AGORA = Instant.parse("2030-01-01T00:00:00Z");
     private static final UUID SACADOR_A = UUID.randomUUID();

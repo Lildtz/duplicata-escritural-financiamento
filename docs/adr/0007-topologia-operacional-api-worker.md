@@ -1,6 +1,6 @@
 # ADR 0007 — Evolução da topologia operacional API e Worker
 
-**Status:** Aceito — Code Review final e aceite operacional local aprovados. Integração à `main` e aceite operacional remoto pendentes.
+**Status:** Aceito — integrado à `main` pelo PR #37 e com aceite operacional aprovado. [Encerramento e evidências](#encerramento-e-aceite-operacional)
 
 **Data:** 2026-12-09
 
@@ -120,7 +120,7 @@ O incremento 3 comprovará o corte e o rollback coordenados com dois processos e
 A Architecture Review aprova `duplicata-escritural-signataria-api` e `duplicata-escritural-signataria-worker` como subprojetos Gradle executáveis, com bootJARs e imagens distintos. A decisão sucede a proposta de um único bootJAR das seções 4 e 6. A composição por papel implementada no incremento 1 serve como referência para ativação, segurança e atomicidade. Os dois executáveis pertencem à Signatária e compartilham seu schema e suas regras de evolução. O Banco DUP mantém a fronteira HTTP e a infraestrutura própria. [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md)
 
 1. **Biblioteca interna — extraída.** `duplicata-escritural-signataria-processamento` usa Java Library e reúne as operações e modelos de Escrituração e Registro, seus repositórios, Outbox JDBC, migrations e fonte temporal PostgreSQL. A instrumentação preserva os sinais e as confirmações após commit. Durante a extração, o executável combinado preservou a configuração original.
-2. **Dois executáveis — implementado na candidata.** A API atende HTTP de negócio e o Worker contém os agendadores e o runtime Kafka. Cada um tem entrypoint, classpath, pool e configuração próprios. A API oferece o comando pontual `migrar`, com credencial de DDL fornecida nessa execução. Nos processos contínuos, Flyway valida o histórico e Hibernate valida o schema. Readiness exige acesso ao primário gravável, enquanto liveness observa o processo. O Worker usa loopback e expõe saúde e métricas protegidas. No desligamento, o relay interrompe novas reservas, o listener encerra após o registro corrente e os agendadores aguardam o trabalho em curso dentro dos prazos configurados. A publicação acrescenta o bootJAR e a imagem do Worker, preservando as guardas por aplicação. [Roteiro local](../../infra/local/README.md#composição-local-da-signatária) · [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+2. **Dois executáveis — integrados à `main`.** A API atende HTTP de negócio e o Worker contém os agendadores e o runtime Kafka. Cada um tem entrypoint, classpath, pool e configuração próprios. A API oferece o comando pontual `migrar`, com credencial de DDL fornecida nessa execução. Nos processos contínuos, Flyway valida o histórico e Hibernate valida o schema. Readiness exige acesso ao primário gravável, enquanto liveness observa o processo. O Worker usa loopback e expõe saúde e métricas protegidas. No desligamento, o relay interrompe novas reservas, o listener encerra após o registro corrente e os agendadores aguardam o trabalho em curso dentro dos prazos configurados. A publicação acrescenta o bootJAR e a imagem do Worker, preservando as guardas por aplicação. [Roteiro local](../../infra/local/README.md#composição-local-da-signatária) · [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
 3. **Corte e rollback — aceite operacional local aprovado.** O ensaio no schema V11 comprovou corte, recuperação, revogação entre processos e retorno ao artefato combinado compatível, com drenagem antes da troca. A validação reaproveitou a prova de fencing da etapa 2. A promoção remota exige o par de digests OCI da mesma revisão e tentativa de CI autorizada. Coexistência de revisões exige verificação própria. [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)
 
 ### Ensaio integrado da etapa 3
@@ -212,3 +212,14 @@ compactação trazidas pelo `kafka-clients:4.2.2`.
 A classificação e as versões vêm dos relatórios já gerados para
 `e112b88`. A guarda do ADR 0011 passou com zero `CRITICAL`.
 Os achados `HIGH` seguem registrados para avaliação. [Ensaio de empacotamento](../continuous-delivery.md#ensaio-local-de-empacotamento-do-adr-0007)
+
+### Encerramento e aceite operacional
+
+O PR #37 integrou a separação à `main` no Merge Commit `46af3d8`. O check
+**Build e testes** passou na CI de push do merge. A publicação automática
+confirmou as três imagens no GHCR. A Signatária API e o Worker formam o
+par da mesma revisão e da tentativa 1 da CI `49818672114`. [PR #37](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/37) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/46af3d89876ce2b8eba46e636f195296eb1dd01f) · [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49818672114/job/153494774980) · [Publicação GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49819960120) · [Digests e proveniência por imagem](../continuous-delivery.md#publicação-verificada-do-adr-0007)
+
+O aceite abrange o ensaio integrado local, dentro dos limites registrados
+acima, e a cadeia de entrega pós-merge. O deployment remoto permanece
+postergado. A pendência dos achados `HIGH` segue no roadmap. [Pendência de segurança](../roadmap.md#eventos-e-consistência-distribuída)

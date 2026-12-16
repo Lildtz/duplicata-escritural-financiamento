@@ -738,6 +738,29 @@ encontrou vulnerabilidades CRITICAL. As contagens HIGH/MEDIUM/LOW foram
 3/206/15 no Banco DUP, 3/206/15 na Signatária API e 6/208/16 no Worker.
 O scan local usou volume Linux após timeout na leitura do bind mount Windows.
 
+## Publicação verificada do ADR 0007
+
+O PR #37 integrou os executáveis independentes da Signatária na revisão
+`46af3d89876ce2b8eba46e636f195296eb1dd01f`. A tentativa 1 da CI de push
+`49818672114` passou no check **Build e testes**. A tentativa 1 do
+workflow `49819960120` consumiu os três bootJARs desse mesmo SHA e
+publicou as imagens em `ghcr.io/lildtz` com a tag
+`sha-46af3d89876ce2b8eba46e636f195296eb1dd01f`. [PR #37](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/37) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/46af3d89876ce2b8eba46e636f195296eb1dd01f) · [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49818672114/job/153494774980) · [Publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49819960120)
+
+| Imagem em `ghcr.io/lildtz` | Digest OCI confirmado | BootJAR da CI | Registro de publicação |
+| --- | --- | --- | --- |
+| `duplicata-escritural-financiamento-api` | `sha256:8a8e8ca714710fab17ad6197a11ad9a7c98b2c8be1d44fc7df44a0c3e8af4193` | [17007959639](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49818672114/artifacts/17007959639) | [17008724381](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49819960120/artifacts/17008724381) |
+| `duplicata-escritural-signataria-api` | `sha256:f488471fb152a2b16e565fbce935a358fd3fa44bfec21f97ca8f75fb899aaca0` | [17009943046](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49818672114/artifacts/17009943046) | [17010487151](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49819960120/artifacts/17010487151) |
+| `duplicata-escritural-signataria-worker` | `sha256:0b15d20d0224618be699ccba29d6fd3cba126b56a2936401568ff72ece3040c5` | [17009992982](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49818672114/artifacts/17009992982) | [17008564733](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49819960120/artifacts/17008564733) |
+
+A conferência cruzou os IDs e digests dos artefatos de CI com os registros
+de publicação e os manifestos e configurações servidos pelo GHCR. Os
+registros contêm os hashes dos ZIPs e dos JARs e identificam o JDK fixado
+pelo digest `sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9`.
+API e Worker da Signatária pertencem à mesma revisão e tentativa autorizada.
+O aceite da publicação preserva as pendências `HIGH` do ensaio local.
+[Encerramento do ADR 0007](adr/0007-topologia-operacional-api-worker.md#encerramento-e-aceite-operacional) · [Pendência de segurança](roadmap.md#eventos-e-consistência-distribuída)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

@@ -74,7 +74,8 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 Nível C4 Containers · **To-Be** · Horizonte de médio prazo. **E** marca
 unidade existente, **P** marca entrega planejada e **C** marca evolução
 condicionada a um caso de uso ou aceite específico. O Worker da Signatária
-tem empacotamento próprio. Seu corte operacional ainda depende de aceite.
+tem imagem própria publicada no GHCR. O aceite operacional do ADR 0007
+abrange o ensaio local e a entrega pós-merge.
 
 ```mermaid
 flowchart TB
@@ -274,10 +275,9 @@ flowchart TB
 
 Os papéis da Signatária compartilham a base da própria instituição e
 validam o mesmo schema. Migrations têm um responsável único de
-implantação. Readiness, liveness, pools e drenagem serão verificados
-por papel antes de promover a separação. O corte temporal de Escrituração
-e Outbox é conjunto, e a separação depende do aceite dos demais fluxos
-que usam a autoridade do PostgreSQL da Signatária.
+implantação. O ensaio local verificou a saúde dos dois executáveis e a
+drenagem ativa da varredura da Escrituração. O corte temporal de Escrituração
+e Outbox permanece conjunto. O deployment remoto segue postergado.
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md) ·
 [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)

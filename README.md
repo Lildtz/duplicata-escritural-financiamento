@@ -59,9 +59,11 @@ O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14)
 
 O monorepo produz o executável do Banco DUP e os executáveis API e Worker da Signatária. A API atende o Banco DUP por HTTP. O Worker executa as filas duráveis, o relay e o consumidor do piloto Kafka. API e Worker usam a biblioteca de processamento e o PostgreSQL da própria Signatária. Roteamento e interoperabilidade ficam fora das responsabilidades do Banco DUP. [ADRs](docs/adr/README.md) · [Processamento durável](docs/processamento-assincrono-escrituracao.md) · [Observabilidade](docs/observabilidade.md)
 
+**Separação da Signatária.** API e Worker foram integrados à `main` com aceite operacional aprovado e imagens próprias no GHCR. O deployment remoto segue postergado. [Encerramento do ADR 0007](docs/adr/0007-topologia-operacional-api-worker.md#encerramento-e-aceite-operacional)
+
 **Piloto Kafka.** A Escrituração da Signatária dispõe de disparo local optativo por Transactional Outbox. O PostgreSQL continua responsável pelas tentativas e pela recuperação. [Ambiente local](infra/local/README.md#piloto-kafka-da-escrituração)
 
-**Planejado.** Aceite operacional da separação da Signatária, interoperabilidade, Spring AI, MCP e agentes. A decisão financeira efetiva permanece em Java determinístico. [Roadmap](docs/roadmap.md)
+**Planejado.** Interoperabilidade, Spring AI, MCP e agentes. A decisão financeira efetiva permanece em Java determinístico. [Roadmap](docs/roadmap.md)
 
 A inteligência artificial não executará regras financeiras críticas. O agente atuará na interpretação, no planejamento, na orquestração de ferramentas e na explicação dos resultados. Autorização, elegibilidade, cálculos financeiros, limites, validações e alterações de estado permanecerão sob responsabilidade de código determinístico.
 

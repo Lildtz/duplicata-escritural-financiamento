@@ -40,7 +40,7 @@ O Banco DUP possui [elegibilidade experimental](docs/elegibilidade-duplicatas.md
 
 ## Recrutadores e gestores
 
-- **Integração entre aplicações independentes.** Contrato REST legado com identidade provisionada, timeouts, falhas tipadas e testes verticais com a Signatária em uma JVM separada.
+- **Integração entre aplicações independentes.** Contrato REST legado com identidade provisionada, timeouts, falhas tipadas e testes verticais com API e Worker da Signatária em JVMs próprias.
 - **Consistência sob falhas.** Recebimento idempotente, fila durável em PostgreSQL, reserva, proteção contra execução obsoleta, retentativas limitadas e recuperação após reinício.
 - **Autorização concorrente.** Leitura e materialização da Agenda coordenadas com Opt-out em transações PostgreSQL. A fotografia permanece vinculada à concessão original.
 - **Evidências de engenharia.** Testes unitários, HTTP e PostgreSQL/Testcontainers, logs estruturados, métricas, tracing, CI e publicação automatizada de imagens.
@@ -57,11 +57,11 @@ O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14)
 | Docker, Testcontainers, GitHub Actions e GHCR | Ambiente reproduzível, testes de integração, CI e distribuição de imagens. |
 | Actuator, Micrometer, OpenTelemetry, Prometheus e Grafana | Diagnóstico, correlação e monitoramento local com perfis de acesso próprios. |
 
-O monorepo produz dois executáveis, `duplicata-escritural-financiamento-api` e `duplicata-escritural-signataria-api`. O Banco DUP usa `GatewayRegistradora` e `GatewayRegistradoraHttp` para consumir o REST legado. Cada instituição controla seus modelos e dados. A Signatária mantém a Escrituração e o Registro simulado no mesmo executável. Roteamento e interoperabilidade ficam fora das responsabilidades do Banco DUP. [ADRs](docs/adr/README.md) · [Processamento durável](docs/processamento-assincrono-escrituracao.md) · [Observabilidade](docs/observabilidade.md)
+O monorepo produz o executável do Banco DUP e os executáveis API e Worker da Signatária. A API atende o Banco DUP por HTTP. O Worker executa as filas duráveis, o relay e o consumidor do piloto Kafka. API e Worker usam a biblioteca de processamento e o PostgreSQL da própria Signatária. Roteamento e interoperabilidade ficam fora das responsabilidades do Banco DUP. [ADRs](docs/adr/README.md) · [Processamento durável](docs/processamento-assincrono-escrituracao.md) · [Observabilidade](docs/observabilidade.md)
 
 **Piloto Kafka.** A Escrituração da Signatária dispõe de disparo local optativo por Transactional Outbox. O PostgreSQL continua responsável pelas tentativas e pela recuperação. [Ambiente local](infra/local/README.md#piloto-kafka-da-escrituração)
 
-**Planejado.** Interoperabilidade, papéis operacionais de API e Worker na Signatária, Spring AI, MCP e agentes. A decisão financeira efetiva permanece em Java determinístico. [Roadmap](docs/roadmap.md)
+**Planejado.** Aceite operacional da separação da Signatária, interoperabilidade, Spring AI, MCP e agentes. A decisão financeira efetiva permanece em Java determinístico. [Roadmap](docs/roadmap.md)
 
 A inteligência artificial não executará regras financeiras críticas. O agente atuará na interpretação, no planejamento, na orquestração de ferramentas e na explicação dos resultados. Autorização, elegibilidade, cálculos financeiros, limites, validações e alterações de estado permanecerão sob responsabilidade de código determinístico.
 
@@ -77,7 +77,7 @@ git diff --check
 git status --short
 ```
 
-A execução e o provisionamento da Signatária estão no [guia local](infra/local/README.md) e no [guia de autorização](docs/autorizacao-consulta.md#identidades-e-provisionamento-local). Ela utiliza a porta 8081; o Banco DUP utiliza 8080.
+A API da Signatária usa a porta 8081, o Worker usa 8082 em loopback e o Banco DUP usa 8080. O [guia local](infra/local/README.md) cobre a migration pontual e a inicialização. As identidades são provisionadas na API conforme o [guia de autorização](docs/autorizacao-consulta.md#identidades-e-provisionamento-local).
 
 A integração exige o perfil `local` em ambas as aplicações e um Bearer cujo hash esteja provisionado na Signatária com o `financiador-id` do Banco DUP. O token permanece somente no ambiente do Financiamento; não existe credencial padrão ou identidade por CNPJ em header.
 
@@ -102,7 +102,7 @@ Os casos de uso são beans de aplicação, sem novos endpoints no Banco DUP nest
 
 Consulte [contratos, falhas e limites da integração 3.3](docs/autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup). A paginação é repassada por chamada, sem cache ou retry da aplicação. A autorização é revalidada remotamente em cada página. `valorNominal` não é saldo financiável; `consultadaEm` é uma referência local, sem snapshot entre páginas. O escopo é `LOCAL_SIMULADO`, sem equivalência com Agenda regulatória, Registro, IUD ou disponibilidade financeira.
 
-Os testes da 3.3 exercitam o adapter com respostas simuladas e HTTP descartável do JDK, incluindo configuração, Bearer, falhas e timeouts. A 3.4 acrescenta a Signatária real em outro processo e PostgreSQL descartável, com migrations, segurança e agendador ativos. O Banco DUP usa seu contexto Spring no perfil `local`, sem servidor de entrada, e chama o `RestClient` real.
+Os testes da 3.3 exercitam o adapter com respostas simuladas e HTTP descartável do JDK, incluindo configuração, Bearer, falhas e timeouts. A 3.4 introduziu a Signatária real com PostgreSQL descartável. Com o ADR 0007, o teste executa a migration pontual, inicia API e Worker em processos independentes e aguarda a readiness de ambos. O Banco DUP usa seu contexto Spring no perfil `local`, sem servidor de entrada, e chama o `RestClient` real.
 
 Para executar somente o fluxo vertical, com Java 21 e Docker disponíveis:
 
@@ -110,7 +110,7 @@ Para executar somente o fluxo vertical, com Java 21 e Docker disponíveis:
 .\gradlew.bat :duplicata-escritural-financiamento-api:test --tests '*FluxoConsultaAutorizadaVerticalTests'
 ```
 
-O Wrapper gera o JAR da Signatária; o teste provisiona participantes, tokens aleatórios e portas dinâmicas, recebe Escriturações Manuais e aguarda seu processamento antes de solicitar/aprovar autorizações e consultar páginas. Não requer Compose, configuração manual de credenciais ou dados preexistentes. A suíte também integra o `clean build`. Veja [sequência, cenários e limites da validação vertical](docs/autorizacao-consulta.md#entrega-34--validação-vertical).
+O Wrapper gera os bootJARs da API e do Worker da Signatária. O teste provisiona participantes, tokens aleatórios e portas dinâmicas, recebe Escriturações Manuais e aguarda seu processamento antes de solicitar/aprovar autorizações e consultar páginas. Não requer Compose, configuração manual de credenciais ou dados preexistentes. A suíte também integra o `clean build`. Veja [sequência, cenários e limites da validação vertical](docs/autorizacao-consulta.md#entrega-34--validação-vertical).
 
 ## OpenAPI e Swagger UI locais
 
@@ -120,7 +120,7 @@ O JSON é gerado dos controllers/DTOs existentes, sem especificação estática 
 
 ## Observabilidade fundamental
 
-As duas aplicações produzem logs JSON Logstash com serviço e, quando há contexto,
+Os três executáveis produzem logs JSON Logstash com serviço e, quando há contexto,
 `traceId`/`spanId`. O Banco DUP usa o builder autoconfigurado do `RestClient` para
 propagar W3C até a Signatária. Observations medem operações e classificam falhas;
 transições do worker são registradas após commit e correlacionadas pelo ID do
@@ -236,7 +236,7 @@ Posteriormente, o PR #3 integrou a entrega em `42be1338`; o CI pós-merge aprovo
 
 ## Empacotamento Docker — Entrega 4.5.1
 
-Dois Dockerfiles multi-stage constroem as aplicações com o Gradle Wrapper e
+Três Dockerfiles multi-stage constroem os executáveis com o Gradle Wrapper e
 Java 21, com bases Temurin fixadas por digest. As imagens finais usam JRE 21 e
 UID/GID `10001:10001`, sem ferramentas de build ou perfis ativados implicitamente.
 O contexto restrito por `.dockerignore` exclui arquivos privados e saídas locais.
@@ -246,6 +246,7 @@ Execute os builds na raiz:
 ```powershell
 docker build -f duplicata-escritural-financiamento-api/Dockerfile -t duplicata-escritural-financiamento-api:4.5.1-local .
 docker build -f duplicata-escritural-signataria-api/Dockerfile -t duplicata-escritural-signataria-api:4.5.1-local .
+docker build -f duplicata-escritural-signataria-worker/Dockerfile -t duplicata-escritural-signataria-worker:local .
 ```
 
 Veja [decisões, configuração externa, execução em loopback e validação](docs/continuous-delivery.md).

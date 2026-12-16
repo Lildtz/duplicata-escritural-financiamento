@@ -126,7 +126,7 @@ efeitos e antes da conclusão da transação. Cancelamento, auditoria e
 resultado tornam-se visíveis juntos após o commit.
 [ADR 0010](adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
-No perfil `local`, habilite o agendador com `signataria.opt-in.processamento.habilitado=true`. O worker nasce desabilitado. O polling padrão é de `1s`, com reserva de `60s`, timeout transacional de `10s` e até três tentativas. Os atrasos padrão são de `5s` e `30s` (`espera-segunda-tentativa` e `espera-terceira-tentativa`). Logs correlacionam os eventos pelo tipo de comando, UUID interno e número de tentativa. Estados, diagnósticos, identificadores internos e políticas temporais pertencem ao simulador.
+No Worker com perfil `local`, habilite o agendador com `signataria.opt-in.processamento.habilitado=true`. O agendador nasce desabilitado. O polling padrão é de `1s`, com reserva de `60s`, timeout transacional de `10s` e até três tentativas. Os atrasos padrão são de `5s` e `30s` (`espera-segunda-tentativa` e `espera-terceira-tentativa`). Logs correlacionam os eventos pelo tipo de comando, UUID interno e número de tentativa. Estados, diagnósticos, identificadores internos e políticas temporais pertencem ao simulador.
 
 ## Interface HTTP da Signatária simulada
 
@@ -263,7 +263,9 @@ Os schemas, headers oficiais, códigos HTTP, envelopes, enumeração de tipos de
 
 1. Suba o PostgreSQL e aplique Flyway conforme o [guia do ambiente local](../infra/local/README.md). Use um banco local de demonstração. Cadastre o Sacador com UUID `20000000-0000-0000-0000-000000000002` e CNPJ `12ABC34501DE35`, habilitado e com início de operação igual ou anterior à data do exercício. Use o exemplo de INSERT e o procedimento de geração de tokens fictícios da [Escrituração Manual](escrituracao-manual.md#provisionamento-exclusivamente-local).
 2. Gere um token por participante e use somente seus hashes SHA-256 na configuração abaixo. As variáveis `RDE_HASH_FINANCIADOR` e `RDE_HASH_SACADOR` contêm os hashes. Os tokens opacos ficam com os clientes da demonstração. O Financiador corresponde ao UUID e CNPJ completos provisionados. O Sacador corresponde ao cadastro local.
-3. Acrescente a configuração ao arquivo local ignorado `duplicata-escritural-signataria-api/.env.signataria.local.yml`. As datas abaixo correspondem ao [Informe de exemplo](#informe). Para rodar em outra data, ajuste os limites dos dois catálogos e as datas do Informe em conjunto. Use vigência civil em aberto na data da jornada. Mantenha a data da anuência igual à do campo `dataAutorizacao` e anterior ou igual à data UTC do recebimento do Informe. O fim civil de 10 de dezembro em São Paulo corresponde ao limite exclusivo de 11 de dezembro às 03:00 UTC.
+3. Provisione as identidades em `duplicata-escritural-signataria-api/.env.signataria.local.yml` e a configuração de Opt-in em `duplicata-escritural-signataria-worker/.env.worker.local.yml`. Os dois arquivos são privados e ficam fora do Git. As datas abaixo correspondem ao [Informe de exemplo](#informe). Para rodar em outra data, ajuste os limites dos dois catálogos e as datas do Informe em conjunto. Use vigência civil em aberto na data da jornada. Mantenha a data da anuência igual à do campo `dataAutorizacao` e anterior ou igual à data UTC do recebimento do Informe. O fim civil de 10 de dezembro em São Paulo corresponde ao limite exclusivo de 11 de dezembro às 03:00 UTC.
+
+Configuração da API.
 
 ```yaml
 signataria:
@@ -274,6 +276,12 @@ signataria:
         financiador-cnpj: "11222333000181"
       - sha256: "${RDE_HASH_SACADOR}"
         sacador-id: "20000000-0000-0000-0000-000000000002"
+```
+
+Configuração do Worker.
+
+```yaml
+signataria:
   opt-in:
     anuencias:
       - financiador-id: "20000000-0000-0000-0000-000000000001"
@@ -305,10 +313,11 @@ signataria:
 
 O fato de impedimento representa a raiz fictícia `12ABC345` e pode ter origem na filial do exemplo. A titularidade do Sacador e o acesso a Opt-ins continuam restritos ao estabelecimento completo. O limite do fato é exclusivo, assim como o fim interno da vigência. Habilite o agendador apenas no ambiente que deve consumir a fila.
 
-Com as variáveis de ambiente disponíveis para o processo, inicie a Signatária pelo Wrapper na raiz do repositório.
+Com o banco migrado e as variáveis de conexão disponíveis, inicie API e Worker em terminais separados na raiz do repositório. [Roteiro local](../infra/local/README.md#composição-local-da-signatária)
 
 ```powershell
 .\gradlew.bat :duplicata-escritural-signataria-api:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=optional:file:./.env.signataria.local.yml"
+.\gradlew.bat :duplicata-escritural-signataria-worker:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:./.env.worker.local.yml"
 ```
 
 Use o Swagger UI em `http://localhost:8081/swagger-ui.html` ou o OpenAPI em `http://localhost:8081/v3/api-docs`. No **Authorize**, informe o token fictício do papel correspondente à chamada. Em um cliente HTTP, envie `Authorization: Bearer <token-local>` e `Accept: application/json`. Envie `Content-Type: application/json` no Informe e na manifestação. A confirmação usa `{"data":{"aceiteRecusaOptin":"ACEITAR"}}`. O Opt-out usa corpo vazio, sem query.

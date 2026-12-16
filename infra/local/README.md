@@ -31,11 +31,14 @@ Inicie o PostgreSQL com Docker disponível:
 
 ```powershell
 docker compose -f infra/local/docker-compose.yml up -d postgres-escrituradora
+.\gradlew.bat :duplicata-escritural-signataria-api:bootRun '--args=migrar'
 .\gradlew.bat :duplicata-escritural-signataria-api:bootRun
 ```
 
-Sem perfil `local`, as rotas de Escrituração ficam bloqueadas. Essa primeira
-inicialização permite aplicar as migrations antes do provisionamento descrito no guia.
+Sem perfil `local`, as rotas de Escrituração ficam bloqueadas. Execute `migrar`
+antes dos dois processos, com as credenciais de DDL fornecidas para essa
+invocação. A API e o Worker usam as credenciais de runtime e validam o
+histórico Flyway e o schema Hibernate ao subir.
 
 A aplicação continua na porta 8081, com health check em
 `http://localhost:8081/actuator/health` e exposição de Actuator `health,info`.
@@ -73,9 +76,9 @@ Os metadados gerados em `.idea/` não devem ser editados ou versionados por esta
 ## Piloto Kafka da Escrituração
 
 O perfil Compose `kafka` acrescenta um broker KRaft local da Signatária,
-com porta em loopback. Inicie a Signatária no host com Spring `local`,
-mantenha uma única JVM da Signatária e habilite as duas propriedades
-abaixo. A varredura PostgreSQL é exigida mesmo com Kafka ativo.
+com porta em loopback. Inicie a API e o Worker no host com Spring `local`
+e habilite o piloto e o processamento nos dois. Configure broker, polling,
+lote e retenção no Worker. A varredura PostgreSQL é exigida com Kafka ativo.
 
 ```powershell
 docker compose -f infra/local/docker-compose.yml --profile kafka up -d
@@ -97,7 +100,7 @@ signataria:
 ```
 
 O piloto nasce desabilitado. Para desligá-lo, ajuste `kafka.habilitado`
-para `false` e reinicie a Signatária com `processamento.habilitado` ativo.
+para `false` na API e no Worker, e reinicie ambos com `processamento.habilitado` ativo no Worker.
 A varredura assume a execução. As linhas já gravadas continuam na Outbox,
 com publicação e expurgo suspensos. Ao reativar o piloto, o relay retoma
 as pendências existentes. Comandos admitidos sem Kafka continuam na
@@ -111,32 +114,37 @@ O expurgo remove apenas publicações já marcadas e fora da janela de
 retenção. Para retomar a publicação, inicie o broker com o mesmo volume.
 [Processamento e limites](../../docs/processamento-assincrono-escrituracao.md#piloto-com-kafka)
 
-## Composição local da Signatária por papel
+## Composição local da Signatária
 
-O incremento 1 do ADR 0007 mantém `combinado` como padrão. Em ambiente
-descartável, use o mesmo JAR para iniciar a API com `--signataria.papel=api`
-e o Worker com `--signataria.papel=worker --server.port=8082`. A API mantém
-a porta 8081. O Worker faz bind em `127.0.0.1` e expõe `GET /actuator/health`
-sem detalhes. Ative `local` conforme o fluxo e `monitoramento` para coletar
-Prometheus com a credencial Basic de métricas. A coleta padrão continua no
-alvo da Signatária em 8081.
+Após `migrar`, execute os dois subprojetos em terminais separados, com a
+mesma conexão ao primário e os perfis e flags de cada fluxo. Use as
+identidades provisionadas apenas na API. Exemplo de inicialização do Worker:
 
-Se habilitar o piloto Kafka, use a mesma configuração de piloto e de
-recuperação PostgreSQL nos dois processos. A API grava comando e Outbox
-juntos. Apenas o Worker inicia o relay, o consumidor e os agendadores
-habilitados. Para inspecionar a composição, inicialize a API no banco
-descartável e inicie o Worker após o boot da API. A responsabilidade única
-pelas migrations, as sondas por papel e a drenagem seguem no incremento 2.
-O corte operacional dos papéis depende do aceite integrado do incremento 3.
-[ADR 0007](../../docs/adr/0007-topologia-operacional-api-worker.md#6-estratégia-de-implementação-aprovada)
+```powershell
+.\gradlew.bat :duplicata-escritural-signataria-worker:bootRun '--args=--spring.profiles.active=local'
+```
+
+A API usa 8081. O Worker usa `127.0.0.1:8082`. Ambos expõem
+`/actuator/health/liveness` e `/actuator/health/readiness`. A readiness
+verifica acesso ao primário gravável. Em `monitoramento`, Prometheus
+usa autenticação Basic operacional nos dois processos.
+
+Configure os tetos de conexões com `SIGNATARIA_API_DB_POOL` (10) e
+`SIGNATARIA_WORKER_DB_POOL` (4), considerando o limite total do PostgreSQL.
+O Worker inicia com uma thread de varredura, um relay separado e um
+consumidor Kafka. Em desligamento gracioso, suspenda o ingresso da API e
+envie `SIGTERM` aos processos. O Worker encerra novas reservas e o listener
+para após o registro em curso. As fases do Spring têm limite de 25 s cada.
+O aceite do primeiro corte e do rollback segue na etapa 3.
+[ADR 0007](../../docs/adr/0007-topologia-operacional-api-worker.md#7-decisão-complementar--dois-executáveis-da-signatária)
 
 ## Corte e rollback da autoridade temporal
 
 Planeje uma janela com a Signatária parada entre as revisões. Troque
 Escrituração e Outbox juntas, incluindo admissão, varredura, consumidor
 Kafka, relay, confirmação e retenção. Troque Opt-in, Opt-out e Agenda
-juntos pela dependência da mesma concessão. No executável atual,
-a troca inclui também as APIs de autorização legada.
+juntos pela dependência da mesma concessão. A troca inclui também as APIs
+de autorização legada na Signatária API.
 [ADR 0010](../../docs/adr/0010-autoridade-temporal-distribuida-da-signataria.md)
 
 1. Registre os artefatos atual e anterior, o schema Flyway, a configuração
@@ -206,12 +214,13 @@ Com Java 21 e Docker disponíveis, execute na raiz:
 .\gradlew.bat :duplicata-escritural-financiamento-api:test --tests '*FluxoConsultaAutorizadaVerticalTests'
 ```
 
-O teste gera e inicia o JAR real da Signatária com perfil `local`, porta dinâmica,
-PostgreSQL descartável, Flyway e agendador habilitado. O Banco DUP usa seu contexto
+O teste executa `migrar` no PostgreSQL descartável e inicia os bootJARs da API e do
+Worker da Signatária com perfil `local` e portas dinâmicas. O Worker executa a
+varredura habilitada. O Banco DUP usa seu contexto
 Spring e `RestClient`, sem servidor HTTP de entrada. A fixture provisiona apenas
 Sacadores e credenciais efêmeras; duplicatas e autorizações são criadas pelos
 contratos HTTP reais. Não requer `bootRun`, Compose ou tokens configurados manualmente.
-Os dados persistentes locais não são utilizados. Contextos, processo e container
+Os dados persistentes locais não são utilizados. Contextos, processos e container
 são encerrados ao final; logs temporários são preservados apenas em falha.
 
 O fluxo inclui Escrituração → processamento CONCLUIDO → autorização PENDENTE →
@@ -254,7 +263,7 @@ identidades aleatórias. Consulte [contratos, limites e evidências](../../docs/
 ## Observabilidade (Entrega 4.2)
 
 Os mesmos comandos de inicialização produzem logs JSON com `service`, `traceId`
-e `spanId` quando há contexto. Procure o mesmo trace nas duas aplicações para
+e `spanId` quando há contexto. Procure o mesmo trace no Banco DUP e na API da Signatária para
 acompanhar uma consulta. O worker usa `processamentoId`, sem continuidade do trace
 do recebimento. Não é necessário instalar um coletor.
 
@@ -286,7 +295,7 @@ aprovada tecnicamente após inspeção visual manual pelo responsável.
 
 **Aprovada tecnicamente em Code Review na feature branch, ainda não integrada à `main`.**
 Requer Docker Desktop em Linux
-containers, Engine disponível e as duas aplicações executadas no Windows com
+containers, Engine disponível e os três executáveis iniciados no Windows com
 `local,monitoramento`. O arquivo `docker-compose.monitoramento.yml` é um projeto
 Compose separado (`duplicata-monitoramento`): não combine seus arquivos com `-f`
 nem use seus comandos para administrar o PostgreSQL.
@@ -297,17 +306,17 @@ nem use seus comandos para administrar o PostgreSQL.
 docker context show
 docker info --format '{{.OSType}}'
 docker version
-Get-NetTCPConnection -State Listen -LocalPort 8080,8081 | Select-Object LocalAddress,LocalPort
+Get-NetTCPConnection -State Listen -LocalPort 8080,8081,8082 | Select-Object LocalAddress,LocalPort
 ```
 
-O modo deve ser `linux`; os dois listeners devem ser `127.0.0.1`. Provisione
-PostgreSQL, participantes Bearer, usuário/hash operacional e inicie as duas
-aplicações conforme os guias anteriores. Valide pelo Windows HTTP 401 sem Basic
+O modo deve ser `linux` e os três listeners devem usar `127.0.0.1`. Provisione
+PostgreSQL, participantes Bearer e usuário/hash operacional, e inicie os três
+executáveis conforme os guias anteriores. Valide pelo Windows HTTP 401 sem Basic
 e 200 com a credencial própria de cada aplicação, com conteúdo Prometheus válido.
 Não envie credenciais na primeira sonda do container:
 
 ```powershell
-foreach ($porta in 8080,8081) {
+foreach ($porta in 8080,8081,8082) {
   "GET /actuator/prometheus HTTP/1.1`r`nHost: host.docker.internal:$porta`r`nConnection: close`r`n`r`n" |
     docker run --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --entrypoint /bin/busybox postgres:18-alpine nc -w 5 host.docker.internal $porta
 }
@@ -388,8 +397,9 @@ curl.exe --noproxy '*' --fail http://127.0.0.1:9090/api/v1/targets
 curl.exe --noproxy '*' --fail --get --data-urlencode 'query=up' http://127.0.0.1:9090/api/v1/query
 ```
 
-Use `http://127.0.0.1:9090/targets` ou a API: `banco-dup` e `signataria` devem
-ter `health=up`, `lastError` vazio e `up=1`. Aguarde até dois intervalos de coleta
+Use `http://127.0.0.1:9090/targets` ou a API. Com os três executáveis no perfil
+`monitoramento`, `banco-dup`, `signataria` e `signataria-worker` devem ter
+`health=up`, `lastError` vazio e `up=1`. Aguarde até dois intervalos de coleta
 após inicialização/recuperação. Não exponha a UI/API do Prometheus à LAN: ela não
 possui autenticação neste ambiente local.
 
@@ -402,7 +412,7 @@ possui autenticação neste ambiente local.
 | Volume de séries | `duplicata-monitoramento_prometheus-data` → `/prometheus` |
 | Configuração somente leitura | `infra/local/prometheus/prometheus.yml` → `/etc/prometheus/prometheus.yml` |
 | Coleta / timeout | 15s / 5s |
-| Jobs / targets | `banco-dup` → `host.docker.internal:8080`; `signataria` → `host.docker.internal:8081` |
+| Jobs / targets | `banco-dup` → `host.docker.internal:8080`, `signataria` → `host.docker.internal:8081`, `signataria-worker` → `host.docker.internal:8082` |
 | Caminho | `/actuator/prometheus`, sem seguir redirecionamentos |
 | Basic por job | `username_file` e `password_file` próprios em `/run/secrets/` |
 | Labels estáticos | `aplicacao` e `ambiente=local`, além de `job`/`instance` |
@@ -485,7 +495,7 @@ fallback se o Docker transformar caminho ausente em diretório.
 
 ### Iniciar e acessar
 
-As duas aplicações continuam no Windows em `local,monitoramento`. Execute:
+Os três executáveis continuam no Windows em `local,monitoramento`. Execute:
 
 ```powershell
 docker compose -f infra/local/docker-compose.monitoramento.yml config --quiet

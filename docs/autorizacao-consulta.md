@@ -504,18 +504,18 @@ git diff --check
 ```
 
 O teste está em `financiamento.consultarecebiveis.integracao`, no source set de
-testes do Banco DUP. A tarefa `test` gera o `bootJar` da Signatária e fornece seu
-caminho à fixture `SignatariaReal`; não inclui classes da Signatária no classpath
-do Banco DUP. O artefato é registrado como input `signatariaBootJar` da tarefa,
-com `PathSensitivity.NONE`, para rastrear alterações de conteúdo independentemente
-de seu caminho. Foram reutilizados os módulos Testcontainers JUnit/PostgreSQL já
+testes do Banco DUP. Com a separação do ADR 0007, a tarefa `test` gera os bootJARs
+da API e do Worker e fornece seus caminhos à fixture `SignatariaReal`. Ambos são
+entradas com `PathSensitivity.NONE`, e o classpath do Banco DUP permanece independente.
+Foram reutilizados os módulos Testcontainers JUnit/PostgreSQL já
 adotados na Signatária, agora também como dependências de teste do Financiamento.
 Awaitility vem do starter de testes existente.
 
-A fixture inicia PostgreSQL `postgres:18-alpine` descartável e o JAR da Signatária
-em JVM separada, com `server.port=0`, loopback e perfil `local`. Descobre a porta
-no log de bootstrap e confirma `/actuator/health`. A Signatária aplica Flyway
-V1–V3 e valida o schema JPA. A fixture confere as três migrations bem-sucedidas.
+A fixture inicia PostgreSQL `postgres:18-alpine` descartável, executa `migrar`
+com o bootJAR da API e confere o histórico Flyway do cenário original (V1–V3).
+Depois inicia API e Worker em JVMs próprias com `server.port=0`, loopback e perfil
+`local`. Descobre as portas pelos logs de bootstrap e espera
+`/actuator/health/readiness` dos dois processos, que validam Flyway e Hibernate.
 Não é necessário iniciar Compose nem ocupar previamente as portas 8080/8081.
 
 São provisionados três Sacadores habilitados, dois Financiadores e Bearers

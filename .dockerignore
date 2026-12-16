@@ -30,6 +30,13 @@ duplicata-escritural-signataria-processamento/**
 duplicata-escritural-signataria-processamento/src/**
 !duplicata-escritural-signataria-processamento/src/main/
 !duplicata-escritural-signataria-processamento/src/main/**
+!duplicata-escritural-signataria-worker/
+duplicata-escritural-signataria-worker/**
+!duplicata-escritural-signataria-worker/build.gradle.kts
+!duplicata-escritural-signataria-worker/src/
+duplicata-escritural-signataria-worker/src/**
+!duplicata-escritural-signataria-worker/src/main/
+!duplicata-escritural-signataria-worker/src/main/**
 
 # Defesa adicional para arquivos privados colocados entre as fontes.
 **/.*

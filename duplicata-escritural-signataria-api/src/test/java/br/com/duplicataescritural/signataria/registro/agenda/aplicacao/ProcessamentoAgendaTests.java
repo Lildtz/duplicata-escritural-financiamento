@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.agenda.aplicacao;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -32,7 +33,7 @@ import br.com.duplicataescritural.signataria.registro.agenda.dominio.Processamen
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Diagnostico;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Estado;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda.Reserva;
-import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.AgendadorAgenda;
+import br.com.duplicataescritural.worker.registro.agenda.infraestrutura.AgendadorAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.infraestrutura.persistencia.RepositorioAgenda;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade;
 import br.com.duplicataescritural.signataria.registro.disponibilidade.dominio.EvidenciaDisponibilidade.Bloqueio;
@@ -118,7 +119,7 @@ import static org.mockito.Mockito.doThrow;
 @Import(ProcessamentoAgendaTests.ConfiguracaoRelogio.class)
 class ProcessamentoAgendaTests {
     @Container @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
     static final String ID_FINANCIADOR = "00000000-0000-0000-0000-000000000011";
     static final String HASH = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static final Financiador FINANCIADOR = new Financiador(UUID.fromString(ID_FINANCIADOR), new Cnpj("12ABC34501DE35"));
@@ -712,7 +713,8 @@ class ProcessamentoAgendaTests {
         var comando = solicitar();
         var anterior = worker.reservarProximo().orElseThrow();
         RELOGIO.set(reservaExpira(comando));
-        try (var reiniciado = new SpringApplicationBuilder(SignatariaApplication.class, ConfiguracaoRelogio.class)
+        try (var reiniciado = new SpringApplicationBuilder(SignatariaApplication.class, ConfiguracaoRelogio.class,
+                AgendadorAgenda.class)
                 .run("--spring.profiles.active=local", "--server.port=0",
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),

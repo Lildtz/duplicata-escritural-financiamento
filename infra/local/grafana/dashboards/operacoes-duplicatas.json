@@ -222,7 +222,7 @@
             "uid": "duplicata-prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(signataria_escrituracao_transicoes_total{job=\"signataria\",estado=\"CONCLUIDO\"})",
+          "expr": "sum(signataria_escrituracao_transicoes_total{job=\"signataria-worker\",estado=\"CONCLUIDO\"})",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -390,7 +390,7 @@
             "uid": "duplicata-prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by(estado) (signataria_escrituracao_transicoes_total{job=\"signataria\"})",
+          "expr": "sum by(estado) (signataria_escrituracao_transicoes_total{job=\"signataria-worker\"})",
           "legendFormat": "{{estado}}",
           "refId": "A",
           "range": true,
@@ -561,7 +561,7 @@
             "uid": "duplicata-prometheus"
           },
           "editorMode": "code",
-          "expr": "60 * sum by(motivo) (rate(signataria_escrituracao_transicoes_total{job=\"signataria\",estado=\"REJEITADO\"}[5m]))",
+          "expr": "60 * sum by(motivo) (rate(signataria_escrituracao_transicoes_total{job=\"signataria-worker\",estado=\"REJEITADO\"}[5m]))",
           "legendFormat": "{{motivo}}",
           "refId": "A",
           "range": true,

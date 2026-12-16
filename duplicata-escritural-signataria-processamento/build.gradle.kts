@@ -2,6 +2,7 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     `java-library`
+    `java-test-fixtures`
 }
 
 group = "br.com.duplicataescritural"
@@ -32,4 +33,12 @@ dependencies {
     implementation("io.micrometer:micrometer-core")
     implementation("io.micrometer:micrometer-observation")
     implementation("org.slf4j:slf4j-api")
+    compileOnly("org.springframework.boot:spring-boot-flyway")
+    compileOnly("org.springframework.boot:spring-boot-health")
+    compileOnly("org.flywaydb:flyway-core")
+
+    testFixturesApi(platform(SpringBootPlugin.BOM_COORDINATES))
+    testFixturesApi("org.testcontainers:testcontainers-postgresql")
+    testFixturesImplementation("org.flywaydb:flyway-core")
+    testFixturesRuntimeOnly("org.flywaydb:flyway-database-postgresql")
 }

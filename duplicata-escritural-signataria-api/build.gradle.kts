@@ -26,7 +26,6 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
-    implementation("org.springframework.kafka:spring-kafka")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
 
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
@@ -37,7 +36,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    testImplementation("org.testcontainers:testcontainers-kafka")
+    testImplementation(testFixtures(project(":duplicata-escritural-signataria-processamento")))
+    testImplementation(project(":duplicata-escritural-signataria-worker")) { isTransitive = false }
 }
 
 tasks.withType<Test> {

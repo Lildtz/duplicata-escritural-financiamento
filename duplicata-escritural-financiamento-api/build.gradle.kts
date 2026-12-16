@@ -35,14 +35,17 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    // A validação vertical usa somente o artefato executável, sem importar classes da Signatária.
-    dependsOn(":duplicata-escritural-signataria-api:bootJar")
-    val jarSignataria = providers.provider {
-        project(":duplicata-escritural-signataria-api")
-            .tasks.named<Jar>("bootJar").get().archiveFile.get().asFile
-    }
-    inputs.file(jarSignataria).withPropertyName("signatariaBootJar").withPathSensitivity(PathSensitivity.NONE)
-    doFirst {
-        systemProperty("signataria.jar", jarSignataria.get().absolutePath)
+    // Os JARs são entradas da fixture de processos, fora do classpath do Banco DUP.
+    for (papel in listOf("api", "worker")) {
+        val subprojeto = ":duplicata-escritural-signataria-$papel"
+        val propriedade = "signataria.$papel.jar"
+        dependsOn("$subprojeto:bootJar")
+        val jar = providers.provider {
+            project(subprojeto).tasks.named<Jar>("bootJar").get().archiveFile.get().asFile
+        }
+        inputs.file(jar).withPropertyName(propriedade).withPathSensitivity(PathSensitivity.NONE)
+        doFirst {
+            systemProperty(propriedade, jar.get().absolutePath)
+        }
     }
 }

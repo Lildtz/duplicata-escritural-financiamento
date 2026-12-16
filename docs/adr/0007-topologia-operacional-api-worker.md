@@ -1,12 +1,15 @@
 # ADR 0007 — Evolução da topologia operacional API e Worker
 
-**Status:** Aceito — decisão complementar aprovada. Biblioteca interna extraída na candidata. Worker executável planejado.
+**Status:** Aceito — decisão complementar aprovada. Biblioteca interna extraída e executáveis separados na candidata. Aceite operacional planejado.
 
 **Data:** 2026-12-09
 
 **Escopo:** Executáveis e papéis operacionais do Banco DUP e da Signatária
 
 ## 1. Contexto
+
+As seções 1 a 6 registram o contexto e a estratégia original. A seção 7
+registra a decisão complementar em vigor.
 
 O monorepo produz dois JARs executáveis. A Signatária hospeda capacidades
 distintas e agendadores no mesmo processo. A arquitetura preserva as
@@ -116,6 +119,6 @@ O incremento 3 comprovará o corte e o rollback coordenados com dois processos e
 
 A Architecture Review aprova `duplicata-escritural-signataria-api` e `duplicata-escritural-signataria-worker` como subprojetos Gradle executáveis, com bootJARs e imagens distintos. A decisão sucede a proposta de um único bootJAR das seções 4 e 6. A composição por papel implementada no incremento 1 serve como referência para ativação, segurança e atomicidade. Os dois executáveis pertencem à Signatária e compartilham seu schema e suas regras de evolução. O Banco DUP mantém a fronteira HTTP e a infraestrutura própria. [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md)
 
-1. **Biblioteca interna — extraída na candidata.** `duplicata-escritural-signataria-processamento` usa Java Library e reúne as operações e modelos de Escrituração e Registro, seus repositórios, Outbox JDBC, migrations e fonte temporal PostgreSQL. A instrumentação da execução preserva os sinais e as confirmações após commit. Kafka, HTTP, Springdoc e autenticação HTTP ficam no executável atual. O executável continua usando os perfis, papéis e inicialização Flyway existentes.
-2. **Dois executáveis — planejado.** Separar a composição Spring e os classpaths de API e Worker. Executar as migrations em etapa pontual com o artefato da API, com credencial de DDL, antes da subida dos dois processos. Nos processos em execução, validar o histórico Flyway e o schema Hibernate. Definir limites por papel, sondas e drenagem, e estender a cadeia de publicação existente para o Worker. [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+1. **Biblioteca interna — extraída.** `duplicata-escritural-signataria-processamento` usa Java Library e reúne as operações e modelos de Escrituração e Registro, seus repositórios, Outbox JDBC, migrations e fonte temporal PostgreSQL. A instrumentação preserva os sinais e as confirmações após commit. Durante a extração, o executável combinado preservou a configuração original.
+2. **Dois executáveis — implementado na candidata.** A API atende HTTP de negócio e o Worker contém os agendadores e o runtime Kafka. Cada um tem entrypoint, classpath, pool e configuração próprios. A API oferece o comando pontual `migrar`, com credencial de DDL fornecida nessa execução. Nos processos contínuos, Flyway valida o histórico e Hibernate valida o schema. Readiness exige acesso ao primário gravável, enquanto liveness observa o processo. O Worker usa loopback e expõe saúde e métricas protegidas. No desligamento, o relay interrompe novas reservas, o listener encerra após o registro corrente e os agendadores aguardam o trabalho em curso dentro dos prazos configurados. A publicação acrescenta o bootJAR e a imagem do Worker, preservando as guardas por aplicação. [Roteiro local](../../infra/local/README.md#composição-local-da-signatária) · [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
 3. **Corte e rollback — planejado.** Aceitar os dois digests OCI da mesma revisão e tentativa de CI como par, no schema V11, e comprovar recuperação, fencing e revogação entre processos. No rollback, drenar ambos e retomar pelo artefato combinado compatível, preservando schema, dados, reservas e offsets. Coexistência de revisões exige verificação própria. [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md)

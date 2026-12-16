@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.registro.agenda.aplicacao.ServicoAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ParametrosAgenda;
 import br.com.duplicataescritural.signataria.registro.agenda.dominio.ProcessamentoAgenda;
@@ -28,7 +27,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -45,7 +43,6 @@ import static br.com.duplicataescritural.signataria.registro.agenda.api.RotasAge
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 
 @RestController
-@Conditional(PapelOperacional.ComApi.class)
 @Profile("local")
 @SecurityRequirement(name = "BearerLocal")
 @Tag(name = "Agenda Online RDE local", description = "Subconjunto ativo da Signatária simulada.")

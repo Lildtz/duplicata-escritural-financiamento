@@ -3,10 +3,8 @@ package br.com.duplicataescritural.signataria.consultarecebiveis.api;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
 
-import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.RecursoConsultaNaoEncontrado;
 import br.com.duplicataescritural.signataria.consultarecebiveis.aplicacao.ParametrosConsultaInvalidos;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.security.access.AccessDeniedException;
 import br.com.duplicataescritural.signataria.consultarecebiveis.dominio.ConflitoAutorizacao;
 import org.springframework.dao.DataAccessException;
@@ -24,7 +22,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice(assignableTypes = AutorizacaoConsultaController.class)
-@Conditional(PapelOperacional.ComApi.class)
 public class ErrosAutorizacaoConsulta {
     @ExceptionHandler(AccessDeniedException.class)
     ProblemDetail acessoNegado() {

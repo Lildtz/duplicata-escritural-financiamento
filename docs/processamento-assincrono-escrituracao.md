@@ -222,7 +222,7 @@ Intervalos devem ser positivos. A reserva deve durar mais que o timeout.
 A duração da reserva e as duas esperas precisam ser múltiplos inteiros de
 microssegundo, pois determinam prazos persistidos no PostgreSQL.
 Configuração inválida impede inicialização. Para habilitar localmente, mescle este
-bloco com a chave `signataria` já existente no arquivo local provisionado:
+bloco com a chave `signataria` no arquivo local do Worker:
 
 ```yaml
 signataria:
@@ -232,7 +232,8 @@ signataria:
 ```
 
 Também é possível passar `--signataria.escrituracao.processamento.habilitado=true`
-nos argumentos do bootRun. Habilitar processa também pedidos PENDENTE anteriores.
+nos argumentos de `:duplicata-escritural-signataria-worker:bootRun`. Habilitar
+processa também pedidos PENDENTE anteriores.
 Os testes de integração desabilitam explicitamente o agendamento; os testes do
 agendador usam um coordenador substituto e sincronização por latch.
 
@@ -240,10 +241,10 @@ agendador usam um coordenador substituto e sincronização por latch.
 
 ## Piloto com Kafka
 
-Nível comportamento · **As-Is no piloto local** · Uma JVM da Signatária.
-O protocolo externo permanece REST. Com o piloto habilitado, somente
-um comando novo recebe Outbox na admissão. O relay e o consumidor usam
-PostgreSQL para estado durável e Kafka para publicar e receber o disparo.
+Nível comportamento · **As-Is no piloto local** · A API recebe o comando por REST
+e o Worker executa o relay e o consumidor em outra JVM. Com o piloto habilitado,
+somente um comando novo recebe Outbox na admissão. O estado durável fica no
+PostgreSQL e o disparo passa pelo Kafka interno.
 
 ```mermaid
 ---

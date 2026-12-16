@@ -2,15 +2,12 @@ package br.com.duplicataescritural.signataria.seguranca;
 
 import java.io.IOException;
 
-import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.escrituracao.infraestrutura.persistencia.SacadorRepository;
 import br.com.duplicataescritural.signataria.registro.agenda.api.RotasAgenda;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
@@ -48,7 +45,6 @@ public class SegurancaEscrituracao {
 
     @Bean
     @Profile("local")
-    @Conditional(PapelOperacional.ComApi.class)
     WebSecurityCustomizer rejeicaoDeCaminhoRde() {
         var padrao = new HttpStatusRequestRejectedHandler();
         return web -> web.requestRejectedHandler((request, response, falha) -> {
@@ -64,7 +60,6 @@ public class SegurancaEscrituracao {
     }
 
     @Bean
-    @Conditional(PapelOperacional.ComApi.class)
     SecurityFilterChain seguranca(HttpSecurity http, Environment environment, SacadorRepository sacadores) throws Exception {
         boolean local = environment.acceptsProfiles(Profiles.of("local"));
         if (local) {
@@ -101,21 +96,6 @@ public class SegurancaEscrituracao {
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> erro(response, 401))
                         .accessDeniedHandler((request, response, exception) -> erro(response, 403)))
-                .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(name = PapelOperacional.PROPRIEDADE, havingValue = "worker")
-    SecurityFilterChain segurancaOperacional(HttpSecurity http) throws Exception {
-        return http.httpBasic(AbstractHttpConfigurer::disable)
-                .formLogin(AbstractHttpConfigurer::disable)
-                .logout(AbstractHttpConfigurer::disable)
-                .requestCache(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(requests -> requests
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .anyRequest().denyAll())
                 .build();
     }
 

@@ -53,7 +53,8 @@ class FluxoJornadaRdeVerticalTests {
             var primeira = escriturar(signataria, "DUP-RDE-1", new BigDecimal("100.01"), vencimento);
             var segunda = escriturar(signataria, "DUP-RDE-2", new BigDecimal("200.02"), vencimento);
             var iud = signataria.iudDaFixture(POSTGRES, primeira.id());
-            signataria.reiniciar(POSTGRES, otlp.endpoint(), configuracaoRde(hoje, dataAutorizacao, primeira, segunda));
+            signataria.reiniciar(POSTGRES, otlp.endpoint(), identidadesRde(),
+                    configuracaoRde(hoje, dataAutorizacao, primeira, segunda));
             try (var banco = banco(signataria.url, TOKEN_FINANCIADOR); var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
                 var jornada = banco.getBean(ServicoJornadaRde.class);
                 var outro = outroBanco.getBean(ServicoJornadaRde.class);
@@ -162,15 +163,17 @@ class FluxoJornadaRdeVerticalTests {
                 Instant.parse(escriturada.path("escrituradaEm").asString()), valor);
     }
 
+    private static List<Map<String, Object>> identidadesRde() throws Exception {
+        return List.of(Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
+                Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR_RDE,
+                        "financiador-cnpj", CNPJ_FINANCIADOR),
+                Map.of("sha256", digest(TOKEN_OUTRO_FINANCIADOR), "financiador-id", OUTRO_FINANCIADOR,
+                        "financiador-cnpj", CNPJ_SEM_TITULOS));
+    }
+
     private static Map<String, Object> configuracaoRde(LocalDate hoje, LocalDate autorizacao,
-            Escriturada primeira, Escriturada segunda) throws Exception {
+            Escriturada primeira, Escriturada segunda) {
         return Map.of(
-                "signataria.autenticacao-local.tokens", List.of(
-                        Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
-                        Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR_RDE,
-                                "financiador-cnpj", CNPJ_FINANCIADOR),
-                        Map.of("sha256", digest(TOKEN_OUTRO_FINANCIADOR), "financiador-id", OUTRO_FINANCIADOR,
-                                "financiador-cnpj", CNPJ_SEM_TITULOS)),
                 "signataria.opt-in.anuencias", List.of(Map.of(
                         "financiador-id", FINANCIADOR_RDE, "financiador-cnpj", CNPJ_FINANCIADOR,
                         "sacador-id", SACADOR, "sacador-cnpj", CNPJ, "codigo-autorizacao", CODIGO_AUTORIZACAO,

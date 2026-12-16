@@ -3,9 +3,7 @@ package br.com.duplicataescritural.signataria.escrituracao.api;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
 
-import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.escrituracao.dominio.ConflitoIdempotencia;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -19,7 +17,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice(assignableTypes = EscrituracaoController.class)
-@Conditional(PapelOperacional.ComApi.class)
 public class ErrosEscrituracao {
 
     @ExceptionHandler(IllegalArgumentException.class)

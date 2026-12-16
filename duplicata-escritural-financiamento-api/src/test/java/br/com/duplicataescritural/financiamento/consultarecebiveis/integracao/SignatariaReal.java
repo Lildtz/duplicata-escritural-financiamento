@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.financiamento.consultarecebiveis.integracao;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -10,11 +11,15 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -45,64 +50,119 @@ final class SignatariaReal implements AutoCloseable {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private static final Pattern PORTA = Pattern.compile("Tomcat started on port (\\d+)");
     final JsonMapper json = JsonMapper.builder().build();
-    private final Path log;
-    private Process processo;
+    private final Path logApi;
+    private final Path logWorker;
+    private final Path logMigracao;
+    private Execucao api;
+    private Execucao worker;
     String url;
 
     SignatariaReal(Path log) {
-        this.log = log;
+        logApi = log;
+        logWorker = log.resolveSibling(log.getFileName() + ".worker");
+        logMigracao = log.resolveSibling(log.getFileName() + ".migracao");
     }
 
     void iniciar(PostgreSQLContainer postgres, String otlp) throws Exception {
-        iniciarProcesso(postgres, otlp, Map.of());
+        migrar(postgres);
         sql(postgres, "SELECT count(*) FROM escrituradora.flyway_schema_history WHERE success AND version IN ('1','2','3')", "3");
         cadastrar(postgres, SACADOR, CNPJ);
         cadastrar(postgres, OUTRO_SACADOR, OUTRO_CNPJ);
         cadastrar(postgres, SACADOR_SEM_TITULOS, CNPJ_SEM_TITULOS);
+        iniciarProcessos(postgres, otlp, List.of(
+                Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
+                Map.of("sha256", digest(TOKEN_OUTRO_SACADOR), "sacador-id", OUTRO_SACADOR),
+                Map.of("sha256", digest(TOKEN_SACADOR_SEM_TITULOS), "sacador-id", SACADOR_SEM_TITULOS),
+                Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR),
+                Map.of("sha256", digest(TOKEN_OUTRO_FINANCIADOR), "financiador-id", OUTRO_FINANCIADOR)), Map.of());
     }
 
-    void reiniciar(PostgreSQLContainer postgres, String otlp, Map<String, Object> propriedades) throws Exception {
+    void reiniciar(PostgreSQLContainer postgres, String otlp, List<Map<String, Object>> identidades,
+            Map<String, Object> propriedadesWorker) throws Exception {
         close();
-        iniciarProcesso(postgres, otlp, propriedades);
+        iniciarProcessos(postgres, otlp, identidades, propriedadesWorker);
     }
 
-    private void iniciarProcesso(PostgreSQLContainer postgres, String otlp, Map<String, Object> propriedades) throws Exception {
-        var configuracao = new java.util.HashMap<String, Object>(Map.of(
-                "spring.profiles.active", "local",
-                "spring.datasource.url", postgres.getJdbcUrl(),
+    private void migrar(PostgreSQLContainer postgres) throws Exception {
+        var migracao = iniciarJar("api", logMigracao, conexao(postgres), "migrar");
+        try {
+            assertThat(migracao.processo().waitFor(60, TimeUnit.SECONDS)).as("Prazo da migration da Signatária").isTrue();
+            assertThat(migracao.processo().exitValue()).as("Migration da Signatária em %s", logMigracao).isZero();
+        } finally {
+            encerrar(migracao);
+        }
+    }
+
+    private Map<String, Object> conexao(PostgreSQLContainer postgres) {
+        return Map.of("spring.datasource.url", postgres.getJdbcUrl(),
                 "spring.datasource.username", postgres.getUsername(),
-                "spring.datasource.password", postgres.getPassword(),
+                "spring.datasource.password", postgres.getPassword());
+    }
+
+    private void iniciarProcessos(PostgreSQLContainer postgres, String otlp, List<Map<String, Object>> identidades,
+            Map<String, Object> propriedadesWorker) throws Exception {
+        var comum = new HashMap<>(conexao(postgres));
+        comum.putAll(Map.of(
+                "spring.profiles.active", "local",
                 "server.port", "0",
                 "server.address", "127.0.0.1",
-                "signataria.escrituracao.processamento.habilitado", "true",
-                "signataria.escrituracao.processamento.polling", "100ms",
-                "signataria.autenticacao-local.tokens", List.of(
-                        Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
-                        Map.of("sha256", digest(TOKEN_OUTRO_SACADOR), "sacador-id", OUTRO_SACADOR),
-                        Map.of("sha256", digest(TOKEN_SACADOR_SEM_TITULOS), "sacador-id", SACADOR_SEM_TITULOS),
-                        Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR),
-                        Map.of("sha256", digest(TOKEN_OUTRO_FINANCIADOR), "financiador-id", OUTRO_FINANCIADOR))));
-        configuracao.put("management.opentelemetry.tracing.export.otlp.endpoint", otlp);
-        configuracao.put("management.opentelemetry.tracing.export.schedule-delay", "100ms");
-        configuracao.put("management.tracing.sampling.probability", "1.0");
-        configuracao.put("management.otlp.metrics.export.enabled", "false");
-        configuracao.putAll(propriedades);
-        var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-jar", System.getProperty("signataria.jar"), "--spring.main.banner-mode=off")
-                .redirectErrorStream(true).redirectOutput(log.toFile());
+                "management.opentelemetry.tracing.export.otlp.endpoint", otlp,
+                "management.opentelemetry.tracing.export.schedule-delay", "100ms",
+                "management.tracing.sampling.probability", "1.0",
+                "management.otlp.metrics.export.enabled", "false"));
+        var configuracaoApi = new HashMap<>(comum);
+        configuracaoApi.put("signataria.autenticacao-local.tokens", identidades);
+        var configuracaoWorker = new HashMap<>(comum);
+        configuracaoWorker.put("signataria.escrituracao.processamento.habilitado", true);
+        configuracaoWorker.put("signataria.escrituracao.processamento.polling", "100ms");
+        configuracaoWorker.putAll(propriedadesWorker);
+        api = iniciarJar("api", logApi, configuracaoApi);
+        url = aguardarReadiness(api.processo(), logApi);
+        worker = iniciarJar("worker", logWorker, configuracaoWorker);
+        aguardarReadiness(worker.processo(), logWorker);
+    }
+
+    private Execucao iniciarJar(String executavel, Path log, Map<String, Object> configuracao, String... argumentos)
+            throws IOException {
+        var comando = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", System.getProperty("signataria." + executavel + ".jar")));
+        comando.addAll(List.of(argumentos));
+        comando.add("--spring.main.banner-mode=off");
+        var builder = new ProcessBuilder(comando).redirectErrorStream(true);
         // Credenciais efêmeras não aparecem em argumentos, arquivos de configuração ou relatórios.
         builder.environment().put("SPRING_APPLICATION_JSON", json.writeValueAsString(configuracao));
-        processo = builder.start();
-        await().alias("Signatária real pronta por HTTP").atMost(Duration.ofSeconds(60))
+        // A fixture é dona do arquivo para poder fechá-lo antes da limpeza do @TempDir no Windows.
+        var destino = Files.newOutputStream(log);
+        try {
+            var processo = builder.start();
+            var copia = new FutureTask<Void>(() -> {
+                try (destino; var origem = processo.getInputStream()) {
+                    origem.transferTo(destino);
+                }
+                return null;
+            });
+            Thread.startVirtualThread(copia);
+            return new Execucao(processo, copia);
+        } catch (IOException | RuntimeException falha) {
+            destino.close();
+            throw falha;
+        }
+    }
+
+    private String aguardarReadiness(Process processo, Path log) {
+        return await().alias("Readiness da Signatária: " + log).atMost(Duration.ofSeconds(60))
                 .pollInterval(Duration.ofMillis(200)).until(() -> {
                     if (!processo.isAlive()) {
-                        throw new IllegalStateException("Signatária encerrou durante o bootstrap; consulte o log temporário");
+                        throw new IllegalStateException("Signatária encerrou durante o bootstrap: " + log);
                     }
                     var porta = PORTA.matcher(Files.readString(log));
-                    if (!porta.find()) return false;
-                    url = "http://127.0.0.1:" + porta.group(1);
-                    return enviar(null, "GET", "/actuator/health", null, null).statusCode() == 200;
-                });
+                    if (!porta.find()) return null;
+                    var origem = "http://127.0.0.1:" + porta.group(1);
+                    var requisicao = HttpRequest.newBuilder(URI.create(origem + "/actuator/health/readiness"))
+                            .timeout(Duration.ofSeconds(5)).GET().build();
+                    return HTTP.send(requisicao, HttpResponse.BodyHandlers.discarding()).statusCode() == 200
+                            ? origem : null;
+                }, Objects::nonNull);
     }
 
     HttpResponse<String> enviar(String token, String metodo, String caminho, Object corpo, String chave) throws Exception {
@@ -116,7 +176,11 @@ final class SignatariaReal implements AutoCloseable {
     }
 
     String logs() throws Exception {
-        return Files.readString(log);
+        return Files.readString(logApi);
+    }
+
+    String logsWorker() throws IOException {
+        return Files.readString(logWorker);
     }
 
     private void cadastrar(PostgreSQLContainer postgres, UUID id, String cnpj) throws Exception {
@@ -146,18 +210,30 @@ final class SignatariaReal implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        if (processo != null) {
+        try {
+            encerrar(api);
+        } finally {
+            encerrar(worker);
+        }
+        for (var log : List.of(logApi, logWorker, logMigracao)) {
+            if (Files.exists(log)) verificarAusenciaDeCredenciais(Files.readString(log));
+        }
+    }
+
+    private void encerrar(Execucao execucao) throws Exception {
+        if (execucao == null) return;
+        var processo = execucao.processo();
+        if (processo.isAlive()) {
             processo.destroy();
             if (!processo.waitFor(10, TimeUnit.SECONDS)) {
                 processo.destroyForcibly();
                 assertThat(processo.waitFor(10, TimeUnit.SECONDS)).as("Encerramento da Signatária").isTrue();
             }
         }
-        if (Files.exists(log)) {
-            String conteudo = Files.readString(log);
-            verificarAusenciaDeCredenciais(conteudo);
-        }
+        execucao.copia().get(10, TimeUnit.SECONDS);
     }
+
+    private record Execucao(Process processo, FutureTask<Void> copia) { }
 
     static void verificarAusenciaDeCredenciais(String conteudo) {
         assertThat(TOKENS.stream().noneMatch(t -> conteudo.contains(t) || conteudo.contains(digestSemErro(t))))

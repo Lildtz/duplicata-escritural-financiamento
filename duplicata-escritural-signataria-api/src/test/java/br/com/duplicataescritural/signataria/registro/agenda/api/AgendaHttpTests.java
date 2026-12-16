@@ -1,5 +1,8 @@
 package br.com.duplicataescritural.signataria.registro.agenda.api;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
+import br.com.duplicataescritural.worker.registro.agenda.infraestrutura.AgendadorAgenda;
+
 import java.math.BigDecimal;
 import java.net.Socket;
 import java.net.URI;
@@ -101,12 +104,12 @@ import static org.mockito.Mockito.*;
         "signataria.agenda.processamento.habilitado=true", "signataria.agenda.processamento.polling=50ms",
         "signataria.opt-in.processamento.habilitado=false"
 })
-@Import(AgendaHttpTests.Configuracao.class)
+@Import({AgendaHttpTests.Configuracao.class, AgendadorAgenda.class})
 @DirtiesContext
 class AgendaHttpTests {
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
 
     private static final Ator FIN = new Ator("F".repeat(48), UUID.randomUUID(), "11222333000181");
     private static final Ator OUTRO = new Ator("O".repeat(48), UUID.randomUUID(), "11444777000161");

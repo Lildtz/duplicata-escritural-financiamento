@@ -24,7 +24,11 @@ from zipfile import BadZipFile, ZipFile
 REPOSITORIO = "Lildtz/duplicata-escritural-financiamento"
 FONTE = f"https://github.com/{REPOSITORIO}"
 API_ACTIONS = f"https://api.github.com/repos/{REPOSITORIO}/actions"
-APLICACOES = ("duplicata-escritural-financiamento-api", "duplicata-escritural-signataria-api")
+APLICACOES = (
+    "duplicata-escritural-financiamento-api",
+    "duplicata-escritural-signataria-api",
+    "duplicata-escritural-signataria-worker",
+)
 MANIFESTOS = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
 
 

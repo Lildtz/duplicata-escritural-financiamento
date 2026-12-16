@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [duplicata-escritural-financiamento-api, duplicata-escritural-signataria-api]
+        app: [duplicata-escritural-financiamento-api, duplicata-escritural-signataria-api, duplicata-escritural-signataria-worker]
     env:
       APP: ${{ matrix.app }}
       SOURCE_SHA: ${{ needs.autorizar.outputs.sha }}

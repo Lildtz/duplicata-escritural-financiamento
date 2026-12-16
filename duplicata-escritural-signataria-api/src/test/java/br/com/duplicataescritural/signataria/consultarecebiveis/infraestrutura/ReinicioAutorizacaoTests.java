@@ -138,6 +138,7 @@ class ReinicioAutorizacaoTests {
         incluirFotografiasV9(jdbc, optIn, sacador, idNumerico, decidida);
         var agendasV9 = linhas(jdbc, "processamento_agenda");
         var itensV9 = jdbc.sql("SELECT to_jsonb(i)::text FROM escrituradora.item_agenda i").query(String.class).list();
+        migrar(fonte, 11, checksumsV9);
 
         List<String> iudsHistoricos;
         UUID idNova;

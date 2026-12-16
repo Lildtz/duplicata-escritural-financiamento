@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria.registro.optin.aplicacao;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +36,7 @@ import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.OptIn.MotivoRecusa;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.dominio.ParametrosOptIn.Abrangencia;
-import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.AgendadorProcessamentoOptIn;
+import br.com.duplicataescritural.worker.registro.optin.infraestrutura.AgendadorProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.infraestrutura.persistencia.RepositorioProcessamentoOptIn;
 import br.com.duplicataescritural.signataria.seguranca.FinanciadorAutenticado;
@@ -86,7 +87,7 @@ import static org.mockito.Mockito.verify;
 class ProcessamentoInformeOptInTests {
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgresqlSignataria();
 
     private static final Instant RECEBIDO = Instant.parse("2026-11-12T09:00:00.123456Z");
     private static final Instant FIM = RECEBIDO.plus(Duration.ofDays(2));

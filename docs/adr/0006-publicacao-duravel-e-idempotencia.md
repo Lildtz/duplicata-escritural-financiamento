@@ -75,8 +75,10 @@ nativo e retorna a quantidade de linhas afetadas. A contagem de uma linha
 permite registrar a Outbox com o UUID gerado em Java. A contagem zero
 preserva a leitura do vencedor sem registrar outra Outbox. A varredura
 PostgreSQL continua obrigatória com Kafka ativo.
-O piloto integrado opera no perfil `local` em uma única JVM da Signatária
-e adotou originalmente o `Clock` do ADR 0004. O
+O piloto integrado originalmente operava no perfil `local` em uma única JVM da
+Signatária e usava o `Clock` do ADR 0004. A decisão complementar do
+[ADR 0007](0007-topologia-operacional-api-worker.md#7-decisão-complementar--dois-executáveis-da-signatária)
+separa a admissão na API do relay, consumidor e varredura no Worker. O
 [ADR 0010](0010-autoridade-temporal-distribuida-da-signataria.md) define
 o corte conjunto de Escrituração e Outbox para a autoridade PostgreSQL.
 No incremento do relay, reserva, confirmação, expurgo e idade das

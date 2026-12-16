@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.signataria;
 
+import br.com.duplicataescritural.signataria.teste.PostgresqlSignataria;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -28,7 +29,7 @@ class SignatariaApplicationTests {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRESQL = new PostgreSQLContainer("postgres:18-alpine");
+    static final PostgreSQLContainer POSTGRESQL = new PostgresqlSignataria();
 
     @Autowired
     private DataSource dataSource;

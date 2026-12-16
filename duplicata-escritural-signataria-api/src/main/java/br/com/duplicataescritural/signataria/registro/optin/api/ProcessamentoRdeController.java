@@ -2,7 +2,6 @@ package br.com.duplicataescritural.signataria.registro.optin.api;
 
 import java.io.IOException;
 
-import br.com.duplicataescritural.signataria.PapelOperacional;
 import br.com.duplicataescritural.signataria.registro.optin.aplicacao.ServicoConsultaOptIn;
 import br.com.duplicataescritural.signataria.registro.optin.api.ContratoOptIn.Acompanhamento;
 import br.com.duplicataescritural.signataria.seguranca.ParticipanteAutenticado;
@@ -15,7 +14,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 import static br.com.duplicataescritural.signataria.registro.api.PadroesRde.*;
 
 @RestController
-@Conditional(PapelOperacional.ComApi.class)
 @Profile("local")
 @SecurityRequirement(name = "BearerLocal")
 @Tag(name = "Opt-in RDE local")

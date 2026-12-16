@@ -325,8 +325,12 @@ signataria:
 "@
 [IO.File]::WriteAllText($configLocal, $conteudoLocal, (New-Object Text.UTF8Encoding($false)))
 git check-ignore .env.signataria.local.yml
+.\gradlew.bat :duplicata-escritural-signataria-api:bootRun '--args=migrar'
 .\gradlew.bat :duplicata-escritural-signataria-api:bootRun "--args=--spring.profiles.active=local --spring.config.additional-location=file:$configLocal"
 ```
+
+Para acompanhar a execução da Escrituração, inicie o Worker com a varredura
+habilitada conforme o [guia local](../infra/local/README.md#composição-local-da-signatária).
 
 O token permanece na variável `$tokenLocal`; não o imprima, versione ou coloque em
 argumentos de linha de comando. Use um cliente HTTP que permita configurar o Bearer

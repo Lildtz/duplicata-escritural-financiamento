@@ -1,6 +1,6 @@
 # ADR 0012 — Simulação de desconto de duplicatas escriturais
 
-**Status:** Aceito em Architecture Review. Os incrementos 1 a 3 entregam o motor, a composição RDE, o IOF-Crédito e a tarifa explícita. O incremento 4 valida a jornada completa localmente e consolida a documentação.
+**Status:** Aceito em Architecture Review e implementado em quatro incrementos integrados à `main`.
 
 **Data:** 2026-12-17
 
@@ -202,6 +202,13 @@ Opt-out efetivado entre os GETs por IUD encerra a chamada no `404`, sem devolver
 simulação ou custos parciais. Os testes unitários dos motores preservam a
 cobertura das regras e dos limites fiscais.
 [Evidências da entrega](../roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
+
+O Merge Commit preservou os quatro incrementos. O check **Build e testes**
+passou na revisão do PR. A CI pós-merge foi aprovada e a publicação no GHCR
+foi concluída para o merge.
+[PR #48](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/48) ·
+[Merge `1764c8515a6e64dc6594bddf1e6774815a39747b`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/1764c8515a6e64dc6594bddf1e6774815a39747b) ·
+[Check do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50127413458/job/154565317030)
 
 [bcb-339]: https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=339&tipo=Resolu%C3%A7%C3%A3o+BCB
 [lei-5474]: https://www.planalto.gov.br/ccivil_03/leis/l5474.htm

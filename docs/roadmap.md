@@ -61,7 +61,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.8   | Integração vertical RDE | Integrada pelo PR #22 em `913a4ce`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 | Após 5.4 | Triagem nominal por IUD na Agenda Online | Integrada pelo PR #44 em `eadf6cc`. CI pós-merge aprovada e publicação no GHCR concluída |
 | Após 5.4 | Seleção nominal RDE por IUD na Agenda Online | Integrada pelo PR #46 em `5a71fb7`. Consulta em lote, seleção e concentração nominal validadas localmente |
-| Após 5.4 | Simulação de desconto de duplicatas escriturais | Implementada e validada localmente. Os quatro incrementos têm Code Review aprovado. [Evidências](#simulação-de-desconto-de-duplicatas-escriturais) |
+| Após 5.4 | Simulação de desconto de duplicatas escriturais | Integrada pelo PR #48 em `1764c85`. CI pós-merge aprovada e publicação no GHCR concluída. [Evidências](#simulação-de-desconto-de-duplicatas-escriturais) |
 
 ---
 
@@ -1141,6 +1141,10 @@ exigem evidências e decisões próprias.
 
 ## Simulação de desconto de duplicatas escriturais
 
+Os quatro incrementos foram integrados à `main` com os commits preservados.
+[PR #48](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/48) ·
+[Merge `1764c8515a6e64dc6594bddf1e6774815a39747b`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/1764c8515a6e64dc6594bddf1e6774815a39747b)
+
 | Incremento | Escopo | Estado |
 | --- | --- | --- |
 | 1. Motor de desconto comercial simples | Cálculo determinístico por IUD, taxa mensal prefixada, dias corridos divididos por 30 e totais em centavos. | Implementado com Code Review aprovado. |
@@ -1156,7 +1160,7 @@ do motor de desconto, 193 casos focados do incremento 2, 124 casos focados
 do incremento 3 e 22 casos da suíte de custos após o ajuste de enquadramento.
 As rodadas têm casos em comum. No incremento 4, foi executada apenas a
 fixture `FluxoJornadaRdeVerticalTests`, com a API e o Worker da Signatária
-e PostgreSQL descartável. O build completo pertence à CI.
+e PostgreSQL descartável. A execução teve um teste aprovado.
 
 O cenário normal usa taxa de 3% a.m., PJ no regime geral e tarifa explícita
 de R$ 10,00. Dois IUDs com prazos de 14 e 15 dias entram no cálculo. Um
@@ -1178,11 +1182,17 @@ para lista, detalhe e resumo e uma por IUD solicitado. Com Opt-out efetivado
 após o primeiro GET por IUD, o segundo retorna `404`. A chamada encerra sem
 buscar o terceiro IUD ou devolver cálculo parcial.
 
+**CI e publicação.** O check obrigatório **Build e testes** passou na revisão
+`6e097f99d01eb58216fc0849b7e0e14236aaa611` do PR. A CI pós-merge foi aprovada e
+a publicação das imagens no GHCR foi concluída para `1764c85`. O deployment
+remoto permanece postergado.
+[Check do PR #48](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50127413458/job/154565317030)
+
 **Wiki.** A atualização foi preparada sobre a revisão publicada
 `8bf3ed9384e47c89f22f26feff0fdbd873cd7fa0` para **Home**, **Fluxo da duplicata**,
 **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**. A candidata
 aponta para o ADR, o contrato interno e as evidências desta seção. A publicação
-depende da integração à `main` e de autorização específica.
+depende da integração desta consolidação documental e de autorização específica.
 
 ## Evoluções previstas
 

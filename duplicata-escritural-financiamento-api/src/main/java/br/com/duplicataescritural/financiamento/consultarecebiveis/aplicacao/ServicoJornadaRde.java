@@ -1,7 +1,11 @@
 package br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
@@ -13,10 +17,12 @@ import java.util.function.Supplier;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 
+import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora.Motivo.PARAMETROS_INVALIDOS;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora.Motivo.RESPOSTA_INCOMPATIVEL;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.*;
 
 public final class ServicoJornadaRde {
+    private static final int MAX_IUDS_POR_LOTE = 10;
     private final GatewayRde gateway;
     private final LongSupplier nanos;
     private final Consumer<Duration> espera;
@@ -67,8 +73,54 @@ public final class ServicoJornadaRde {
 
     public Busca<FotografiaConsultada> consultarFotografia(Recibo recibo, String cnpjSacador, String iud,
             LocalDate vencimento, Limites limites) {
-        Objects.requireNonNull(cnpjSacador);
         var orcamento = new Orcamento(limites);
+        var busca = localizarResumoCarteira(recibo, cnpjSacador, orcamento);
+        if (busca.estado() != EstadoBusca.ENCONTRADO) {
+            return new Busca<>(busca.estado(), null);
+        }
+        if (!orcamento.iniciarConsulta()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
+        var resumo = busca.valor();
+        var duplicata = consultarIud(resumo, iud, vencimento, new Paginacao(1, limites.tamanhoPagina()));
+        return new Busca<>(EstadoBusca.ENCONTRADO, new FotografiaConsultada(resumo, duplicata));
+    }
+
+    public Busca<FotografiaConsultadaPorIuds> consultarFotografiaPorIuds(Recibo recibo, String cnpjSacador,
+            List<String> iuds, Limites limites) {
+        var lote = validarLote(iuds);
+        var orcamento = new Orcamento(limites);
+        var busca = localizarResumoCarteira(recibo, cnpjSacador, orcamento);
+        if (!orcamento.prazoVigente()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
+        if (busca.estado() != EstadoBusca.ENCONTRADO) {
+            return new Busca<>(busca.estado(), null);
+        }
+
+        var resumo = busca.valor();
+        var pagina = new Paginacao(1, limites.tamanhoPagina());
+        var consultas = new ArrayList<ConsultaIud>(lote.size());
+        int encontrados = 0;
+        var totalNominalEncontrado = BigDecimal.ZERO;
+        for (var iud : lote) {
+            if (!orcamento.iniciarConsulta()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
+            var duplicata = consultarIud(resumo, iud, null, pagina);
+            var itens = duplicata.duplicatas().itens();
+            if (!itens.isEmpty()) {
+                exigirResposta(itens.size() == 1 && iud.equals(itens.getFirst().iud()));
+                encontrados++;
+                exigirResposta(encontrados <= resumo.quantidadeDuplicatas());
+                totalNominalEncontrado = totalNominalEncontrado.add(itens.getFirst().valorFace());
+            }
+            consultas.add(new ConsultaIud(iud, duplicata));
+        }
+        int comparacaoNominal = totalNominalEncontrado.compareTo(resumo.valorNominalTotal());
+        boolean encontrouTodos = encontrados == resumo.quantidadeDuplicatas();
+        exigirResposta(comparacaoNominal <= 0 && (!encontrouTodos || comparacaoNominal == 0));
+        var fotografia = new FotografiaConsultadaPorIuds(resumo, consultas);
+        if (!orcamento.prazoVigente()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
+        return new Busca<>(EstadoBusca.ENCONTRADO, fotografia);
+    }
+
+    private Busca<ResumoCarteira> localizarResumoCarteira(Recibo recibo, String cnpjSacador, Orcamento orcamento) {
+        Objects.requireNonNull(cnpjSacador);
         var busca = buscar(orcamento, gateway::listarAgendas, agenda -> recibo.idProcessamento().equals(agenda.idProcessamento()));
         if (busca.estado() != EstadoBusca.ENCONTRADO) {
             return new Busca<>(busca.estado(), null);
@@ -78,7 +130,7 @@ public final class ServicoJornadaRde {
             return new Busca<>(EstadoBusca.NAO_DISPONIVEL, null);
         }
         if (!orcamento.iniciarConsulta()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
-        var detalhe = gateway.consultarAgenda(agenda.idAgenda(), new Paginacao(1, limites.tamanhoPagina()));
+        var detalhe = gateway.consultarAgenda(agenda.idAgenda(), new Paginacao(1, orcamento.limites.tamanhoPagina()));
         exigirResposta(agenda.idAgenda().equals(detalhe.idAgenda())
                 && recibo.idProcessamento().equals(detalhe.idProcessamento()));
         var carteiras = detalhe.carteiras().itens();
@@ -92,13 +144,28 @@ public final class ServicoJornadaRde {
         exigirResposta(agenda.idAgenda().equals(resumo.idAgenda()) && carteira.idCarteira().equals(resumo.idCarteira())
                 && cnpjSacador.equalsIgnoreCase(resumo.cnpjSacador())
                 && carteira.quantidadeDuplicatas() == resumo.quantidadeDuplicatas());
+        return new Busca<>(EstadoBusca.ENCONTRADO, resumo);
+    }
 
-        if (!orcamento.iniciarConsulta()) return new Busca<>(EstadoBusca.LIMITE_ATINGIDO, null);
-        var duplicata = gateway.consultarDuplicata(agenda.idAgenda(), carteira.idCarteira(), iud, vencimento,
-                new Paginacao(1, limites.tamanhoPagina()));
+    private BuscaDuplicata consultarIud(ResumoCarteira resumo, String iud, LocalDate vencimento, Paginacao pagina) {
+        var duplicata = gateway.consultarDuplicata(resumo.idAgenda(), resumo.idCarteira(), iud, vencimento, pagina);
         exigirResposta(resumo.fotografia().referenciaEm().equals(duplicata.fotografia().referenciaEm())
                 && resumo.fotografia().versao() == duplicata.fotografia().versao());
-        return new Busca<>(EstadoBusca.ENCONTRADO, new FotografiaConsultada(resumo, duplicata));
+        return duplicata;
+    }
+
+    private static List<String> validarLote(List<String> iuds) {
+        if (iuds == null || iuds.isEmpty() || iuds.size() > MAX_IUDS_POR_LOTE) {
+            throw new FalhaRegistradora(PARAMETROS_INVALIDOS);
+        }
+        var lote = new ArrayList<>(iuds);
+        var distintos = new HashSet<String>();
+        for (var iud : lote) {
+            if (iud == null || !iud.matches("[0-9]{20}") || !distintos.add(iud)) {
+                throw new FalhaRegistradora(PARAMETROS_INVALIDOS);
+            }
+        }
+        return lote;
     }
 
     private Acompanhamento<ProcessamentoOptIn> acompanharComandoOptIn(Recibo recibo, TipoComandoOptIn tipo,
@@ -172,6 +239,10 @@ public final class ServicoJornadaRde {
     public enum EstadoBusca { ENCONTRADO, NAO_ENCONTRADO, NAO_DISPONIVEL, LIMITE_ATINGIDO }
     public record Busca<T>(EstadoBusca estado, T valor) { }
     public record FotografiaConsultada(ResumoCarteira carteira, BuscaDuplicata duplicata) { }
+    public record ConsultaIud(String iud, BuscaDuplicata busca) { }
+    public record FotografiaConsultadaPorIuds(ResumoCarteira carteira, List<ConsultaIud> consultas) {
+        public FotografiaConsultadaPorIuds { consultas = List.copyOf(consultas); }
+    }
 
     private final class Orcamento {
         private final Limites limites;
@@ -183,13 +254,17 @@ public final class ServicoJornadaRde {
         }
 
         private boolean iniciarConsulta() {
-            if (consultas >= limites.maxConsultas() || restante() <= 0) return false;
+            if (consultas >= limites.maxConsultas() || !prazoVigente()) return false;
             consultas++;
             return true;
         }
 
         private boolean podeAguardar() {
             return consultas < limites.maxConsultas() && restante() > limites.intervalo().toNanos();
+        }
+
+        private boolean prazoVigente() {
+            return restante() > 0;
         }
 
         private long restante() {

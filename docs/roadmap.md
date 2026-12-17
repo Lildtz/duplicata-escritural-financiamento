@@ -1091,6 +1091,19 @@ concluída para esse merge. O deployment remoto permanece postergado.
 **Estado e roadmap** foi preparada sobre a revisão
 `431325e437211221c4ce3753044f0733e5a539b4` da Wiki e aguarda publicação autorizada.
 
+## Seleção de carteira por IUD na Agenda Online
+
+Architecture Review aprovada com condicionantes. A capacidade parte de IUDs
+explícitos em uma fotografia autorizada. A cobertura se refere à lista
+solicitada. A enumeração integral depende de um contrato que comprove
+a cobertura da Carteira.
+
+| Incremento | Escopo e estado |
+| --- | --- |
+| 1. Consulta de múltiplos IUDs | Implementada localmente para Code Review. Resolve Agenda, detalhe e resumo uma vez e consulta até 10 IUDs sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
+| 2. Seleção nominal e concentração | Pendente. Aplica elegibilidade e ordenação determinísticas e calcula a participação nominal por Sacado no conjunto selecionado. |
+| 3. Integração vertical e documentação | Pendente. Valida a composição completa pela fronteira HTTP com API e Worker da Signatária e registra o comportamento e as evidências da entrega. |
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.
@@ -1102,7 +1115,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Seleção de carteira.
+- Conclusão dos incrementos de [seleção de carteira por IUD](#seleção-de-carteira-por-iud-na-agenda-online).
 - Simulação financeira.
 - Precificação e limites.
 - Ciclo de vida das operações.

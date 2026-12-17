@@ -28,10 +28,14 @@ branches permanentes `develop`, `release` ou `hotfix`.
    de testes, as limitações conhecidas e as pendências de publicação. Use a
    [Definition of Done](docs/roadmap.md#critérios-de-conclusão) e justifique os itens
    não aplicáveis. A publicação da Wiki exige autorização própria.
-5. Aguarde o CI, o Code Review e o aceite técnico. Corrija as falhas e mantenha o
-   PR atualizado. Antes de integrar, o CI deve passar para a revisão atual.
-6. Após aprovação e autorização, realize o merge. Trate a exclusão da feature
-   branch e a atualização da base local conforme o escopo autorizado.
+   Após abrir o PR, informe o SHA completo da revisão e os links pertinentes.
+   Encerre a execução conforme o [AGENTS.md](AGENTS.md#eficiência-operacional-e-consumo-de-tokens).
+5. Antes de integrar, confira o Code Review, o aceite técnico e a aprovação da
+   CI para a revisão atual do PR.
+6. Após aprovação e autorização, realize o merge. Informe o SHA completo do merge
+   e os links pertinentes. Encerre a execução. Trate a exclusão da feature branch
+   e a atualização da base local em operações separadas, conforme o escopo
+   autorizado.
 
 Nunca versione credenciais, PATs, Bearers, arquivos `.env`, dumps ou relatórios gerados.
 
@@ -75,8 +79,10 @@ publicação de releases. Execuções obsoletas da mesma referência/PR são can
 ## Validação no GitHub
 
 Antes do merge, confira a aprovação de Code Review e o check obrigatório
-**Build e testes** da revisão candidata. Para revisar evidências ou diagnosticar
-falhas, consulte as etapas de validação do Wrapper, Docker, build e PromQL,
-o resumo JUnit e os relatórios retidos. Registre separadamente o CI pós-merge,
-a publicação no GHCR e o deployment quando aplicáveis. O
-[roadmap](docs/roadmap.md#estado-atual) reúne os marcos e suas evidências.
+**Build e testes** da revisão candidata. O mantenedor acompanha manualmente a CI
+e a publicação no GHCR. Sua confirmação para o SHA correspondente é evidência
+do resultado. Quando solicitado, consulte as etapas de validação do Wrapper,
+Docker, build e PromQL, o resumo JUnit e os relatórios retidos. Registre
+separadamente a CI pós-merge, a publicação no GHCR e o deployment quando
+aplicáveis. O [roadmap](docs/roadmap.md#estado-atual) reúne os marcos e suas
+evidências.

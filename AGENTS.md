@@ -8,6 +8,7 @@ Exija autorização específica para cada operação abaixo. Uma autorização v
 
 - Criar commits, fazer push, abrir ou alterar PRs, realizar merge ou rebase. Use Conventional Commits. Antes do commit, confira diff e índice e inclua só arquivos autorizados. Antes de publicar ou integrar, confira branch, alvo, commits, revisão e checks.
 - Executar `git pull`, force-push, reset, clean, checkout destrutivo ou outra ação que descarte dados ou reescreva histórico. Preserve arquivos locais sem stash, descarte ou substituição indevida.
+- Reexecutar jobs de CI ou de publicação no GHCR.
 - Publicar manualmente releases ou imagens, provisionar infraestrutura remota ou executar deployment remoto.
 - Publicar alterações na Wiki do GitHub. Preparar uma atualização ou integrar a documentação versionada não concede autorização para publicar na Wiki.
 - Alterar a arquitetura, dependências estruturais, módulos, infraestrutura ou configuração fora do escopo concedido. Apresente o problema, as opções e os trade-offs antes de uma alteração arquitetural significativa.
@@ -17,9 +18,10 @@ O merge na `main` pode acionar a CI e, após sucesso da CI de push, a publicaç�
 ## Eficiência operacional e consumo de tokens
 
 - Use soluções simples, prompts concisos e validação proporcional. Reuse decisões e investigações. Repita verificações só após mudança relevante ou necessidade comprovada. Prefira testes focados e CI equivalente. Justifique builds completos pelo risco. Ao concluir incremento relevante, prefira nova sessão ou compacte o contexto. Retome pelo AGENTS.md, ADRs, roadmap e histórico Git.
-- Acompanhe CI e GHCR via CLI ou API, sem confirmação manual, com consultas a cada 60 s. Quando suportado, reúna polling e esperas internas numa única chamada de ferramenta, sem retomadas intermediárias do modelo. Limite a espera a 22 min na CI e 34 min no GHCR, ou ao orçamento menor. Em `completed`, pare e avalie uma vez. Informe só resultado e link, ou último estado e link em timeout ou inconsistência.
-- Em falha, examine só jobs e logs relevantes. Reexecute só jobs com falha externa transitória comprovada (HTTP 429/502/503/504, timeout de rede ou indisponibilidade temporária). Limite a duas reexecuções por workflow, com intervalo mínimo de 60 s, mesmo SHA e checks obrigatórios. Exclua falhas de testes, compilação por defeito, segurança, vulnerabilidades ou autorização. Se persistir ou a causa for incerta, encerre e reporte. Essa autorização vale só para reexecutar jobs.
-- Confira no GHCR os digests e a revisão, execução e tentativa de CI autorizadas de cada imagem. Confirme o par API/Worker da Signatária conforme os ADRs 0007 e 0011.
+- O mantenedor acompanha manualmente a CI e a publicação no GHCR. Após abrir um PR ou realizar um merge autorizado, informe o SHA completo da revisão do PR ou do merge e os links pertinentes disponíveis. Encerre a execução sem polling, espera ou acompanhamento automático.
+- Aceite a confirmação do mantenedor para o SHA correspondente como evidência do resultado. Faça consultas pontuais, investigações de falhas e verificações complementares somente quando solicitado. Em uma investigação, examine apenas os jobs e logs relevantes.
+- Reexecute jobs somente com autorização específica e falha externa transitória comprovada (HTTP 429/502/503/504, timeout de rede ou indisponibilidade temporária). Limite a duas reexecuções por workflow, com intervalo mínimo de 60 s, mesmo SHA e checks obrigatórios. Exclua falhas de testes, compilação por defeito, segurança, vulnerabilidades ou autorização. Se a falha persistir ou a causa for incerta, encerre e reporte.
+- Quando solicitada a verificação da publicação, confira no GHCR os digests e a revisão, execução e tentativa de CI autorizadas de cada imagem. Confirme o par API/Worker da Signatária conforme os ADRs 0007 e 0011.
 - Prefira CLI, APIs e automação. Evite OCR. Use Computer Use apenas com autorização e necessidade técnica demonstrável. Use skills pertinentes.
 - Apresente diffs incrementais e relatórios objetivos. Referencie evidências prévias. Evite abstrações, dependências, documentação e código desnecessários. Avalie tokens, tempo e intervenção humana, preservando qualidade, segurança, Definition of Done e autorizações.
 
@@ -135,7 +137,7 @@ No domínio regulado, registre origem, versão ou data e seções das fontes ofi
 3. **Implemente no escopo.** Preserve contratos, comportamento dos chamadores e dados existentes. Trate incompatibilidades e falhas concorrentes pertinentes.
 4. **Verifique pelo risco.** Use testes unitários para regras determinísticas, integração para contratos e fronteiras reais e Testcontainers quando a infraestrutura afetar o resultado. Exercite comportamentos e falhas relevantes. Reuse fixtures adequadas e evite testes ou mocks que só reproduzam detalhes internos.
 5. **Revise a entrega.** Confira arquivos rastreados, novos e índice. Execute `git diff --check` e, antes do commit, `git diff --cached --check`. Revise regressões, contratos, dependências, segurança, avisos, segredos e saídas geradas. Mantenha `.gradle/`, `build/`, `out/`, `.idea/`, `*.class` e saídas locais fora do Git. Preserve scripts, JAR e propriedades do Wrapper. Atualize ADRs e diagramas afetados com o estado implementado e preserve seu histórico.
-6. **Registre evidências.** Informe comandos, resultados e pendências. Quando precisar contar testes, use os relatórios. Distinga revisão local, CI, merge e validação operacional. Antes de integrar, confira aprovação de Code Review e o check obrigatório **Build e testes** para a revisão candidata no GitHub Actions. Execute separadamente cada operação Git autorizada no escopo concedido.
+6. **Registre evidências.** Informe comandos, resultados e pendências. Quando precisar contar testes, use os relatórios. Distinga revisão local, CI, merge e validação operacional. Antes de integrar, confira as evidências de aprovação de Code Review e do check obrigatório **Build e testes** do GitHub Actions para a revisão candidata. Execute separadamente cada operação Git autorizada no escopo concedido.
 
 ### Seleção das verificações
 

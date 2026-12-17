@@ -373,9 +373,12 @@ Rebuilds futuros podem produzir digests diferentes; a tag de SHA existente
 permanece vinculada ao artefato original, sem atualização silenciosa de bases.
 
 Os dois pacotes não formam uma transação. Se somente uma imagem for publicada,
-reexecutar o workflow do mesmo CI/SHA verifica e reutiliza aquela imagem e tenta
-publicar somente a ausente. O mesmo vale para timeout após push aceito ou falha
-no registro de evidência. Um erro transitório não apaga tags ou pacotes.
+uma reexecução autorizada do workflow para a mesma CI e o mesmo SHA verifica e
+reutiliza a imagem publicada e tenta publicar somente a ausente. A mesma
+recuperação se aplica a timeout após push aceito ou falha no registro de
+evidência. Cada reexecução exige autorização específica conforme o
+[AGENTS.md](../AGENTS.md#escopo-autonomia-e-autorizações). Um erro transitório
+não apaga tags ou pacotes.
 
 Para a imagem ausente, a recuperação fica vinculada ao artefato da
 tentativa original da CI durante os sete dias de retenção. Artefato

@@ -455,6 +455,40 @@ e os 39 casos do Worker. Os relatórios cobrem 1.177 casos distintos, com ao
 menos uma aprovação por caso. A reexecução isolada não reproduziu as
 condições do build completo. O resultado original do build foi falha.
 
+#### Correção temporária dos codecs Kafka do Worker
+
+O Spring Boot `4.1.2` gerencia `spring-kafka:4.1.2` e
+`kafka-clients:4.2.2`. O cliente traz LZ4 `1.11.2` e Snappy `1.1.10.7`
+no runtime. O BOM `4.1.3` mantém esse cliente e não gerencia os codecs
+diretamente. Por isso o Worker declara constraints `runtimeOnly` para
+`at.yawk.lz4:lz4-java:1.11.4` e `org.xerial.snappy:snappy-java:1.1.10.9`.
+Elas se aplicam às dependências transitivas do Worker e mantêm a correção
+limitada ao executável que usa Kafka. [BOM 4.1.3](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.3/spring-boot-dependencies-4.1.3.pom) ·
+[POM Kafka 4.2.2](https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.2.2/kafka-clients-4.2.2.pom) ·
+[Achados do ADR 0007](adr/0007-topologia-operacional-api-worker.md#achados-high-adicionais-do-worker)
+
+Remover as duas constraints quando um patch publicado do Boot `4.1.x`
+resolver ambos os codecs para versões corrigidas. Na revisão de remoção,
+confirmar sem as constraints a seleção em `runtimeClasspath` e
+`testRuntimeClasspath` com `dependencyInsight`, as versões no bootJAR
+e o resultado do Trivy. Reexecutar o piloto com PostgreSQL e Kafka reais,
+incluindo o consumo de LZ4 e Snappy.
+
+Na candidata local, `dependencyInsight` confirmou as duas versões corrigidas
+no runtime do Worker e dos testes, e o bootJAR confirmou o empacotamento.
+Os classpaths de runtime das duas APIs seguem sem Kafka ou os codecs.
+Os 13 testes do piloto passaram com PostgreSQL 18 e Kafka 4.1.1, incluindo
+um lote por codec, com persistência e confirmação de offset em ambos.
+Com o piloto desabilitado e sem broker, a imagem do Worker concluiu a
+Escrituração por varredura PostgreSQL e a Outbox permaneceu vazia.
+
+O Trivy 0.76.2 confirmou a ausência dos três achados `HIGH` Java na
+imagem candidata do Worker em 16/12/2026. Em comparação com a imagem
+local do primeiro incremento, desapareceram também dois achados `MEDIUM`
+e um `LOW` nos codecs. O scanner registrou zero `CRITICAL`, zero novos
+achados e nenhuma mudança de severidade. A CI obrigatória e o aceite no
+GHCR ficam pendentes da integração.
+
 ### Validação sem publicação
 
 ```powershell

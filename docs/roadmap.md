@@ -1164,11 +1164,13 @@ Escrituração para a Agenda e à gravação e leitura da fotografia.
 - **Pendência de segurança — achados `HIGH` do ADR 0007.** As três imagens
   candidatas locais com Temurin `21.0.13.1+2` passaram no Trivy sem a
   `CVE-2026-136270`, com zero `CRITICAL` e sem novos achados na comparação
-  com os relatórios da `main`. O aceite de entrega e GHCR fica pendente de
-  integração. No Worker, seguem abertas a `CVE-2026-106451` em `lz4-java` e as
-  `CVE-2026-108106` e `CVE-2026-93451` em `snappy-java`.
+  com os relatórios da `main`. Na candidata local do Worker, as constraints
+  temporárias eliminaram a `CVE-2026-106451` em `lz4-java` e as
+  `CVE-2026-108106` e `CVE-2026-93451` em `snappy-java`. O Trivy confirmou
+  zero `HIGH`, zero `CRITICAL` e nenhum achado novo. O aceite de entrega e
+  GHCR fica pendente de integração.
   [Validação das bases](continuous-delivery.md#atualização-temurin-para-a-cve-2026-136270) ·
-  [Achados do Worker](adr/0007-topologia-operacional-api-worker.md#achados-high-adicionais-do-worker)
+  [Validação e remoção das constraints](continuous-delivery.md#correção-temporária-dos-codecs-kafka-do-worker)
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
 O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) formaliza as fronteiras institucionais. O [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) detalha o piloto e o [ADR 0007](adr/0007-topologia-operacional-api-worker.md) registra as etapas e os critérios de aceite da separação operacional.

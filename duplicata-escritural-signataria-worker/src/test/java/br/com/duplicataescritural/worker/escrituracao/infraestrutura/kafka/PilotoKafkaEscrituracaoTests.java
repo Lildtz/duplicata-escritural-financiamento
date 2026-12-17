@@ -29,13 +29,17 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -96,7 +100,9 @@ class PilotoKafkaEscrituracaoTests {
     @DynamicPropertySource
     static void configurar(DynamicPropertyRegistry propriedades) throws Exception {
         try (var admin = admin()) {
-            admin.createTopics(List.of(new NewTopic(TOPICO, 1, (short) 1), new NewTopic(DLT, 1, (short) 1)))
+            var disparos = new NewTopic(TOPICO, 1, (short) 1)
+                    .configs(Map.of(TopicConfig.COMPRESSION_TYPE_CONFIG, "producer"));
+            admin.createTopics(List.of(disparos, new NewTopic(DLT, 1, (short) 1)))
                     .all().get(15, TimeUnit.SECONDS);
         }
         propriedades.add("signataria.escrituracao.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
@@ -160,6 +166,21 @@ class PilotoKafkaEscrituracaoTests {
         long publicado = fim(particao);
         assertThat(publicado).isEqualTo(antes + 1);
         await().atMost(LIMITE).untilAsserted(() -> assertThat(offset(particao)).isEqualTo(publicado));
+        assertThat(obter(id)).isEqualTo("CONCLUIDO");
+        assertThat(tentativas(id)).isEqualTo(1);
+        assertThat(contar("duplicata")).isEqualTo(1);
+        verify(worker).processarDisparo(id);
+        verify(worker, never()).processarProximo();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lz4", "snappy"})
+    void consumidorConcluiEscrituracaoDeLoteComprimido(String codec) throws Exception {
+        clearInvocations(worker);
+        UUID id = post("disparo-comprimido-" + codec);
+
+        esperarOffset(disparar(id, codec));
+
         assertThat(obter(id)).isEqualTo("CONCLUIDO");
         assertThat(tentativas(id)).isEqualTo(1);
         assertThat(contar("duplicata")).isEqualTo(1);
@@ -379,7 +400,8 @@ class PilotoKafkaEscrituracaoTests {
             }
             return chamada.callRealMethod();
         }).when(transporte).publicar(eq(DLT), anyString(), anyString());
-        var registro = enviar(TOPICO, "chave-original-descartavel", "{\"segredo\":\"corpo-original-descartavel\"}");
+        var registro = enviar(TOPICO, "chave-original-descartavel",
+                "{\"segredo\":\"corpo-original-descartavel\"}", "none");
         try {
             assertThat(entrou.await(15, TimeUnit.SECONDS)).isTrue();
             assertThat(offset(registro)).isLessThanOrEqualTo(registro.offset());
@@ -483,13 +505,19 @@ class PilotoKafkaEscrituracaoTests {
     }
 
     private static RecordMetadata disparar(UUID id) throws Exception {
-        return enviar(TOPICO, id.toString(), """
-                {"tipo":"ExecutarEscrituracao","versao":1,"idProcessamento":"%s"}
-                """.formatted(id));
+        return disparar(id, "none");
     }
 
-    private static RecordMetadata enviar(String topico, String chave, String valor) throws Exception {
-        try (var produtor = new KafkaProducer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+    private static RecordMetadata disparar(UUID id, String codec) throws Exception {
+        return enviar(TOPICO, id.toString(), """
+                {"tipo":"ExecutarEscrituracao","versao":1,"idProcessamento":"%s"}
+                """.formatted(id), codec);
+    }
+
+    private static RecordMetadata enviar(String topico, String chave, String valor, String codec) throws Exception {
+        try (var produtor = new KafkaProducer<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+                ProducerConfig.COMPRESSION_TYPE_CONFIG, codec),
                 new StringSerializer(), new StringSerializer())) {
             return produtor.send(new ProducerRecord<>(topico, chave, valor)).get(10, TimeUnit.SECONDS);
         }

@@ -422,10 +422,31 @@ relatório incompleto também bloqueia. HIGH e demais severidades são reportada
 para revisão; isso não equivale à aprovação automática de risco de produção.
 Não há lista de exceções ou ignore de CVEs introduzido nesta etapa.
 
-Os digests Temurin aprovados permanecem fixos. Avaliar novos boletins/releases
-e os relatórios antes de publicação/promoção; para atualizar bases, propor novo
-commit revisado com novos digests, rebuild, scan e smoke tests. Não se atualiza
-base silenciosamente nem se relaxa a guarda para viabilizar publicação.
+#### Manutenção preventiva e tratamento de vulnerabilidades
+
+- O mantenedor revisa mensalmente e antes de promover uma imagem os boletins
+  dos fornecedores, o suporte das versões e os inventários por digest e
+  plataforma. Na triagem, registra pacote, versão, fonte, severidade, evidência
+  de exploração, alcance no runtime ou no build e disponibilidade de correção.
+  Uma tag republicada motiva a conferência do manifesto e do SBOM. O pin fica
+  fixo até a revisão da mudança.
+- Exploração conhecida e achados críticos ou altos com caminho alcançável têm
+  triagem imediata. Priorize a atualização focada quando houver correção.
+  Enquanto ela estiver indisponível, reduza a exposição ou suspenda a promoção
+  conforme o risco. Para risco residual aceitável, registre a decisão explícita
+  do mantenedor por CVE, digest e ambiente, com evidências, controles efetivos,
+  responsável, revisão, expiração e gatilhos de reavaliação. Trate achados médios
+  e baixos na janela de manutenção, antecipando quando a exposição justificar.
+- Preserve os relatórios brutos e a guarda de publicação. Registre divergências
+  entre scanner e fornecedor com as fontes e versões verificadas. Reuse
+  evidências do mesmo digest. Um scan adicional se justifica quando a imagem
+  muda ou uma decisão depende de informação ausente nos relatórios existentes.
+- Atualize somente os pins ou dependências que resolvem o risco em análise.
+  Para uma base Temurin, confira o manifesto por plataforma e os pacotes do
+  SBOM, inclusive as correções anteriores, e valide na CI e no empacotamento
+  do [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
+  Use o Trivy da publicação e smoke tests proporcionais ao impacto. O mantenedor
+  acompanha manualmente a CI e o GHCR.
 
 #### Atualização Temurin para a CVE-2026-136270
 
@@ -446,8 +467,7 @@ pacotes atualizados, a remoção da CVE e zero `CRITICAL`. A comparação por
 CVE e pacote com os relatórios da última publicação da `main` encontrou
 zero achados novos e nenhuma mudança de severidade. Restaram três achados
 `HIGH` Java no Worker. O ensaio usou bootJARs compilados localmente e reproduziu
-o empacotamento do ADR 0011. O aceite da CI de entrega e a confirmação dos
-digests no GHCR ficam pendentes de integração. [Relatórios de referência](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49867218584#artifacts)
+o empacotamento do ADR 0011. [Relatórios de referência](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49867218584#artifacts)
 
 O build Gradle local inicial com o JDK fixado executou 1.138 casos. Um teste
 vertical da jornada RDE expirou no primeiro POST de Escrituração Manual. O
@@ -489,8 +509,76 @@ O Trivy 0.76.2 confirmou a ausência dos três achados `HIGH` Java na
 imagem candidata do Worker em 16/12/2026. Em comparação com a imagem
 local do primeiro incremento, desapareceram também dois achados `MEDIUM`
 e um `LOW` nos codecs. O scanner registrou zero `CRITICAL`, zero novos
-achados e nenhuma mudança de severidade. A CI obrigatória e o aceite no
-GHCR ficam pendentes da integração.
+achados e nenhuma mudança de severidade.
+
+#### Hardening de segurança do PR 41
+
+O [PR #41](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/41)
+integrou a atualização das bases Temurin e as constraints do Worker no merge
+`fbda59ad0796cc65d499a301ece9a2e69977e7ab`. O check **Build e testes** passou
+na segunda tentativa da CI do PR, com 1.179 casos JUnit aprovados, e na
+tentativa 1 da CI de push. Os três registros arquivados
+da publicação vinculam os bootJARs a essa revisão e tentativa. Os relatórios
+Trivy pós-merge registram `glibc` `2.39-0ubuntu8.13` nas três imagens e as
+versões corrigidas de LZ4 e Snappy só no Worker. Os quatro achados originais
+estão ausentes (`CVE-2026-136270`, `CVE-2026-106451`, `CVE-2026-108106` e
+`CVE-2026-93451`). As três imagens tiveram zero achados `CRITICAL`.
+[CI do PR, tentativa 2](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50007066139/attempts/2) ·
+[CI de push](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50010984808/job/154160293757) ·
+[Relatórios brutos e registros da publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50011660801#artifacts)
+
+#### Triagem da CVE-2026-8926
+
+O Trivy pós-merge registrou `LOW` em `curl` e `libcurl4t64` `8.5.0-2ubuntu10.16`
+nas três imagens. A Canonical classifica Ubuntu 24.04 Noble como **não afetado**
+e o projeto curl situa a introdução da falha em `8.11.1`. A vulnerabilidade depende
+do uso de credenciais de `.netrc` em uma combinação específica de URL e usuário.
+O achado é **não aplicável aos pacotes Noble inventariados**. O registro de
+triagem mantém a divergência visível nos relatórios originais.
+[Canonical](https://ubuntu.com/security/CVE-2026-8926) ·
+[USN-8487-1](https://ubuntu.com/security/notices/USN-8487-1) ·
+[Aviso do projeto curl](https://curl.se/docs/CVE-2026-8926.html)
+
+#### Aceite temporário proposto da CVE-2026-150246
+
+O Trivy pós-merge marcou `login` e `passwd` como `HIGH`, ambos na versão
+`1:4.13+dfsg1-4ubuntu3.2` de `shadow`. A Canonical publicou a correção Noble
+`1:4.13+dfsg1-4ubuntu3.4`. Em 17/12/2026, os SBOMs oficiais dos manifestos
+Temurin Noble `linux/amd64` ainda registravam a versão anterior à correção
+para JDK e JRE. A decisão de Architecture Review é atualizar os pins após
+confirmar a versão corrigida nos SBOMs oficiais.
+[USN-9867-1](https://ubuntu.com/security/notices/USN-9867-1) ·
+[Eclipse Temurin](https://hub.docker.com/_/eclipse-temurin)
+
+A escalada é local e depende de um processo privilegiado que encaminhe entrada
+controlada a um utilitário de `shadow`. O AccountsService, gatilho conhecido,
+está ausente dos inventários. Os relatórios das três imagens confirmam
+`10001:10001` e `java -jar /app/app.jar` como entrypoint. Os comandos
+arquivados dos ensaios locais usaram esse usuário e entrypoint, sem modo
+privilegiado, capabilities adicionadas ou mounts do host nas aplicações.
+Os contêineres dos ensaios foram removidos e a consulta ao Docker local em
+17/12/2026 encontrou zero instâncias correspondentes. A configuração efetiva
+dos ambientes propostos segue **pendente de comprovação**.
+[Análise da Red Hat](https://access.redhat.com/security/cve/cve-2026-150246)
+
+| Imagem | Digest OCI registrado na publicação | Ambiente elegível para a proposta |
+| --- | --- | --- |
+| Banco DUP API | `sha256:aa9de6c070da2cf749f1fb79d47921ef87f2a109d5b9edcc95dabfff26ee67a4` | Local ou teste controlado, identificado individualmente |
+| Signatária API | `sha256:53ed9ba2f2ecef9ebc28f0358bbe07f023ac91fe9d96b6fb188cdf5f26968dcb` | Local ou teste controlado, identificado individualmente |
+| Signatária Worker | `sha256:74861bf6dc1a35958c98ecab3363d8cfb652c1d2b0ea40c6e4d3561ee633d879` | Local ou teste controlado, identificado individualmente |
+
+**Decisão pendente de aprovação explícita do mantenedor.** Antes de aprovar
+cada combinação, identificar o ambiente e vincular o contêiner ao digest OCI.
+Registrar evidência da configuração efetiva e do processo em execução com
+UID/GID `10001:10001`, entrypoint Java, modo não privilegiado, sem capabilities
+adicionadas, sem mounts sensíveis do host (incluindo o socket Docker) e sem
+AccountsService ou outro processo privilegiado que possa invocar os utilitários
+afetados com entrada controlada. Uma inspeção restrita a esses dados dispensa
+build, scan e coleta de credenciais. O mantenedor é o responsável pelo aceite,
+com revisão em **24/12/2026** e expiração em **31/12/2026**. Reavaliar antes
+desses prazos se surgir base corrigida, evidência de exploração ou mudança nos
+controles. Novo digest ou ambiente requer decisão própria. A proposta cobre
+apenas uso local ou de teste controlado.
 
 ### Validação sem publicação
 

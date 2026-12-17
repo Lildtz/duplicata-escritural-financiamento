@@ -1161,16 +1161,30 @@ Escrituração para a Agenda e à gravação e leitura da fotografia.
 - **Piloto Kafka de Escrituração — aprovado em Code Review em 14/12/2026 e integrado à `main` pelo PR #24 no merge `9e1993c`.** A Signatária grava comando e Outbox juntos, publica por polling e conserva uma única política de processamento e retentativas em PostgreSQL. A verificação cobre redelivery, falhas entre ACK e marcação e entre commit e offset, além da continuidade do REST durante indisponibilidade do broker. O piloto original operava em uma JVM da Signatária e segue optativo no perfil `local`. O corte para múltiplas JVMs segue os ADRs 0007 e 0010. [PR #24](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/24) · [Merge](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/9e1993cb44facaacabd48e4032906aa962f2e186) · [Fluxo do piloto](processamento-assincrono-escrituracao.md#piloto-com-kafka)
 - **ADR 0007 — integração à `main` e aceite operacional concluídos.** O PR #37 integrou a biblioteca interna e os bootJARs independentes da Signatária no merge `46af3d8`. O check **Build e testes** passou e o GHCR publicou três imagens da tentativa 1 da CI de push. [Encerramento e referências](adr/0007-topologia-operacional-api-worker.md#encerramento-e-aceite-operacional) · [Digests e proveniência](continuous-delivery.md#publicação-verificada-do-adr-0007)
 - **Validação complementar do ADR 0007.** A drenagem ativa da varredura de Escrituração por SIGTERM e a retomada da pendência foram comprovadas com Kafka desabilitado. [Ensaio e limites](adr/0007-topologia-operacional-api-worker.md#drenagem-ativa-do-worker)
-- **Pendência de segurança — achados `HIGH` do ADR 0007.** As três imagens
-  candidatas locais com Temurin `21.0.13.1+2` passaram no Trivy sem a
-  `CVE-2026-136270`, com zero `CRITICAL` e sem novos achados na comparação
-  com os relatórios da `main`. Na candidata local do Worker, as constraints
-  temporárias eliminaram a `CVE-2026-106451` em `lz4-java` e as
-  `CVE-2026-108106` e `CVE-2026-93451` em `snappy-java`. O Trivy confirmou
-  zero `HIGH`, zero `CRITICAL` e nenhum achado novo. O aceite de entrega e
-  GHCR fica pendente de integração.
-  [Validação das bases](continuous-delivery.md#atualização-temurin-para-a-cve-2026-136270) ·
-  [Validação e remoção das constraints](continuous-delivery.md#correção-temporária-dos-codecs-kafka-do-worker)
+- **Hardening do PR #41 integrado.** O Temurin `21.0.13.1+2` corrigiu
+  `CVE-2026-136270` nas três imagens. No Worker, as constraints de LZ4 e
+  Snappy corrigiram `CVE-2026-106451`, `CVE-2026-108106` e `CVE-2026-93451`.
+  O check **Build e testes** passou na segunda tentativa da CI do PR, com
+  1.179 casos JUnit aprovados, e na tentativa 1 da CI de push. O Trivy pós-merge
+  confirmou a ausência dos quatro achados originais e registrou novos achados
+  de SO na triagem complementar. Remover as constraints quando um patch do
+  Spring Boot `4.1.x` resolver ambos os codecs para versões corrigidas, com
+  verificação do grafo, do bootJAR, do Trivy e do piloto.
+  [Evidências do PR #41](continuous-delivery.md#hardening-de-segurança-do-pr-41) ·
+  [Remoção das constraints](continuous-delivery.md#correção-temporária-dos-codecs-kafka-do-worker)
+- **Triagem complementar.** A `CVE-2026-8926` é não aplicável aos pacotes curl
+  inventariados em Noble, conforme a Canonical e o projeto curl. Para a
+  `CVE-2026-150246` em `shadow`, aguarda-se base oficial Noble corrigida.
+  O aceite temporário proposto se limita aos digests listados no guia e aos
+  ambientes locais ou de teste com controles efetivos comprovados. A aprovação
+  explícita do mantenedor está pendente, com revisão proposta em **24/12/2026**
+  e expiração em **31/12/2026**. Novos digests ou ambientes exigem decisão própria.
+  [Triagem de curl e fontes](continuous-delivery.md#triagem-da-cve-2026-8926) ·
+  [Digests e condições de aceite](continuous-delivery.md#aceite-temporário-proposto-da-cve-2026-150246)
+- **Manutenção preventiva.** Revisar mensalmente e antes de promover imagens.
+  Priorizar por severidade, exposição, exploração e disponibilidade de correção.
+  O guia define o registro de decisões de risco, o reuso de evidências e a
+  validação proporcional. [Política de vulnerabilidades](continuous-delivery.md#manutenção-preventiva-e-tratamento-de-vulnerabilidades)
 - A evolução da mensageria para outros processamentos exige consumidor e benefício comprovados. Um futuro fluxo financeiro durável do Banco DUP depende da integração RDE e de caso de uso próprio. Kafka, persistência, Outbox, Inbox e modelos de domínio são internos a cada instituição.
 
 O [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) formaliza as fronteiras institucionais. O [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) detalha o piloto e o [ADR 0007](adr/0007-topologia-operacional-api-worker.md) registra as etapas e os critérios de aceite da separação operacional.

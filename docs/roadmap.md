@@ -1055,6 +1055,20 @@ permanece postergado. A atualização de **Arquitetura** e **Estado e roadmap**
 da Wiki está preparada em candidata local. [Encerramento do ADR](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md#encerramento-e-aceite-operacional) ·
 [Digests e medição](continuous-delivery.md#aceite-operacional-do-adr-0011)
 
+## Triagem nominal por IUD na Agenda Online
+
+**Estado:** Architecture Review aprovada. Implementada na branch
+`feat/elegibilidade-rde`, em revisão local de código.
+
+O Banco DUP usa a jornada RDE para consultar um IUD conhecido e aplica o
+motor experimental da 5.1 na data comercial da fotografia. A triagem
+preserva as evidências e as falhas tipadas da jornada. O recorte cobre uma
+Duplicata por chamada. No teste vertical, a fixture obtém o IUD após a
+Escrituração e o fornece como entrada da triagem. Seleção de carteira e
+simulação financeira seguem como evoluções do domínio.
+[Triagem por IUD](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online) ·
+[Contrato de leitura](adapter-rde-banco-dup.md#triagem-nominal-por-iud)
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.

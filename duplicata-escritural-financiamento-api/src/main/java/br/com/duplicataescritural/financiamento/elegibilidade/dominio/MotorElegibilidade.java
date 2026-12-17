@@ -1,7 +1,9 @@
 package br.com.duplicataescritural.financiamento.elegibilidade.dominio;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.DuplicataConsultada;
@@ -11,21 +13,27 @@ import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoE
 public class MotorElegibilidade {
     public AvaliacaoElegibilidade avaliar(DuplicataConsultada duplicata, LocalDate dataReferencia) {
         Objects.requireNonNull(duplicata, "Duplicata obrigatória");
+        var avaliacao = avaliarNominal(duplicata.valorNominal(), duplicata.dataVencimento(), dataReferencia);
+        return new AvaliacaoElegibilidade(duplicata, dataReferencia, avaliacao.resultado(), avaliacao.motivos());
+    }
+
+    public AvaliacaoNominal avaliarNominal(BigDecimal valorNominal, LocalDate vencimento, LocalDate dataReferencia) {
+        Objects.requireNonNull(valorNominal, "Valor nominal obrigatório");
+        Objects.requireNonNull(vencimento, "Vencimento obrigatório");
         Objects.requireNonNull(dataReferencia, "Data de referência obrigatória");
 
         var motivos = new ArrayList<Motivo>();
-        var valor = duplicata.valorNominal();
-        if (valor.signum() <= 0) {
+        if (valorNominal.signum() <= 0) {
             motivos.add(Motivo.VALOR_NOMINAL_NAO_POSITIVO);
         }
-        if (valor.stripTrailingZeros().scale() > 2) {
+        if (valorNominal.stripTrailingZeros().scale() > 2) {
             motivos.add(Motivo.VALOR_NOMINAL_COM_FRACAO_DE_CENTAVO);
         }
         boolean valorInconsistente = !motivos.isEmpty();
 
-        if (duplicata.dataVencimento().isBefore(dataReferencia)) {
+        if (vencimento.isBefore(dataReferencia)) {
             motivos.add(Motivo.VENCIMENTO_ANTERIOR_A_REFERENCIA);
-        } else if (duplicata.dataVencimento().isEqual(dataReferencia)) {
+        } else if (vencimento.isEqual(dataReferencia)) {
             motivos.add(Motivo.VENCIMENTO_NA_DATA_REFERENCIA);
         }
 
@@ -37,6 +45,14 @@ public class MotorElegibilidade {
         } else {
             resultado = Resultado.ELEGIVEL;
         }
-        return new AvaliacaoElegibilidade(duplicata, dataReferencia, resultado, motivos);
+        return new AvaliacaoNominal(dataReferencia, resultado, motivos);
+    }
+
+    public record AvaliacaoNominal(LocalDate dataReferencia, Resultado resultado, List<Motivo> motivos) {
+        public AvaliacaoNominal {
+            Objects.requireNonNull(dataReferencia);
+            Objects.requireNonNull(resultado);
+            motivos = List.copyOf(motivos);
+        }
     }
 }

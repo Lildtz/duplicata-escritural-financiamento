@@ -81,7 +81,7 @@ abrange o ensaio local e a entrega pós-merge.
 flowchart TB
     accTitle: Containers alvo com mensageria isolada por instituição
     subgraph banco["Banco DUP"]
-        ba["E · Banco DUP API"]
+        ba["E · Banco DUP API<br/>P · Adapter MCP interno"]
         bw["C · Papel Worker"]
         br["E · Adapter RDE<br/>componente interno"]
         bp[("C · PostgreSQL próprio")]
@@ -105,27 +105,28 @@ flowchart TB
     end
     subgraph ia["Capacidades futuras"]
         agente["P · Agente de IA financiador"]
-        mcp["P · MCP de financiamento"]
         regulacao["P · Regulation MCP Server"]
-        agente -.->|"MCP"| mcp
         agente -.->|"MCP"| regulacao
     end
-    mcp -.->|"API do Banco DUP"| ba
+    agente -.->|"MCP"| ba
     regulacao -.->|"consulta a fontes oficiais"| fontes["Documentação pública"]
     br -->|"REST/HTTPS RDE"| sa
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
     class ba,br,sa,sw,sp,sk existente
-    class agente,mcp,regulacao planejado
+    class agente,regulacao planejado
     class bw,bp,bk condicionado
 ```
 
 A Outbox é armazenamento transacional no PostgreSQL da Signatária.
 O relay publica no Kafka da Signatária. O PostgreSQL e o Kafka próprios
 do Banco DUP estão planejados sob a condição de uma jornada financeira
-durável. As capacidades MCP e de IA permanecem planejadas. Regras
-financeiras e decisões efetivas ficam no código determinístico do Banco.
+durável. A topologia aprovada prevê o adapter MCP no mesmo processo do
+Banco DUP. A primeira ferramenta chamará o caso de uso de simulação
+diretamente em Java. As capacidades MCP e de IA permanecem planejadas.
+Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
+[Condicionantes do MCP](roadmap.md#mcp-server) ·
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)

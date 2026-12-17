@@ -1044,6 +1044,53 @@ revisão e tentativa, conforme os ADRs 0007 e 0011.
   adicionais ficaram sem evidência de ganho que compense o custo de recursos
   e operações adicionais.
 
+## Atualização do Spring Boot para 4.1.4
+
+A resolução Gradle do baseline confirmou o Spring Boot 4.1.2 nos três
+executáveis e na biblioteca de processamento. O patch estável 4.1.4 está
+disponível no Maven Central e no Gradle Plugin Portal. O incremento atualiza
+a declaração central do plugin e o BOM consumido pelos quatro módulos.
+[Release 4.1.4](https://github.com/spring-projects/spring-boot/releases/tag/v4.1.4) ·
+[BOM 4.1.4](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom)
+
+A CVE-2026-59414 inclui a versão 4.1.2 e foi corrigida na linha OSS a partir
+da 4.1.3. A condição descrita no advisory envolve matchers criados por
+`EndpointRequest` e `PathRequest`. As cadeias de segurança do projeto usam
+padrões de caminho explícitos e guardas de configuração do monitoramento.
+A inspeção do código de produção não identificou uso desses matchers.
+A atualização remove a versão afetada da plataforma como manutenção preventiva.
+[Advisory da CVE-2026-59414](https://spring.io/security/cve-2026-59414/) ·
+[Segurança do monitoramento](observabilidade.md)
+
+O BOM 4.1.4 gerencia Spring Kafka 4.1.4 e mantém `kafka-clients:4.2.2`.
+O POM do cliente ainda solicita LZ4 1.11.2 e Snappy 1.1.10.7. O Worker
+mantém as constraints locais para LZ4 1.11.4 e Snappy 1.1.10.9 pelos
+[critérios de remoção](#correção-temporária-dos-codecs-kafka-do-worker).
+[POM Kafka 4.2.2](https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.2.2/kafka-clients-4.2.2.pom)
+
+| Dependência | Runtime anterior | BootJARs da candidata |
+| --- | --- | --- |
+| Spring Framework | 7.0.10 | 7.0.12 |
+| Spring Security | 7.1.2 | 7.1.4 |
+| Tomcat | 11.0.27 | 11.0.30 |
+| Jackson 3 | 3.1.7 | 3.1.9 |
+| Jackson 2, somente na API da Signatária | 2.21.7 | 2.21.9 |
+| LZ4 e Snappy, somente no Worker | 1.11.4 e 1.1.10.9 | 1.11.4 e 1.1.10.9 |
+
+Com Java 21 no Windows, o Gradle Wrapper concluiu o `assemble` dos quatro
+módulos e aprovou 98 testes focados, sem falhas ou casos ignorados nos XMLs
+JUnit. Foram 15 casos no Banco DUP, 69 na API da Signatária e 14 no Worker.
+A seleção cobriu a segurança HTTP e o monitoramento, a jornada de simulação
+com Opt-out durante o lote e o consumo de LZ4 e Snappy no piloto com PostgreSQL
+e Kafka em Testcontainers. A inspeção dos três bootJARs confirmou as versões
+da tabela e a presença dos codecs somente no Worker. O relatório
+`testRuntimeClasspath` do Worker confirmou a mesma seleção de codecs.
+
+A origem e o empacotamento dos bootJARs seguem o
+[ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
+O aceite da candidata depende de Code Review. CI, scan da imagem efetiva
+e publicação no GHCR pertencem ao fluxo de entrega autorizado.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

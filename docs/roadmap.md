@@ -1362,14 +1362,26 @@ JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 ### MCP Server
 
-**Componente previsto:** `duplicata-escritural-financiamento-mcp`
+**Topologia aprovada em Architecture Review.** Adapter de entrada no
+executável `duplicata-escritural-financiamento-api`, com Streamable HTTP
+sem estado de sessão. A primeira ferramenta, `simular_desconto_duplicatas`,
+reutiliza o caso de uso do [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md).
 
-Capacidade independente, prevista após a validação vertical da simulação
-de desconto, com revisão e autorização próprias para implementação.
+A implementação depende da atualização independente do
+[Spring Boot](continuous-delivery.md#atualização-do-spring-boot-para-414)
+e de autorização própria. O primeiro incremento deve atender às seguintes
+condições de aceite.
 
-- Exposição de capacidades de negócio como ferramentas MCP.
-- Consultas de informações e simulações.
-- Validação de entradas e resultados.
+- Provisionar no servidor o vínculo entre o chamador autenticado, o papel
+  de Financiador e o recorte autorizado de Sacador e Agenda. A identidade
+  vem da autenticação e do vínculo provisionado.
+- Implementar a descoberta de metadados do recurso protegido conforme a
+  revisão MCP adotada.
+- Isolar a cadeia de segurança do endpoint MCP no executável existente e
+  preservar as fronteiras e a topologia operacional.
+- Aplicar desde o piloto limites efetivos de concorrência, tamanho de
+  requisição e orçamento da jornada RDE.
+- Formalizar a topologia e o modelo de segurança em novo ADR.
 
 ### Agente de financiamento
 

@@ -1151,12 +1151,21 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Ingestão de agendas por arquivos e enumeração online da Carteira condicionadas a contratos que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Simulação financeira. O incremento 1 implementa o motor de desconto comercial
-  simples e seus testes unitários. A composição com a seleção nominal RDE está
-  planejada. [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
 - Precificação e limites.
 - Ciclo de vida das operações.
 - Tratamento de concorrência e idempotência.
+
+#### Simulação de desconto de duplicatas escriturais
+
+| Incremento | Escopo | Estado |
+| --- | --- | --- |
+| 1. Motor de desconto comercial simples | Cálculo determinístico por IUD, taxa mensal prefixada, dias corridos divididos por 30 e totais em centavos. | Implementado com Code Review aprovado. |
+| 2. Composição RDE | Uma leitura em lote, seleção nominal, evidências financeiras por IUD e resultado de desconto antes de tributos e tarifas. | Implementado com Code Review aprovado. |
+| 3. IOF e tarifas | Incremento independente para cálculo do IOF-Crédito por operação e tarifas explícitas no cenário. Inclui a decisão complementar do ADR 0012 sobre vigência fiscal, base, alíquotas, arredondamento e CET. | Architecture Review aprovada. Implementação planejada. |
+| 4. Integração vertical e consolidação documental | Verificação da simulação completa pela fronteira RDE, incluindo valores monetários exatos, e consolidação da documentação da entrega. | Planejado. |
+
+[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·
+[Contrato interno da simulação RDE](adapter-rde-banco-dup.md#simulação-de-desconto-por-iud)
 
 ### Resiliência e observabilidade
 
@@ -1313,8 +1322,8 @@ JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 **Componente previsto:** `duplicata-escritural-financiamento-mcp`
 
-Introdução após casos de uso financeiros verificáveis, com revisão e
-autorização próprias.
+Capacidade independente, prevista após a validação vertical da simulação
+de desconto, com revisão e autorização próprias para implementação.
 
 - Exposição de capacidades de negócio como ferramentas MCP.
 - Consultas de informações e simulações.

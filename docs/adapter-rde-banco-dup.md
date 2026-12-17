@@ -101,6 +101,27 @@ horários de consulta e todas as medidas nos seus respectivos escopos.
 | `NAO_ENCONTRADO`, `NAO_DISPONIVEL` ou `LIMITE_ATINGIDO` | Estado da jornada preservado, sem fotografia nem avaliação. |
 | `FalhaRegistradora` | Falha tipada propagada. A composição é encerrada antes da avaliação. |
 
+## Simulação de desconto por IUD
+
+O bean interno `ServicoSimulacaoDescontoRde`, no perfil `local`, recebe o
+recibo da Agenda, o CNPJ completo do Sacador, os IUDs explícitos, a taxa de
+desconto mensal e o orçamento da jornada. Valida a taxa antes da consulta,
+usa uma única leitura em lote e aplica a seleção nominal à fotografia obtida.
+As exclusões e os motivos da seleção nominal integram o resultado.
+
+| Resultado com fotografia encontrada | Composição |
+| --- | --- |
+| `Calculada` | Seleção com saldo positivo e efeitos comprovados em zero por IUD. Inclui encargo e antecipação por duplicata e no total, antes de tributos e tarifas. |
+| `SemItens` | Seleção nominal resolvida sem itens elegíveis. |
+| `Indeterminada` | Seleção nominal indeterminada ou evidência financeira insuficiente ou contraditória. Preserva os motivos por IUD. |
+| `Impedida` | Saldo comprovado zero, principal sob efeitos positivo ou valor antecipado igual ou inferior a zero. Preserva os motivos por IUD. |
+
+A avaliação usa somente medidas do próprio IUD. Uma indeterminação prevalece
+quando o lote também apresenta impedimentos de política. Os resultados sem
+cálculo preservam a seleção nominal, com ausência de linhas financeiras e total.
+Os estados sem fotografia e as falhas tipadas da jornada seguem para o chamador.
+[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
+
 ## Transporte e falhas
 
 Os dois adapters usam a [configuração existente da Signatária](autorizacao-consulta.md#conexão-e-identidade-local).

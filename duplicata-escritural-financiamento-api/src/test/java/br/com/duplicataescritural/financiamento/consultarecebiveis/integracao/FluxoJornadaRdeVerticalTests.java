@@ -25,6 +25,8 @@ import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoS
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.SelecaoNominal;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Selecionada;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Resultado;
+import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas.DescontoPorDuplicata;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -139,13 +141,28 @@ class FluxoJornadaRdeVerticalTests {
                 var iuds = List.of(iud, iudTerceira, IUD_AUSENTE);
                 verificarSelecao(selecao.selecionar(agenda, CNPJ, iuds, LIMITES), carteira, iuds, iudForaDaLista);
 
+                var simulacao = banco.getBean(ServicoSimulacaoDescontoRde.class);
+                var taxa = new BigDecimal("0.03");
+                leituras.registrarLeituras();
+                var tentativa = simulacao.simular(agenda, CNPJ, iuds, taxa, LIMITES);
+                assertThat(tentativa.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+                assertThat(tentativa.valor()).isInstanceOfSatisfying(ServicoSimulacaoDescontoRde.Calculada.class, calculada -> {
+                    verificarSelecao(new Busca<>(tentativa.estado(), calculada.selecao()), carteira, iuds, iudForaDaLista);
+                    var desconto = calculada.desconto();
+                    assertThat(desconto.dataAntecipacao()).isEqualTo(avaliacao.dataReferencia());
+                    assertThat(desconto.duplicatas()).extracting(DescontoPorDuplicata::iud).containsExactly(iudTerceira, iud);
+                    assertThat(desconto.saldoRemanescenteTotal()).isEqualByComparingTo("400.04");
+                    assertThat(desconto.encargoFinanceiroTotal()).isPositive();
+                });
+                assertThat(leituras.respostas).containsExactly(200, 200, 200);
+
                 leituras.revogarAntesDaSegunda(() -> {
                     var reciboOptOut = jornada.solicitarOptOut(idOptIn);
                     var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
                     assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
                     assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
                 });
-                exigir404(() -> selecao.selecionar(agenda, CNPJ, iuds, LIMITES));
+                exigir404(() -> simulacao.simular(agenda, CNPJ, iuds, taxa, LIMITES));
                 assertThat(leituras.respostas).containsExactly(200, 404);
 
                 assertThat(jornada.acompanharAgenda(agenda, LIMITES).processamento().estado())
@@ -273,7 +290,9 @@ class FluxoJornadaRdeVerticalTests {
                 Map.entry("financeira", Map.of("id", "evidencia-" + duplicata.id(), "referencia-em", referencia,
                         "valida-ate", validade, "pagamento", "EM_ABERTO",
                         "saldo-remanescente", Map.of("moeda", "BRL", "base", "PRINCIPAL_REMANESCENTE", "quantia", duplicata.valor()),
-                        "pago-acumulado", Map.of("moeda", "BRL", "base", "PRINCIPAL_PAGO", "quantia", new BigDecimal("0.00")))));
+                        "pago-acumulado", Map.of("moeda", "BRL", "base", "PRINCIPAL_PAGO", "quantia", new BigDecimal("0.00")),
+                        "efeitos", "", "conjunto-efeitos", Map.of("cobertura", "COMPLETA", "valor",
+                                Map.of("moeda", "BRL", "base", "PRINCIPAL_REMANESCENTE", "quantia", BigDecimal.ZERO)))));
     }
 
     private static ConfigurableApplicationContext banco(String url, String token, ClientHttpRequestInterceptor... interceptores) {
@@ -290,9 +309,16 @@ class FluxoJornadaRdeVerticalTests {
 
     private static final class LeiturasPorIud implements ClientHttpRequestInterceptor {
         private final List<Integer> respostas = new ArrayList<>();
+        private boolean registrar;
         private Runnable revogar;
 
+        private void registrarLeituras() {
+            respostas.clear();
+            registrar = true;
+        }
+
         private void revogarAntesDaSegunda(Runnable revogar) {
+            registrarLeituras();
             this.revogar = revogar;
         }
 
@@ -300,11 +326,11 @@ class FluxoJornadaRdeVerticalTests {
         public ClientHttpResponse intercept(HttpRequest requisicao, byte[] corpo, ClientHttpRequestExecution execucao)
                 throws IOException {
             var caminho = requisicao.getURI().getPath();
-            if (revogar == null || requisicao.getMethod() != HttpMethod.GET
+            if (!registrar || requisicao.getMethod() != HttpMethod.GET
                     || !caminho.startsWith("/agnd/v1/agenda/") || !caminho.endsWith("/duplicatas")) {
                 return execucao.execute(requisicao, corpo);
             }
-            if (respostas.size() == 1) {
+            if (revogar != null && respostas.size() == 1) {
                 assertThat(respostas).containsExactly(200);
                 revogar.run();
             }

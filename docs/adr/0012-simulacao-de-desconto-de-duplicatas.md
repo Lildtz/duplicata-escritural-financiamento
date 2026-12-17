@@ -1,6 +1,6 @@
 # ADR 0012 — Simulação de desconto de duplicatas escriturais
 
-**Status:** Aceito em Architecture Review. O incremento 1 entrega o motor de domínio e os testes unitários. A composição com a seleção RDE pertence ao incremento seguinte.
+**Status:** Aceito em Architecture Review. O incremento 1 entrega o motor de domínio. O incremento 2 compõe a simulação com a seleção nominal e as evidências da fotografia RDE.
 
 **Data:** 2026-12-17
 
@@ -86,9 +86,9 @@ cenário permanece R$ 10.000,00 nos dois casos.
 
 ## Fronteiras e evolução
 
-O motor recebe saldos previamente validados. A futura composição interna no
-perfil `local` usará a mesma leitura em lote da seleção nominal pelo
-`GatewayRde`, preservando o recorte por IUD, a referência da fotografia e a
+O motor recebe saldos previamente validados. A composição interna no perfil
+`local` usa uma leitura em lote pela jornada RDE e aplica a seleção nominal
+à fotografia obtida, preservando o recorte por IUD, a referência da fotografia e a
 revalidação do Opt-in pela Signatária. O `MotorDisponibilidade` e os modelos
 de evidência permanecem na Signatária. O Banco DUP consome as medidas do
 contrato HTTP local com modelos próprios.
@@ -104,8 +104,8 @@ concentração conservam a semântica existente.
 
 O cálculo é transitório e histórico. Precificação, limites, aprovação e
 contratação têm decisões próprias. Uma eventual ferramenta MCP adaptará
-o caso de uso de aplicação após sua validação. A composição RDE, sua
-verificação vertical e a exposição MCP pertencem a incrementos posteriores.
+o caso de uso de aplicação após sua validação.
+[Contrato interno da simulação RDE](../adapter-rde-banco-dup.md#simulação-de-desconto-por-iud) ·
 [ADR 0005](0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) ·
 [ADR 0009](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) ·

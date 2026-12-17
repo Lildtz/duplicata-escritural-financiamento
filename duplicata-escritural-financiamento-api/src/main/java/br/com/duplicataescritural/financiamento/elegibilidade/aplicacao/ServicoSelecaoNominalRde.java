@@ -15,6 +15,7 @@ import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.Ser
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.Busca;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.ConsultaIud;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.EstadoBusca;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.FotografiaConsultadaPorIuds;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.Limites;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.Recibo;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.VersaoFotografia;
@@ -43,7 +44,11 @@ public final class ServicoSelecaoNominalRde {
             return new Busca<>(busca.estado(), null);
         }
 
-        var fotografia = busca.valor();
+        return new Busca<>(busca.estado(), selecionarNaFotografia(busca.valor()));
+    }
+
+    /** Aplica a seleção nominal à fotografia já consultada e correlacionada pela jornada RDE. */
+    public SelecaoNominal selecionarNaFotografia(FotografiaConsultadaPorIuds fotografia) {
         var carteira = fotografia.carteira();
         var referencia = carteira.fotografia().referenciaEm();
         var dataComercial = referencia.atZone(ZONA_COMERCIAL).toLocalDate();
@@ -73,15 +78,14 @@ public final class ServicoSelecaoNominalRde {
                 carteira.fotografia().versao(), dataComercial, consultas.stream().map(ConsultaIud::iud).toList(),
                 encontrados, carteira.quantidadeDuplicatas());
         if (exclusoes.stream().anyMatch(exclusao -> exclusao.motivo() == MotivoExclusao.INDETERMINADO)) {
-            return new Busca<>(busca.estado(), new Indeterminada(escopo, exclusoes));
+            return new Indeterminada(escopo, exclusoes);
         }
 
         selecionadas.sort(ORDEM_SELECAO);
         var nominais = selecionadas.stream()
                 .map(item -> new DuplicataNominalPorIud(item.iud(), item.cnpjSacado(), item.valorNominal()))
                 .toList();
-        return new Busca<>(busca.estado(),
-                new Calculada(escopo, selecionadas, exclusoes, concentracao.analisarPorIud(nominais)));
+        return new Calculada(escopo, selecionadas, exclusoes, concentracao.analisarPorIud(nominais));
     }
 
     public sealed interface SelecaoNominal permits Calculada, Indeterminada {

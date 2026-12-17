@@ -21,11 +21,8 @@ public final class MotorSimulacaoDescontoDuplicatas {
     public SimulacaoDesconto simular(LocalDate dataAntecipacao, BigDecimal taxaDescontoMensal,
             List<DuplicataParaDesconto> duplicatas) {
         Objects.requireNonNull(dataAntecipacao, "Data de antecipação obrigatória");
-        Objects.requireNonNull(taxaDescontoMensal, "Taxa de desconto mensal obrigatória");
+        validarTaxaDescontoMensal(taxaDescontoMensal);
         var ordenadas = new ArrayList<>(List.copyOf(duplicatas));
-        if (taxaDescontoMensal.signum() < 0) {
-            throw new IllegalArgumentException("Taxa de desconto mensal deve ser não negativa");
-        }
         if (ordenadas.isEmpty()) {
             throw new IllegalArgumentException("Informe ao menos uma duplicata para simular o desconto");
         }
@@ -33,6 +30,7 @@ public final class MotorSimulacaoDescontoDuplicatas {
         ordenadas.sort(ORDEM);
         var iuds = new HashSet<String>();
         var linhas = new ArrayList<DescontoPorDuplicata>(ordenadas.size());
+        var iudsSemAntecipacaoPositiva = new ArrayList<String>();
         var saldoRemanescenteTotal = ZERO_EM_CENTAVOS;
         var encargoFinanceiroTotal = ZERO_EM_CENTAVOS;
         for (var duplicata : ordenadas) {
@@ -40,13 +38,27 @@ public final class MotorSimulacaoDescontoDuplicatas {
                 throw new IllegalArgumentException("IUD duplicado na simulação");
             }
             var linha = calcularDesconto(duplicata, dataAntecipacao, taxaDescontoMensal);
+            if (linha.valorAntecipadoAntesDeTributosETarifas().signum() <= 0) {
+                iudsSemAntecipacaoPositiva.add(linha.iud());
+                continue;
+            }
             linhas.add(linha);
             saldoRemanescenteTotal = saldoRemanescenteTotal.add(linha.saldoRemanescente());
             encargoFinanceiroTotal = encargoFinanceiroTotal.add(linha.encargoFinanceiro());
         }
+        if (!iudsSemAntecipacaoPositiva.isEmpty()) {
+            throw new ValorAntecipadoNaoPositivo(iudsSemAntecipacaoPositiva);
+        }
 
         return new SimulacaoDesconto(dataAntecipacao, taxaDescontoMensal, linhas, saldoRemanescenteTotal,
                 encargoFinanceiroTotal, saldoRemanescenteTotal.subtract(encargoFinanceiroTotal));
+    }
+
+    public static void validarTaxaDescontoMensal(BigDecimal taxaDescontoMensal) {
+        Objects.requireNonNull(taxaDescontoMensal, "Taxa de desconto mensal obrigatória");
+        if (taxaDescontoMensal.signum() < 0) {
+            throw new IllegalArgumentException("Taxa de desconto mensal deve ser não negativa");
+        }
     }
 
     private DescontoPorDuplicata calcularDesconto(DuplicataParaDesconto duplicata, LocalDate dataAntecipacao,
@@ -59,11 +71,19 @@ public final class MotorSimulacaoDescontoDuplicatas {
         var encargoFinanceiro = duplicata.saldoRemanescente().multiply(taxaDescontoMensal)
                 .multiply(BigDecimal.valueOf(diasCorridos)).divide(DIAS_DO_MES_DE_REFERENCIA, 2, RoundingMode.HALF_UP);
         var valorAntecipado = duplicata.saldoRemanescente().subtract(encargoFinanceiro);
-        if (valorAntecipado.signum() <= 0) {
-            throw new IllegalArgumentException("Valor antecipado antes de tributos e tarifas deve ser positivo");
-        }
         return new DescontoPorDuplicata(duplicata.iud(), duplicata.vencimento(), diasCorridos,
                 duplicata.saldoRemanescente(), encargoFinanceiro, valorAntecipado);
+    }
+
+    public static final class ValorAntecipadoNaoPositivo extends IllegalArgumentException {
+        private final List<String> iuds;
+
+        private ValorAntecipadoNaoPositivo(List<String> iuds) {
+            super("Valor antecipado antes de tributos e tarifas deve ser positivo");
+            this.iuds = List.copyOf(iuds);
+        }
+
+        public List<String> iuds() { return iuds; }
     }
 
     public record DuplicataParaDesconto(String iud, LocalDate vencimento, BigDecimal saldoRemanescente) {

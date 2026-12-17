@@ -101,6 +101,56 @@ horários de consulta e todas as medidas nos seus respectivos escopos.
 | `NAO_ENCONTRADO`, `NAO_DISPONIVEL` ou `LIMITE_ATINGIDO` | Estado da jornada preservado, sem fotografia nem avaliação. |
 | `FalhaRegistradora` | Falha tipada propagada. A composição é encerrada antes da avaliação. |
 
+## Simulação de desconto por IUD
+
+O bean interno `ServicoSimulacaoDescontoRde`, no perfil `local`, recebe o
+recibo da Agenda, o CNPJ completo do Sacador, os IUDs explícitos, a taxa de
+desconto mensal e o orçamento da jornada. Valida a taxa antes da consulta,
+usa uma única leitura em lote e aplica a seleção nominal à fotografia obtida.
+As exclusões e os motivos da seleção nominal integram o resultado.
+
+| Resultado com fotografia encontrada | Composição |
+| --- | --- |
+| `Calculada` | Seleção com saldo positivo e efeitos comprovados em zero por IUD. Inclui encargo e antecipação por duplicata e no total, antes de tributos e tarifas. |
+| `SemItens` | Seleção nominal resolvida sem itens elegíveis. |
+| `Indeterminada` | Seleção nominal indeterminada ou evidência financeira insuficiente ou contraditória. Preserva os motivos por IUD. |
+| `Impedida` | Saldo comprovado zero, principal sob efeitos positivo ou valor antecipado igual ou inferior a zero. Preserva os motivos por IUD. |
+
+A avaliação usa somente medidas do próprio IUD. Uma indeterminação prevalece
+quando o lote também apresenta impedimentos de política. Os resultados sem
+cálculo preservam a seleção nominal, com ausência de linhas financeiras e total.
+Os estados sem fotografia e as falhas tipadas da jornada seguem para o chamador.
+[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
+
+### Simulação com IOF e tarifa
+
+`simularComCustos` mantém o resultado da seleção e do desconto e acrescenta
+os custos da operação quando o desconto foi calculado. A chamada recebe
+`PremissasCustos` com o enquadramento fiscal explícito do Sacador e a tarifa
+total informada ou desconhecida. Tarifa informada igual a zero é aceita.
+A composição reaproveita o desconto da mesma leitura em lote e mantém os
+estados e falhas da jornada.
+
+`DESCONHECIDO_ENTRE_REGIMES_SUPORTADOS` exige que a operação pertença ao
+recorte tributário, com incerteza apenas sobre a opção pelo Simples. Nesse
+caso, aplica-se a diária geral acima de R$ 30.000,00. No limite ou abaixo dele,
+o IOF fica indeterminado com `OPCAO_PELO_SIMPLES_DESCONHECIDA`. As premissas
+`DESCONHECIDO` e `FORA_DO_RECORTE` produzem IOF indeterminado em qualquer valor,
+com os motivos `ENQUADRAMENTO_DESCONHECIDO` e `ENQUADRAMENTO_FORA_DO_RECORTE`,
+respectivamente.
+
+O IOF calculado informa regra fiscal, data, base da operação, alíquotas e
+componentes diário e adicional. Vigência fora do recorte produz IOF
+indeterminado com `VIGENCIA_FISCAL_FORA_DO_RECORTE`. A saída distingue o
+valor após IOF e antes de tarifa do líquido estimado. Este último só aparece
+quando IOF e tarifa são conhecidos e a diferença é positiva.
+[Decisão complementar do ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md#decisão-complementar-do-incremento-3--iof-e-tarifas)
+
+O cenário vertical valida `simularComCustos` com a API e o Worker da
+Signatária e PostgreSQL descartável. Confere uma leitura de cada IUD da
+lista, os totais monetários e a falha tipada se o Opt-out for efetivado
+durante o lote. [Cenário e valores do teste](roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
+
 ## Transporte e falhas
 
 Os dois adapters usam a [configuração existente da Signatária](autorizacao-consulta.md#conexão-e-identidade-local).

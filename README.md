@@ -28,13 +28,16 @@ flowchart LR
         optin
         agenda
     end
-    banco --> analise["Análises internas"]
-    analise -.-> futuro["Planejado · seleção, simulação e contratação"]
+    banco --> analise["Seleção nominal e simulação de desconto"]
+    agenda -->|"Fotografia RDE autorizada"| analise
+    analise -.-> futuro["Planejado · contratação"]
 ```
 
 A Signatária recebe e processa Escrituração Manual de forma durável, atribui IUD simulado e oferece dois fluxos locais de autorização. No **legado**, o Banco DUP solicita autorização e consulta Duplicatas por página. No **RDE simulado**, o Financiador usa o Opt-in original para solicitar e consultar uma Agenda Online, que preserva uma fotografia dos itens materializados. O Opt-out efetivado bloqueia novos acessos. [Autorização legada](docs/autorizacao-consulta.md) · [Opt-in e Opt-out](docs/opt-in-rde.md) · [Agenda Online](docs/agenda-online.md)
 
 **Carteira da Agenda.** A Signatária expõe o resumo da Carteira e a busca por IUD com medidas da fotografia. No Banco DUP, a 5.4.7 disponibiliza o adapter RDE ao lado do legado. A 5.4.8 integra a jornada interna do Financiador, com retomada por recibo e leitura da fotografia por Agenda, Carteira e IUD. [Jornada RDE](docs/adapter-rde-banco-dup.md#jornada-do-financiador) · [Consultas de Carteira](docs/agenda-online.md#consultas-de-carteira)
+
+**Simulação de desconto.** O Banco DUP seleciona IUDs de uma fotografia autorizada e simula, em Java, a antecipação sobre saldo remanescente comprovado. A simulação interna calcula o encargo e o IOF-Crédito e estima o líquido quando a tarifa é conhecida e as premissas são suficientes. A concessão de crédito e a contratação são evoluções próprias. [ADR 0012](docs/adr/0012-simulacao-de-desconto-de-duplicatas.md) · [Validação vertical](docs/roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
 
 O Banco DUP possui [elegibilidade experimental](docs/elegibilidade-duplicatas.md), [concentração nominal por Sacado](docs/concentracao-nominal-por-sacado.md), [Histórico de Liquidações](docs/historico-liquidacoes.md) e [exposição de crédito contratada](docs/exposicao-credito-contratada.md). Concentração, liquidações e exposição usam posições simuladas. A disponibilidade permanece uma avaliação interna da Signatária. Valor de face, disponibilidade registral e decisão de crédito têm significados distintos.
 

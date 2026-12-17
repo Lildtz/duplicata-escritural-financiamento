@@ -86,3 +86,8 @@ Docker, build e PromQL, o resumo JUnit e os relatórios retidos. Registre
 separadamente a CI pós-merge, a publicação no GHCR e o deployment quando
 aplicáveis. O [roadmap](docs/roadmap.md#estado-atual) reúne os marcos e suas
 evidências.
+
+Para manutenção de bases e dependências, siga a
+[política de tratamento de vulnerabilidades](docs/continuous-delivery.md#manutenção-preventiva-e-tratamento-de-vulnerabilidades).
+O mantenedor aprova explicitamente cada aceite de risco residual por digest e
+ambiente, com evidências, data de revisão e expiração.

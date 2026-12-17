@@ -3,7 +3,9 @@ package br.com.duplicataescritural.financiamento.elegibilidade.infraestrutura;
 import java.time.Clock;
 
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
+import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidade;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidadeRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.MotorElegibilidade;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,5 +27,10 @@ public class ConfiguracaoElegibilidade {
     @Bean
     ServicoElegibilidade servicoElegibilidade(ServicoConsultaRecebiveis consultas, MotorElegibilidade motor, Clock relogio) {
         return new ServicoElegibilidade(consultas, motor, relogio);
+    }
+
+    @Bean
+    ServicoElegibilidadeRde servicoElegibilidadeRde(ServicoJornadaRde jornada, MotorElegibilidade motor) {
+        return new ServicoElegibilidadeRde(jornada, motor);
     }
 }

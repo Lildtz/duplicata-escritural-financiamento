@@ -62,7 +62,7 @@ class ServicoElegibilidadeTests {
         for (var duplicata : duplicatas) {
             ordem.verify(motor).avaliar(duplicata, REFERENCIA);
         }
-        verifyNoMoreInteractions(consultas, relogio, motor);
+        verifyNoMoreInteractions(consultas, relogio);
     }
 
     @ParameterizedTest

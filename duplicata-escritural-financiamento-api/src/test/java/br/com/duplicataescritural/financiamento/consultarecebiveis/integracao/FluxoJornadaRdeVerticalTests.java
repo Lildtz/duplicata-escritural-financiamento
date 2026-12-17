@@ -15,6 +15,8 @@ import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidadeRde;
+import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Resultado;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -58,6 +60,8 @@ class FluxoJornadaRdeVerticalTests {
             try (var banco = banco(signataria.url, TOKEN_FINANCIADOR); var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
                 var jornada = banco.getBean(ServicoJornadaRde.class);
                 var outro = outroBanco.getBean(ServicoJornadaRde.class);
+                var triagem = banco.getBean(ServicoElegibilidadeRde.class);
+                var triagemOutroBanco = outroBanco.getBean(ServicoElegibilidadeRde.class);
 
                 var informe = jornada.informarOptIn(new InformeOptIn(CNPJ_FINANCIADOR, CNPJ, CODIGO_AUTORIZACAO,
                         dataAutorizacao, hoje.minusDays(1), hoje.plusDays(1)));
@@ -77,14 +81,19 @@ class FluxoJornadaRdeVerticalTests {
                 var outraAgenda = agendaConcluida(jornada, solicitacao);
                 assertThat(outraAgenda).isNotEqualTo(agenda);
                 var somentePrimeiraPagina = new Limites(LIMITES.prazo(), LIMITES.intervalo(), 1, 1);
-                assertThat(jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, somentePrimeiraPagina).estado())
+                assertThat(triagem.avaliar(agenda, CNPJ, iud, vencimento, somentePrimeiraPagina).estado())
                         .isEqualTo(EstadoBusca.LIMITE_ATINGIDO);
 
-                var resultado = jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES);
+                var resultado = triagem.avaliar(agenda, CNPJ, iud, vencimento, LIMITES);
                 assertThat(resultado.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
-                var carteira = resultado.valor().carteira();
-                var busca = resultado.valor().duplicata();
+                var carteira = resultado.valor().fotografia().carteira();
+                var busca = resultado.valor().fotografia().duplicata();
                 var duplicata = busca.duplicatas().itens().getFirst();
+                var avaliacao = resultado.valor().avaliacaoNominal().orElseThrow();
+                assertThat(avaliacao.resultado()).isEqualTo(Resultado.ELEGIVEL);
+                assertThat(avaliacao.motivos()).isEmpty();
+                assertThat(avaliacao.dataReferencia())
+                        .isEqualTo(carteira.fotografia().referenciaEm().atZone(SAO_PAULO).toLocalDate());
                 assertThat(carteira.quantidadeDuplicatas()).isEqualTo(2);
                 assertThat(carteira.valorNominalTotal()).isEqualByComparingTo("300.03");
                 assertThat(carteira.medidas().saldoRemanescente().valor()).isEqualByComparingTo("300.03");
@@ -95,8 +104,13 @@ class FluxoJornadaRdeVerticalTests {
                 assertThat(duplicata.valorFace()).isEqualByComparingTo("100.01");
                 assertThat(duplicata.unidade().valorNominalTotal()).isEqualByComparingTo("300.03");
                 assertThat(duplicata.medidas().principalPago().valor()).isEqualByComparingTo("0.00");
-                assertThat(outro.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES).estado())
-                        .isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                var buscaVazia = triagem.avaliar(agenda, CNPJ, iud, vencimento.plusDays(1), LIMITES);
+                assertThat(buscaVazia.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+                assertThat(buscaVazia.valor().avaliacaoNominal()).isEmpty();
+                assertThat(buscaVazia.valor().fotografia().duplicata().duplicatas().totalRegistros()).isZero();
+                var leituraAlheia = triagemOutroBanco.avaliar(agenda, CNPJ, iud, vencimento, LIMITES);
+                assertThat(leituraAlheia.estado()).isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                assertThat(leituraAlheia.valor()).isNull();
                 exigir404(() -> outroBanco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
 
                 var reciboOptOut = jornada.solicitarOptOut(idOptIn);
@@ -105,8 +119,9 @@ class FluxoJornadaRdeVerticalTests {
                 assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
                 assertThat(jornada.acompanharAgenda(agenda, LIMITES).processamento().estado())
                         .isEqualTo(EstadoProcessamentoAgenda.CONCLUIDO);
-                assertThat(jornada.consultarFotografia(agenda, CNPJ, iud, vencimento, LIMITES).estado())
-                        .isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                var leituraRevogada = triagem.avaliar(agenda, CNPJ, iud, vencimento, LIMITES);
+                assertThat(leituraRevogada.estado()).isEqualTo(EstadoBusca.NAO_ENCONTRADO);
+                assertThat(leituraRevogada.valor()).isNull();
                 exigir404(() -> banco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
             }
         }

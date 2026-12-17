@@ -45,6 +45,23 @@ O intervalo se aplica entre estados pendentes. Uma falha de leitura mantém sua
 classificação tipada. Uma leitura bloqueada ou a perda de correlação encerra a
 composição sem retornar fotografia parcial.
 
+## Triagem nominal por IUD
+
+No Banco DUP, `ServicoElegibilidadeRde` usa somente a leitura
+`ServicoJornadaRde.consultarFotografia`. A chamada recebe o recibo
+da Agenda, o CNPJ completo do Sacador, o IUD conhecido, o vencimento
+opcional e o orçamento da jornada. O caso de uso é interno ao perfil
+`local`. A avaliação usa a referência da fotografia e mantém os
+horários de consulta e todas as medidas nos seus respectivos escopos.
+[Regras e exemplo](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online)
+
+| Retorno | Significado |
+| --- | --- |
+| `ENCONTRADO` com avaliação | Fotografia consultada e IUD avaliado no recorte solicitado. |
+| `ENCONTRADO` sem avaliação | Fotografia consultada com sucesso e busca autorizada sem item para o IUD e o filtro. |
+| `NAO_ENCONTRADO`, `NAO_DISPONIVEL` ou `LIMITE_ATINGIDO` | Estado da jornada preservado, sem fotografia nem avaliação. |
+| `FalhaRegistradora` | Falha tipada propagada. A composição é encerrada antes da avaliação. |
+
 ## Transporte e falhas
 
 Os dois adapters usam a [configuração existente da Signatária](autorizacao-consulta.md#conexão-e-identidade-local).

@@ -35,7 +35,7 @@ A inconsistência de dados prevalece sobre a inelegibilidade. O motor preserva t
 
 ## Datas
 
-Após a consulta, o serviço captura um único instante de avaliação em UTC. Usa `America/Sao_Paulo` para derivar a data comercial de referência, comum a todas as duplicatas da página. Os timestamps técnicos são representados por `Instant`.
+Na consulta legada, o serviço captura um único instante de avaliação em UTC após a leitura. Usa `America/Sao_Paulo` para derivar a data comercial de referência, comum a todas as duplicatas da página. Na triagem RDE, a data comercial deriva da referência histórica da fotografia, no mesmo fuso. Os horários das leituras continuam disponíveis como metadados distintos. Os timestamps técnicos são representados por `Instant`.
 
 ## Execução
 
@@ -43,6 +43,22 @@ No perfil `local`, o Banco DUP disponibiliza `MotorElegibilidade` e `ServicoEleg
 
 A avaliação é transitória e fica disponível somente para uso interno, sem persistência ou endpoint HTTP. O motor é determinístico e recebe a data de referência do serviço.
 
+### Triagem por IUD na Agenda Online
+
+O bean `ServicoElegibilidadeRde` recebe o recibo de uma Agenda, o CNPJ
+completo do Sacador, um IUD conhecido, um filtro opcional de vencimento e
+os limites da jornada. A jornada lê a fotografia sob a autorização
+original. Quando encontra o item, o serviço avalia seu valor de face e seu
+vencimento pelo mesmo motor da 5.1. O resultado informa a data comercial,
+a classificação nominal e os motivos, junto da fotografia consultada.
+As medidas financeiras são preservadas com seus estados e valores de origem.
+
+Por exemplo, uma Carteira com nominal de R$ 300,03 pode conter um IUD de
+R$ 100,01. A triagem aplica as regras aos R$ 100,01 e ao vencimento daquele
+IUD. O resultado descreve a elegibilidade nominal na referência histórica
+e não fornece valor financiável.
+[Contrato de leitura da triagem](adapter-rde-banco-dup.md#triagem-nominal-por-iud)
+
 ## Limitações
 
-Valor nominal não equivale a saldo disponível. O motor não verifica liquidação, ônus ou disponibilidade jurídica. A avaliação não constitui aprovação de crédito e não calcula limites, exposição ou preço, nem formaliza uma operação de crédito. Cada página reflete sua própria consulta, sem snapshot entre páginas.
+Valor nominal não equivale a saldo disponível. O motor não verifica liquidação, ônus ou disponibilidade jurídica. A avaliação não constitui aprovação de crédito e não calcula limites, exposição ou preço, nem formaliza uma operação de crédito. Cada página legada reflete sua própria consulta, sem snapshot entre páginas.

@@ -149,14 +149,17 @@ config:
 flowchart TB
     accTitle: Componentes de financiamento no Banco DUP
     subgraph banco["Banco DUP · financiamento-api"]
-        concentracao["Concentração<br/>nominal"] --> elegibilidade["Elegibilidade"]
+        concentracao["Concentração<br/>nominal"] --> motor["Motor de<br/>elegibilidade"]
         concentracao --> agendas["Histórico<br/>de Agendas"]
+        elegibilidade["Avaliação por<br/>página legada"] --> motor
         elegibilidade --> consulta["Consulta<br/>autorizada"]
         agendas -->|"modelos"| consulta
         consulta --> porta["Porta<br/>GatewayRegistradora"]
         adapter["Adapter HTTP<br/>RestClient"] -.->|"implementa"| porta
         rde["GatewayRdeHttp<br/>RestClient"] -.->|"implementa"| portarde["Porta<br/>GatewayRde"]
         jornada["Serviço da jornada RDE"] --> portarde
+        triagem["Triagem nominal<br/>por IUD"] --> jornada
+        triagem --> motor
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
@@ -170,6 +173,10 @@ mantém falhas tipadas e o isolamento do modelo do Banco. O adapter
 da 5.4.7 pela porta `GatewayRde`. O serviço da 5.4.8 coordena recibos,
 leituras limitadas e a composição da fotografia. [Integração legada](autorizacao-consulta.md) · [Jornada RDE](adapter-rde-banco-dup.md#jornada-do-financiador) ·
 [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
+
+A triagem nominal por IUD combina a leitura autorizada da fotografia com
+o motor de elegibilidade do Banco DUP. A data comercial corresponde à
+referência histórica da Agenda. [Triagem por IUD](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online)
 
 ### Signatária
 

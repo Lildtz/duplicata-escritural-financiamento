@@ -4,9 +4,14 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+
+import static br.com.duplicataescritural.financiamento.concentracao.dominio.DuplicataNominal.normalizarValorNominal;
+import static br.com.duplicataescritural.financiamento.concentracao.dominio.DuplicataNominal.validarCnpj;
 
 public class AnalisadorConcentracaoSacado {
     private static final BigDecimal CEM = BigDecimal.valueOf(100);
@@ -17,9 +22,27 @@ public class AnalisadorConcentracaoSacado {
 
     public ConcentracaoNominal analisar(ConjuntoNominalValidado conjunto) {
         Objects.requireNonNull(conjunto, "Conjunto nominal obrigatório");
+        var resumo = calcular(conjunto.duplicatas(), DuplicataNominal::cnpjSacado, DuplicataNominal::valorNominal);
+        return new ConcentracaoNominal(conjunto.escopo(), resumo.totalNominalConsiderado(), resumo.grupos());
+    }
+
+    /** Calcula a concentração da seleção validada de uma única Carteira RDE. */
+    public ResumoConcentracaoNominal analisarPorIud(List<DuplicataNominalPorIud> selecionadas) {
+        var duplicatas = List.copyOf(selecionadas);
+        var iuds = new HashSet<String>();
+        for (var duplicata : duplicatas) {
+            if (!iuds.add(duplicata.iud())) {
+                throw new IllegalArgumentException("IUD repetido na seleção");
+            }
+        }
+        return calcular(duplicatas, DuplicataNominalPorIud::cnpjSacado, DuplicataNominalPorIud::valorNominal);
+    }
+
+    private static <T> ResumoConcentracaoNominal calcular(List<T> duplicatas, Function<T, String> cnpjSacado,
+            Function<T, BigDecimal> valorNominal) {
         Map<String, TotaisSacado> totaisPorSacado = new HashMap<>();
-        for (var duplicata : conjunto.duplicatas()) {
-            totaisPorSacado.merge(duplicata.cnpjSacado(), new TotaisSacado(duplicata.valorNominal(), 1),
+        for (var duplicata : duplicatas) {
+            totaisPorSacado.merge(cnpjSacado.apply(duplicata), new TotaisSacado(valorNominal.apply(duplicata), 1),
                     TotaisSacado::somar);
         }
 
@@ -35,7 +58,7 @@ public class AnalisadorConcentracaoSacado {
                 .sorted(ORDEM_DOS_GRUPOS)
                 .toList();
 
-        return new ConcentracaoNominal(conjunto.escopo(), totalConsiderado, grupos);
+        return new ResumoConcentracaoNominal(totalConsiderado, grupos);
     }
 
     private record TotaisSacado(BigDecimal valorNominal, int quantidade) {
@@ -49,6 +72,21 @@ public class AnalisadorConcentracaoSacado {
         public ConcentracaoNominal {
             grupos = List.copyOf(grupos);
         }
+    }
+
+    public record DuplicataNominalPorIud(String iud, String cnpjSacado, BigDecimal valorNominal) {
+        public DuplicataNominalPorIud {
+            if (iud == null || !iud.matches("[0-9]{20}")) {
+                throw new IllegalArgumentException("IUD inválido");
+            }
+            Objects.requireNonNull(valorNominal, "Valor nominal obrigatório");
+            validarCnpj(cnpjSacado, "CNPJ do sacado deve estar no formato completo e canônico");
+            valorNominal = normalizarValorNominal(valorNominal);
+        }
+    }
+
+    public record ResumoConcentracaoNominal(BigDecimal totalNominalConsiderado, List<ConcentracaoSacado> grupos) {
+        public ResumoConcentracaoNominal { grupos = List.copyOf(grupos); }
     }
 
     public record ConcentracaoSacado(String cnpjSacado, BigDecimal totalNominal, int quantidadeDuplicatas,

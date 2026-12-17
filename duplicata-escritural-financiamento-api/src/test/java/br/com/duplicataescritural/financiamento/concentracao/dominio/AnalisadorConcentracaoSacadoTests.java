@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import br.com.duplicataescritural.financiamento.concentracao.dominio.AnalisadorConcentracaoSacado.ConcentracaoSacado;
+import br.com.duplicataescritural.financiamento.concentracao.dominio.AnalisadorConcentracaoSacado.DuplicataNominalPorIud;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,6 +104,26 @@ class AnalisadorConcentracaoSacadoTests {
         var resultado = analisar(duplicata(1, SACADOR, SACADO, "1.00"));
 
         assertThatThrownBy(() -> resultado.grupos().clear()).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void usaAMesmaAritmeticaParaSelecaoPorIudEPosicaoHistorica() {
+        var historica = analisar(duplicata(1, SACADOR, SACADO, "1.000"), duplicata(2, SACADOR, FILIAL_DO_SACADO, "31.00"));
+        var porIud = analisador.analisarPorIud(List.of(
+                new DuplicataNominalPorIud("00000000000000000001", SACADO, new BigDecimal("1.000")),
+                new DuplicataNominalPorIud("00000000000000000002", FILIAL_DO_SACADO, new BigDecimal("31.00"))));
+
+        assertThat(porIud.totalNominalConsiderado()).isEqualTo(historica.totalNominalConsiderado());
+        assertThat(porIud.grupos()).isEqualTo(historica.grupos());
+    }
+
+    @Test
+    void rejeitaIudDuplicadoNaSelecaoMesmoComSacadosDistintos() {
+        var iud = "00000000000000000001";
+        var selecionadas = List.of(new DuplicataNominalPorIud(iud, SACADO, BigDecimal.ONE),
+                new DuplicataNominalPorIud(iud, FILIAL_DO_SACADO, BigDecimal.ONE));
+
+        assertThatThrownBy(() -> analisador.analisarPorIud(selecionadas)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private AnalisadorConcentracaoSacado.ConcentracaoNominal analisar(DuplicataNominal... duplicatas) {

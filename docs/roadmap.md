@@ -1100,8 +1100,8 @@ a cobertura da Carteira.
 
 | Incremento | Escopo e estado |
 | --- | --- |
-| 1. Consulta de múltiplos IUDs | Implementada localmente para Code Review. Resolve Agenda, detalhe e resumo uma vez e consulta até 10 IUDs sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
-| 2. Seleção nominal e concentração | Pendente. Aplica elegibilidade e ordenação determinísticas e calcula a participação nominal por Sacado no conjunto selecionado. |
+| 1. Consulta de múltiplos IUDs | Implementada, aprovada em Code Review e registrada em commit local. Reconcilia os itens de até 10 IUDs com o resumo sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
+| 2. Seleção nominal e concentração | Implementada localmente para Code Review. Aplica a elegibilidade da 5.1, ordena por vencimento e IUD e calcula a participação sobre o nominal selecionado por CNPJ completo do Sacado. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
 | 3. Integração vertical e documentação | Pendente. Valida a composição completa pela fronteira HTTP com API e Worker da Signatária e registra o comportamento e as evidências da entrega. |
 
 ## Evoluções previstas

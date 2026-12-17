@@ -2,10 +2,12 @@ package br.com.duplicataescritural.financiamento.elegibilidade.infraestrutura;
 
 import java.time.Clock;
 
+import br.com.duplicataescritural.financiamento.concentracao.dominio.AnalisadorConcentracaoSacado;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoConsultaRecebiveis;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidade;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidadeRde;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.MotorElegibilidade;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,5 +34,10 @@ public class ConfiguracaoElegibilidade {
     @Bean
     ServicoElegibilidadeRde servicoElegibilidadeRde(ServicoJornadaRde jornada, MotorElegibilidade motor) {
         return new ServicoElegibilidadeRde(jornada, motor);
+    }
+
+    @Bean
+    ServicoSelecaoNominalRde servicoSelecaoNominalRde(ServicoJornadaRde jornada, MotorElegibilidade motor) {
+        return new ServicoSelecaoNominalRde(jornada, motor, new AnalisadorConcentracaoSacado());
     }
 }

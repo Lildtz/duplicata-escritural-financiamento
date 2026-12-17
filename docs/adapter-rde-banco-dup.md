@@ -79,8 +79,9 @@ leitura em trânsito continua sujeita aos timeouts HTTP existentes.
 `LIMITE_ATINGIDO` sai sem fotografia. Falhas tipadas, inclusive `404`
 protegido e resposta incompatível, encerram o lote sem resultado parcial.
 
-O estado dos incrementos de seleção nominal, concentração e integração
-vertical está no [roadmap](roadmap.md#seleção-de-carteira-por-iud-na-agenda-online).
+A [seleção nominal por IUD](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
+é consumidora interna da consulta em lote. O [roadmap](roadmap.md#seleção-de-carteira-por-iud-na-agenda-online)
+registra o estado dos incrementos.
 
 ## Triagem nominal por IUD
 

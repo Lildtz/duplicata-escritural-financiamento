@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import br.com.duplicataescritural.financiamento.concentracao.dominio.AnalisadorConcentracaoSacado;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
@@ -13,6 +14,8 @@ import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoS
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Exclusao;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.MotivoExclusao;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.MotorElegibilidade;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.IofCalculado;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.PremissasCustos;
 import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,6 +26,8 @@ import static br.com.duplicataescritural.financiamento.consultarecebiveis.domini
 import static br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Motivo.*;
 import static br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde.*;
 import static br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde.MotivoFinanceiro.*;
+import static br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.EnquadramentoIof.REGIME_GERAL_PJ;
+import static br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.MotivoSemLiquido.TARIFA_DESCONHECIDA;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -184,14 +189,73 @@ class ServicoSimulacaoDescontoRdeTests {
         verifyNoMoreInteractions(jornada);
     }
 
-    private ResultadoSimulacao simular(List<ConsultaIud> lote, VersaoFotografia versao, BigDecimal taxa) {
+    @Test
+    void compoeCustosAPartirDaMesmaLeituraComDataComercialDaFotografia() {
+        var iuds = disponibilizarFotografia(List.of(item(IUD_1, 45, "10000.00", livres("10000.00"))),
+                VersaoFotografia.VERSIONADA);
+        var premissas = new PremissasCustos(REGIME_GERAL_PJ, Optional.empty());
+
+        var busca = servico.simularComCustos(RECIBO, SACADOR, iuds, TAXA, premissas, LIMITES);
+
+        assertThat(busca.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+        assertThat(busca.valor().simulacao()).isInstanceOf(Calculada.class);
+        assertThat(busca.valor().custos()).hasValueSatisfying(custos -> {
+            assertThat(custos.iof()).isInstanceOfSatisfying(IofCalculado.class,
+                    iof -> assertThat(iof.dataAntecipacao()).isEqualTo(DATA_COMERCIAL));
+            assertThat(custos.valorAposIofAntesDeTarifa()).isPresent();
+            assertThat(custos.valorLiquidoEstimado()).isEmpty();
+            assertThat(custos.motivosSemLiquido()).containsExactly(TARIFA_DESCONHECIDA);
+        });
+        verify(jornada).consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES);
+        verifyNoMoreInteractions(jornada);
+    }
+
+    @Test
+    void omiteCustosQuandoADuplicataSelecionadaNaoTemBaseFinanceira() {
+        var iuds = disponibilizarFotografia(List.of(item(IUD_1, 45, "100.00", DESCONHECIDAS)),
+                VersaoFotografia.VERSIONADA);
+        var premissas = new PremissasCustos(REGIME_GERAL_PJ, Optional.of(BigDecimal.ZERO));
+
+        var busca = servico.simularComCustos(RECIBO, SACADOR, iuds, TAXA, premissas, LIMITES);
+
+        assertThat(busca.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+        assertThat(busca.valor().simulacao()).isInstanceOf(Indeterminada.class);
+        assertThat(busca.valor().custos()).isEmpty();
+        verify(jornada).consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES);
+        verifyNoMoreInteractions(jornada);
+    }
+
+    @Test
+    void preservaBuscaSemFotografiaNoFluxoComCustos() {
+        var iuds = List.of(IUD_1);
+        var busca = new Busca<FotografiaConsultadaPorIuds>(EstadoBusca.LIMITE_ATINGIDO, null);
+        when(jornada.consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES)).thenReturn(busca);
+        var premissas = new PremissasCustos(REGIME_GERAL_PJ, Optional.of(BigDecimal.ZERO));
+
+        assertThat(servico.simularComCustos(RECIBO, SACADOR, iuds, TAXA, premissas, LIMITES)).isEqualTo(busca);
+        verify(jornada).consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES);
+        verifyNoMoreInteractions(jornada);
+    }
+
+    @Test
+    void exigePremissasDeCustosAntesDeConsultar() {
+        assertThatNullPointerException()
+                .isThrownBy(() -> servico.simularComCustos(RECIBO, SACADOR, List.of(IUD_1), TAXA, null, LIMITES));
+        verifyNoInteractions(jornada);
+    }
+
+    private List<String> disponibilizarFotografia(List<ConsultaIud> lote, VersaoFotografia versao) {
         var iuds = lote.stream().map(ConsultaIud::iud).toList();
         var fotografia = new Fotografia(REFERENCIA, REFERENCIA.plusSeconds(1), versao);
         var carteira = new ResumoCarteira("agenda", "carteira", SACADOR, 4, 1,
                 new BigDecimal("11000.00"), DESCONHECIDAS, fotografia);
         when(jornada.consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES))
                 .thenReturn(new Busca<>(EstadoBusca.ENCONTRADO, new FotografiaConsultadaPorIuds(carteira, lote)));
+        return iuds;
+    }
 
+    private ResultadoSimulacao simular(List<ConsultaIud> lote, VersaoFotografia versao, BigDecimal taxa) {
+        var iuds = disponibilizarFotografia(lote, versao);
         var resultado = servico.simular(RECIBO, SACADOR, iuds, taxa, LIMITES);
 
         verify(jornada).consultarFotografiaPorIuds(RECIBO, SACADOR, iuds, LIMITES);

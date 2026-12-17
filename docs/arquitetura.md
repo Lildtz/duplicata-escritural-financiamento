@@ -167,6 +167,7 @@ flowchart TB
         simulacao["Simulação de<br/>desconto"] -->|"lote de IUDs"| jornada
         simulacao -->|"fotografia consultada"| selecao
         simulacao --> desconto["Motor de<br/>desconto"]
+        simulacao --> custos["IOF e tarifa<br/>por operação"]
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
@@ -193,6 +194,8 @@ continua vinculada à sua posição validada. [Seleção nominal](elegibilidade-
 A simulação interna de desconto avalia as medidas dos IUDs selecionados
 na mesma fotografia. O motor usa o saldo remanescente comprovado e a data
 comercial da fotografia para calcular o encargo antes de tributos e tarifas.
+A composição com custos usa esse resultado para calcular IOF-Crédito e
+estimar o líquido quando houver tarifa informada e base fiscal suficiente.
 [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
 
 ### Signatária

@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.Busca;
@@ -16,6 +18,9 @@ import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.Gatew
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.VersaoFotografia;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.SelecaoNominal;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.CustosDesconto;
+import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.PremissasCustos;
 import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas;
 import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas.DuplicataParaDesconto;
 import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas.SimulacaoDesconto;
@@ -49,6 +54,20 @@ public final class ServicoSimulacaoDescontoRde {
             case ServicoSelecaoNominalRde.Calculada selecao -> simularSelecao(selecao, fotografia, taxaDescontoMensal);
         };
         return new Busca<>(busca.estado(), resultado);
+    }
+
+    public Busca<ResultadoComCustos> simularComCustos(Recibo recibo, String cnpjSacador, List<String> iuds,
+            BigDecimal taxaDescontoMensal, PremissasCustos premissas, Limites limites) {
+        Objects.requireNonNull(premissas, "Premissas de custos obrigatórias");
+        var busca = simular(recibo, cnpjSacador, iuds, taxaDescontoMensal, limites);
+        if (busca.estado() != EstadoBusca.ENCONTRADO) {
+            return new Busca<>(busca.estado(), null);
+        }
+        var resultado = busca.valor();
+        var custos = resultado instanceof Calculada calculada
+                ? Optional.of(CalculoCustosDesconto.calcular(calculada.desconto(), premissas))
+                : Optional.<CustosDesconto>empty();
+        return new Busca<>(busca.estado(), new ResultadoComCustos(resultado, custos));
     }
 
     private ResultadoSimulacao simularSelecao(ServicoSelecaoNominalRde.Calculada selecao,
@@ -133,6 +152,8 @@ public final class ServicoSimulacaoDescontoRde {
     public sealed interface ResultadoSimulacao permits Calculada, SemItens, Indeterminada, Impedida {
         SelecaoNominal selecao();
     }
+
+    public record ResultadoComCustos(ResultadoSimulacao simulacao, Optional<CustosDesconto> custos) { }
 
     public record Calculada(ServicoSelecaoNominalRde.Calculada selecao, SimulacaoDesconto desconto)
             implements ResultadoSimulacao { }

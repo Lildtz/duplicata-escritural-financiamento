@@ -1,6 +1,6 @@
 # ADR 0012 — Simulação de desconto de duplicatas escriturais
 
-**Status:** Aceito em Architecture Review. O incremento 1 entrega o motor de domínio. O incremento 2 compõe a simulação com a seleção nominal e as evidências da fotografia RDE.
+**Status:** Aceito em Architecture Review. O incremento 1 entrega o motor de desconto. O incremento 2 compõe a simulação RDE. O incremento 3 acrescenta IOF-Crédito e tarifa explícita. A validação vertical completa pertence ao incremento 4.
 
 **Data:** 2026-12-17
 
@@ -75,8 +75,8 @@ entradas e resultados próprios do Banco DUP.
   neste fluxo único, com `A` representando esse valor antecipado. O CET considera
   os fluxos e demais custos aplicáveis no âmbito da Resolução CMN 4.881/2020.
   O motor retorna a taxa de desconto informada, o saldo, o encargo e a antecipação
-  antes de tributos e tarifas. Taxa efetiva, CET, tarifas e IOF ficam fora do
-  cálculo entregue. [Resolução CMN 4.881/2020, arts. 1º e 3º–4º][cmn-4881] ·
+  antes de tributos e tarifas. O motor entrega apenas os valores do desconto.
+  [Resolução CMN 4.881/2020, arts. 1º e 3º–4º][cmn-4881] ·
   [Decreto 6.306/2007, art. 7º, II e § 4º][iof]
 
 Com saldo de R$ 10.000,00 e taxa de 2% a.m., 45 dias corridos resultam em
@@ -111,6 +111,86 @@ o caso de uso de aplicação após sua validação.
 [ADR 0009](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) ·
 [Seleção nominal](../elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
 
+## Decisão complementar do incremento 3 — IOF e tarifas
+
+### Regra fiscal e recorte histórico
+
+O desconto bancário de duplicatas é tratado como IOF-Crédito. O contribuinte
+é o Sacador que toma o crédito. Na operação real, a instituição financeira
+cobra e recolhe o tributo na forma do Decreto 6.306/2007. A base de cálculo
+corresponde ao valor do direito creditório deduzido dos juros antecipados.
+O cálculo usa o prazo de cada IUD e limita a parcela diária a 365 dias.
+[Decreto 6.306/2007, arts. 3º–7º e 10][iof] · [IN RFB 1.969/2020, arts. 2º e 5º–6º][in-iof]
+
+O Decreto 12.466/2025 elevou a diária do crédito para PJ a partir de
+23/05/2025. O Decreto 12.467/2025 ajustou regras cambiais. O Decreto
+12.499/2025 manteve as novas diárias e restabeleceu o adicional de 0,38%
+para o desconto. O Decreto Legislativo 176/2025 sustou esses atos em
+27/06/2025. A decisão cautelar conjunta de 16/07/2025 nas ADIs 7827 e 7839 e
+na ADC 96 restabeleceu a eficácia do Decreto 12.499, com ressalva para
+risco sacado. O esclarecimento de 18/07 afastou a aplicação da majoração
+durante a suspensão.
+[Decreto 12.466/2025][iof-maio] · [Decreto 12.467/2025][iof-cambio] ·
+[Decreto 12.499/2025][iof-junho] · [Decreto Legislativo 176/2025][iof-sustacao] ·
+[STF, ADI 7827][stf-iof] · [Receita Federal, orientação de julho de 2025][rfb-iof]
+
+A primeira data de antecipação suportada é **17/07/2025**, o primeiro dia
+civil completo após a decisão de 16/07. Esse corte é uma escolha do Banco DUP.
+Datas anteriores retornam `VIGENCIA_FISCAL_FORA_DO_RECORTE`. A regra aplicada
+tem o identificador `DESCONTO_PJ_DECRETO_12499_2025`. A data fiscal é a data
+de antecipação da simulação, que no fluxo RDE corresponde à data comercial
+da referência da fotografia. As fontes normativas e judiciais foram revisadas
+em **17/12/2026**. Os resultados para datas futuras projetam a regra revisada.
+A vigência na data da operação exige confirmação normativa.
+
+### Base, enquadramento e arredondamento
+
+- **Base por IUD.** Consumir o valor antecipado antes de tributos e tarifas
+  produzido pelo motor de desconto. No cenário de liquidação parcial, o saldo
+  comprovado representa o principal integral do direito remanescente
+  hipoteticamente negociado. A base da operação é a soma dessas antecipações.
+- **Alíquotas.** A regra geral para PJ usa 0,0082% ao dia e adicional de 0,38%.
+  Para optante pelo Simples Nacional, inclusive MEI, a diária é 0,00274%
+  quando o valor da operação for igual ou inferior a R$ 30.000,00 e o
+  enquadramento estiver comprovado. O art. 45, II, prevê documentação na
+  operação real. O simulador recebe o enquadramento como premissa explícita.
+  O Banco DUP afere o limite uma vez sobre a base total do lote do mesmo
+  Sacador e desembolso. Acima do limite, a diária geral vale para todo o lote
+  quando a operação pertence ao universo suportado de PJ no regime geral ou
+  no Simples Nacional. Se a única dúvida for a opção pelo Simples, o cálculo
+  acima do limite segue pela diária geral e, dentro do limite, retorna
+  `OPCAO_PELO_SIMPLES_DESCONHECIDA`. Enquadramento completamente desconhecido
+  ou sabidamente fora desse recorte torna o IOF indeterminado em qualquer
+  valor, com motivo explícito e sem líquido estimado. [Decreto 6.306/2007,
+  art. 7º, II, VI e § 15, e art. 45, II][iof] · [LC 123/2006, art. 13, § 1º, I][simples]
+- **IOF por operação.** Somar `baseIud × alíquotaDiária × min(diasCorridos, 365)`
+  em precisão decimal. Calcular o adicional sobre a base total. Arredondar
+  cada componente consolidado uma vez em centavos com `HALF_UP` e somar os
+  dois valores. Esse arredondamento é uma convenção do Banco DUP para a
+  simulação. As contribuições diárias preservam o vencimento de cada IUD.
+  A saída apresenta os componentes por operação, com rateio por IUD fora
+  deste incremento.
+
+### Tarifa e resultado
+
+A tarifa é uma premissa explícita da operação, em BRL com centavos exatos,
+deduzida na liberação. Tarifa desconhecida permite informar o valor após
+IOF e antes de tarifa, quando houver IOF calculável. Tarifa zero declarada
+permite estimar o líquido nas mesmas condições. O líquido estimado exige
+IOF calculado, tarifa informada e resultado positivo. Impedimentos saem com
+motivo explícito. O encargo do desconto, o IOF e a tarifa afetam a liberação
+ao Sacador. O saldo remanescente a vencer do Sacado permanece o montante do
+direito creditório no cenário. [Resolução CMN 3.919/2010, arts. 1º e 15][tarifas-bcb]
+
+A simulação com custos compõe o resultado do motor existente em Java, sem
+reler a fotografia. Com antecipação de R$ 9.700,00, 45 dias e PJ no regime
+geral, o IOF diário é R$ 35,79, o adicional é R$ 36,86 e uma tarifa de R$ 10,00
+resulta em líquido estimado de R$ 9.617,35. Cobrança, recolhimento, IOF
+complementar e regimes especiais pertencem a outros casos de uso. O CET
+regulatório depende dos fluxos e das premissas aplicáveis à oferta, incluindo
+o prazo de 30 dias e o limite pactuado para desconto conforme o art. 6º.
+[Resolução CMN 4.881/2020, arts. 1º e 3º–7º][cmn-4881-cet]
+
 [bcb-339]: https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=339&tipo=Resolu%C3%A7%C3%A3o+BCB
 [lei-5474]: https://www.planalto.gov.br/ccivil_03/leis/l5474.htm
 [bcb-3050]: https://aprendervalor.bcb.gov.br/content/estabilidadefinanceira/Leiaute_de_documentos/scrdoc3050/Instrucoes_de_preenchimento_Documento_3050.pdf#page=14
@@ -119,3 +199,13 @@ o caso de uso de aplicação após sua validação.
 [itau]: https://banklineplus.itau.com.br/V1/EMP/PDF/CondicoesGeraisDescontoeAntecipacao_26082015.pdf#page=3
 [cmn-4881]: https://www.bcb.gov.br/content/estabilidadefinanceira/especialnor/Resolu%C3%A7%C3%A3o4881.pdf#page=1
 [iof]: https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306compilado.htm
+[in-iof]: https://normas.receita.fazenda.gov.br/sijut2consulta/link.action?idAto=111336
+[iof-maio]: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/decreto/d12466impressao.htm
+[iof-cambio]: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/decreto/d12467impressao.htm
+[iof-junho]: https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/decreto/d12499.htm
+[iof-sustacao]: https://www.planalto.gov.br/ccivil_03/dlg/dlg176-2025-cn.htm
+[stf-iof]: https://portal.stf.jus.br/processos/detalhe.asp?incidente=7280244
+[rfb-iof]: https://www.gov.br/fazenda/pt-br/canais_atendimento/imprensa/notas-a-imprensa/2025/julho/receita-federal-do-brasil-explica-como-ficam-os-pagamentos-do-iof-diante-do-novo-entendimento/
+[simples]: https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp123.htm
+[tarifas-bcb]: https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=3919&tipo=RESOLU%C3%87%C3%83O
+[cmn-4881-cet]: https://www.bcb.gov.br/content/estabilidadefinanceira/especialnor/Resolu%C3%A7%C3%A3o4881.pdf#page=2

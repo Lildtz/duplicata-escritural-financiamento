@@ -1161,7 +1161,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 | --- | --- | --- |
 | 1. Motor de desconto comercial simples | Cálculo determinístico por IUD, taxa mensal prefixada, dias corridos divididos por 30 e totais em centavos. | Implementado com Code Review aprovado. |
 | 2. Composição RDE | Uma leitura em lote, seleção nominal, evidências financeiras por IUD e resultado de desconto antes de tributos e tarifas. | Implementado com Code Review aprovado. |
-| 3. IOF e tarifas | Incremento independente para cálculo do IOF-Crédito por operação e tarifas explícitas no cenário. Inclui a decisão complementar do ADR 0012 sobre vigência fiscal, base, alíquotas, arredondamento e CET. | Architecture Review aprovada. Implementação planejada. |
+| 3. IOF e tarifas | IOF-Crédito por operação, tarifa explícita e líquido estimado quando as premissas forem suficientes. A decisão complementar do ADR 0012 registra o recorte fiscal e as condições para um caso futuro de CET. | Em Code Review. |
 | 4. Integração vertical e consolidação documental | Verificação da simulação completa pela fronteira RDE, incluindo valores monetários exatos, e consolidação da documentação da entrega. | Planejado. |
 
 [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·

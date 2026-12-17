@@ -1151,7 +1151,9 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Ingestão de agendas por arquivos e enumeração online da Carteira condicionadas a contratos que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Simulação financeira.
+- Simulação financeira. O incremento 1 implementa o motor de desconto comercial
+  simples e seus testes unitários. A composição com a seleção nominal RDE está
+  planejada. [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
 - Precificação e limites.
 - Ciclo de vida das operações.
 - Tratamento de concorrência e idempotência.

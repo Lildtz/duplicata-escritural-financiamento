@@ -80,8 +80,9 @@ leitura em trânsito continua sujeita aos timeouts HTTP existentes.
 protegido e resposta incompatível, encerram o lote sem resultado parcial.
 
 A [seleção nominal por IUD](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
-é consumidora interna da consulta em lote. O [roadmap](roadmap.md#seleção-de-carteira-por-iud-na-agenda-online)
-registra o estado dos incrementos.
+é consumidora interna da consulta em lote. A efetivação do Opt-out entre
+dois GETs por IUD bloqueia a leitura seguinte com `RECURSO_NAO_ENCONTRADO`
+e encerra a seleção sem resultado parcial. [Evidência vertical](roadmap.md#seleção-de-carteira-por-iud-na-agenda-online)
 
 ## Triagem nominal por IUD
 

@@ -1100,9 +1100,32 @@ a cobertura da Carteira.
 
 | Incremento | Escopo e estado |
 | --- | --- |
-| 1. Consulta de múltiplos IUDs | Implementada, aprovada em Code Review e registrada em commit local. Reconcilia os itens de até 10 IUDs com o resumo sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
-| 2. Seleção nominal e concentração | Implementada localmente para Code Review. Aplica a elegibilidade da 5.1, ordena por vencimento e IUD e calcula a participação sobre o nominal selecionado por CNPJ completo do Sacado. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
-| 3. Integração vertical e documentação | Pendente. Valida a composição completa pela fronteira HTTP com API e Worker da Signatária e registra o comportamento e as evidências da entrega. |
+| 1. Consulta de múltiplos IUDs | Aprovada em Code Review e registrada no commit local `4d63d53`. Reconcilia até 10 IUDs com o resumo sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
+| 2. Seleção nominal e concentração | Aprovada em Code Review e registrada no commit local `9424ec4`. Aplica a elegibilidade da 5.1, ordena por vencimento e IUD e calcula a concentração no nominal selecionado por CNPJ completo do Sacado. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
+| 3. Integração vertical e documentação | Aprovada em Code Review após validação local. Exercita a seleção pelo contrato HTTP e atualiza o [diagrama de componentes](arquitetura.md#banco-dup). |
+
+**Evidências dos incrementos 1 e 2.** A verificação inicial da consulta
+em lote passou em 74 testes focados. A revisão da reconciliação nominal
+passou em 24 casos da consulta em lote. A seleção nominal passou em 158
+testes focados, incluindo as regressões da jornada RDE, da elegibilidade
+e da concentração histórica.
+
+**Integração vertical.** O cenário `FluxoJornadaRdeVerticalTests` passou
+com a API e o Worker da Signatária e PostgreSQL descartável. A fotografia
+contém três duplicatas, com nominal de R$ 600,06. Dos três IUDs
+solicitados, dois foram encontrados e selecionados por vencimento, com
+nominal de R$ 400,04 e participações de 75% e 25% por Sacado. O IUD
+ausente recebe motivo explícito. A duplicata de R$ 200,02 fora da lista
+fica fora do denominador. Em nova seleção, o primeiro GET por IUD retorna
+`200`, o Worker efetiva o Opt-out e o segundo GET retorna `404`. O lote
+encerra com falha tipada, sem seleção parcial e sem emitir o terceiro GET.
+
+**Wiki.** A atualização de **Arquitetura** deve refletir os componentes e
+suas dependências. **Capacidades e contratos** deve registrar a seleção por
+lista explícita, o denominador e o bloqueio entre leituras. **Estado e
+roadmap** deve apontar para o estado da entrega e a evidência vertical.
+A atualização dessas páginas está pendente de integração à `main` e
+autorização de publicação.
 
 ## Evoluções previstas
 

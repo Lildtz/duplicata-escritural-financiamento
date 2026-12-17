@@ -59,6 +59,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.6.4 | Consultas HTTP locais da Carteira | Integrada pelo PR #18 em `67f41b0`. Subconjunto HTTP local dos §§ 8.2.4–8.2.5, com ADR 0009 |
 | 5.4.7   | Adapter RDE do Banco DUP | Integrada pelo PR #20 em `699467b`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 | 5.4.8   | Integração vertical RDE | Integrada pelo PR #22 em `913a4ce`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
+| Após 5.4 | Triagem nominal por IUD na Agenda Online | Integrada pelo PR #44 em `eadf6cc`. CI pós-merge aprovada e publicação no GHCR concluída |
 
 ---
 
@@ -1057,17 +1058,38 @@ da Wiki está preparada em candidata local. [Encerramento do ADR](adr/0011-reapr
 
 ## Triagem nominal por IUD na Agenda Online
 
-**Estado:** Architecture Review aprovada. Implementada na branch
-`feat/elegibilidade-rde`, em revisão local de código.
+**Integração.** Architecture Review e Code Review aprovadas. O
+[PR #44](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/44)
+foi integrado à `main` no
+[merge `eadf6ccfa18a441efcbd125742ccdeb2046517c0`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/eadf6ccfa18a441efcbd125742ccdeb2046517c0).
 
-O Banco DUP usa a jornada RDE para consultar um IUD conhecido e aplica o
-motor experimental da 5.1 na data comercial da fotografia. A triagem
-preserva as evidências e as falhas tipadas da jornada. O recorte cobre uma
-Duplicata por chamada. No teste vertical, a fixture obtém o IUD após a
-Escrituração e o fornece como entrada da triagem. Seleção de carteira e
-simulação financeira seguem como evoluções do domínio.
+**Comportamento e limites.** No perfil `local`, o Banco DUP consulta um
+IUD conhecido pela jornada RDE e aplica o motor experimental da 5.1 ao
+valor nominal e ao vencimento do item, na data comercial da fotografia.
+A Signatária revalida o Opt-in original nas leituras protegidas. O serviço
+preserva os estados das medidas financeiras e as falhas tipadas. O resultado
+é histórico e se limita a uma Duplicata por chamada. Disponibilidade jurídica,
+valor financiável e aprovação de crédito exigem decisões e evidências próprias.
+Enumeração da Carteira, seleção de carteira e simulação financeira permanecem
+fora da capacidade entregue.
 [Triagem por IUD](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online) ·
 [Contrato de leitura](adapter-rde-banco-dup.md#triagem-nominal-por-iud)
+
+**Validação local.** A compilação do Banco DUP e 292 testes focados passaram,
+incluindo 16 casos da triagem, a regressão dos chamadores existentes e o
+cenário vertical com API e Worker da Signatária e PostgreSQL descartável.
+A fixture fornece o IUD após a Escrituração. O cenário verifica o item de
+R$ 100,01 em uma Carteira de R$ 300,03, a busca autorizada sem item e o
+bloqueio para outro Financiador e após Opt-out.
+
+**CI e publicação.** O check obrigatório **Build e testes** passou na
+revisão `7cc943289b63c6129c45e9aaaf1b818a62986efa`. A CI pós-merge passou
+em `eadf6ccfa18a441efcbd125742ccdeb2046517c0`. A publicação no GHCR foi
+concluída para esse merge. O deployment remoto permanece postergado.
+
+**Wiki.** A atualização de **Arquitetura**, **Capacidades e contratos** e
+**Estado e roadmap** foi preparada sobre a revisão
+`431325e437211221c4ce3753044f0733e5a539b4` da Wiki e aguarda publicação autorizada.
 
 ## Evoluções previstas
 

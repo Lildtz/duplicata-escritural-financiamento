@@ -149,8 +149,9 @@ config:
 flowchart TB
     accTitle: Componentes de financiamento no Banco DUP
     subgraph banco["Banco DUP · financiamento-api"]
-        concentracao["Concentração<br/>nominal"] --> motor["Motor de<br/>elegibilidade"]
+        concentracao["Concentração<br/>nominal histórica"] --> motor["Motor de<br/>elegibilidade"]
         concentracao --> agendas["Histórico<br/>de Agendas"]
+        concentracao --> analisador["Analisador de<br/>concentração por Sacado"]
         elegibilidade["Avaliação por<br/>página legada"] --> motor
         elegibilidade --> consulta["Consulta<br/>autorizada"]
         agendas -->|"modelos"| consulta
@@ -160,6 +161,9 @@ flowchart TB
         jornada["Serviço da jornada RDE"] --> portarde
         triagem["Triagem nominal<br/>por IUD"] --> jornada
         triagem --> motor
+        selecao["Seleção nominal<br/>por IUDs"] -->|"lote de IUDs"| jornada
+        selecao --> motor
+        selecao --> analisador
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
@@ -177,6 +181,11 @@ leituras limitadas e a composição da fotografia. [Integração legada](autoriz
 A triagem nominal por IUD combina a leitura autorizada da fotografia com
 o motor de elegibilidade do Banco DUP. A data comercial corresponde à
 referência histórica da Agenda. [Triagem por IUD](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online)
+
+A seleção nominal por IUDs usa a consulta em lote da jornada RDE e aplica
+o mesmo motor à fotografia autorizada. O analisador calcula a concentração
+sobre o nominal selecionado. A análise histórica usa o mesmo cálculo e
+continua vinculada à sua posição validada. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
 
 ### Signatária
 

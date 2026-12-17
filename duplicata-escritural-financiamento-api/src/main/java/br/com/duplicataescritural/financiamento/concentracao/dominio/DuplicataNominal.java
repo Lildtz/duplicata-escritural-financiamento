@@ -14,17 +14,21 @@ public record DuplicataNominal(UUID idDuplicata, String cnpjSacador, String cnpj
         Objects.requireNonNull(valorNominal, "Valor nominal obrigatório");
         validarCnpj(cnpjSacador, "CNPJ do sacador deve estar no formato completo e canônico");
         validarCnpj(cnpjSacado, "CNPJ do sacado deve estar no formato completo e canônico");
+        valorNominal = normalizarValorNominal(valorNominal);
+    }
+
+    static BigDecimal normalizarValorNominal(BigDecimal valorNominal) {
         if (valorNominal.signum() <= 0) {
             throw new IllegalArgumentException("Valor nominal deve ser positivo");
         }
         try {
-            valorNominal = valorNominal.setScale(2, RoundingMode.UNNECESSARY);
+            return valorNominal.setScale(2, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException falha) {
             throw new IllegalArgumentException("Valor nominal deve ser representável em centavos", falha);
         }
     }
 
-    private static void validarCnpj(String cnpj, String mensagem) {
+    static void validarCnpj(String cnpj, String mensagem) {
         if (cnpj == null || !CNPJ_COMPLETO.matcher(cnpj).matches()) {
             throw new IllegalArgumentException(mensagem);
         }

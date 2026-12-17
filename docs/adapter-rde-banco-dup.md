@@ -45,6 +45,45 @@ O intervalo se aplica entre estados pendentes. Uma falha de leitura mantém sua
 classificação tipada. Uma leitura bloqueada ou a perda de correlação encerra a
 composição sem retornar fotografia parcial.
 
+### Consulta de múltiplos IUDs
+
+`ServicoJornadaRde.consultarFotografiaPorIuds` recebe o recibo da Agenda,
+o CNPJ completo do Sacador, os IUDs explícitos e os limites da jornada.
+O lote aceita de 1 a 10 IUDs distintos de 20 dígitos ASCII, conforme o
+formato local. Lotes inválidos retornam `PARAMETROS_INVALIDOS` antes de
+qualquer consulta. O teto inicial limita a operação a dez leituras de
+duplicata, uma por IUD, e uma de resumo. Cada leitura financeira pode percorrer
+a fotografia sob autorização. O teto limita esse custo no piloto local
+e deve ser revisto com dados de latência e tamanho das Carteiras.
+
+A jornada localiza a Agenda pelo recibo e lê seu detalhe e o resumo uma vez.
+Consulta cada IUD em sequência, na primeira página e sem filtro de
+vencimento. Cada resposta deve ter a versão e a referência do resumo.
+Itens encontrados devem corresponder ao IUD solicitado e a quantidade
+encontrada deve caber na contagem da Carteira. A soma exata dos valores
+de face encontrados deve ser menor ou igual ao nominal total do resumo.
+Quando a quantidade encontrada coincide com a contagem da Carteira, a
+soma deve ser igual ao total. A comparação usa `BigDecimal.compareTo`,
+sem arredondamento, e divergências geram `RESPOSTA_INCOMPATIVEL`.
+A Signatária revalida o Opt-in original em cada leitura protegida.
+
+O retorno `ENCONTRADO` inclui o resumo e uma resposta por IUD, na ordem
+de entrada. A busca vazia autorizada representa ausência na fotografia.
+Cada resposta conserva seu metadado de consulta. A lista cobre os IUDs
+informados. Um único orçamento conta todas as leituras, inclusive cada
+página percorrida na listagem. A última leitura pode consumir a última
+consulta disponível, desde que a composição termine antes do prazo.
+O prazo monotônico impede iniciar novas leituras quando esgotado e descarta
+o resultado se a chamada síncrona terminar no limite ou depois dele. Uma
+leitura em trânsito continua sujeita aos timeouts HTTP existentes.
+`LIMITE_ATINGIDO` sai sem fotografia. Falhas tipadas, inclusive `404`
+protegido e resposta incompatível, encerram o lote sem resultado parcial.
+
+A [seleção nominal por IUD](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
+é consumidora interna da consulta em lote. A efetivação do Opt-out entre
+dois GETs por IUD bloqueia a leitura seguinte com `RECURSO_NAO_ENCONTRADO`
+e encerra a seleção sem resultado parcial. [Evidência vertical](roadmap.md#seleção-de-carteira-por-iud-na-agenda-online)
+
 ## Triagem nominal por IUD
 
 No Banco DUP, `ServicoElegibilidadeRde` usa somente a leitura

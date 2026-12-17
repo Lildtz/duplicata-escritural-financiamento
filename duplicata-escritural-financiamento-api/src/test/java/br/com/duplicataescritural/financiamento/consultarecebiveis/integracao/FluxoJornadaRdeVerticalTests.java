@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.financiamento.consultarecebiveis.integracao;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -7,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,13 +18,26 @@ import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.Ser
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoElegibilidadeRde;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Calculada;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Exclusao;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.MotivoExclusao;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.SelecaoNominal;
+import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Selecionada;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Resultado;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.restclient.RestClientCustomizer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -40,6 +55,7 @@ class FluxoJornadaRdeVerticalTests {
     private static final UUID FINANCIADOR_RDE = UUID.randomUUID();
     private static final String CNPJ_FINANCIADOR = OUTRO_CNPJ;
     private static final String CODIGO_AUTORIZACAO = "JORNADA-RDE";
+    private static final String IUD_AUSENTE = "00000000000000000000";
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final Limites LIMITES = new Limites(Duration.ofSeconds(20), Duration.ofMillis(100), 60, 1);
 
@@ -52,12 +68,18 @@ class FluxoJornadaRdeVerticalTests {
         var dataAutorizacao = LocalDate.now(ZoneOffset.UTC).minusDays(1);
         try (var otlp = new ReceptorOtlp(); var signataria = new SignatariaReal(temporario.resolve("signataria-rde.log"))) {
             signataria.iniciar(POSTGRES, otlp.endpoint());
-            var primeira = escriturar(signataria, "DUP-RDE-1", new BigDecimal("100.01"), vencimento);
-            var segunda = escriturar(signataria, "DUP-RDE-2", new BigDecimal("200.02"), vencimento);
+            var primeira = escriturar(signataria, "DUP-RDE-1", OUTRO_CNPJ, new BigDecimal("100.01"), vencimento);
+            var segunda = escriturar(signataria, "DUP-RDE-2", OUTRO_CNPJ, new BigDecimal("200.02"), vencimento);
+            var terceira = escriturar(signataria, "DUP-RDE-3", CNPJ_SEM_TITULOS, new BigDecimal("300.03"),
+                    vencimento.minusDays(1));
             var iud = signataria.iudDaFixture(POSTGRES, primeira.id());
+            var iudForaDaLista = signataria.iudDaFixture(POSTGRES, segunda.id());
+            var iudTerceira = signataria.iudDaFixture(POSTGRES, terceira.id());
             signataria.reiniciar(POSTGRES, otlp.endpoint(), identidadesRde(),
-                    configuracaoRde(hoje, dataAutorizacao, primeira, segunda));
-            try (var banco = banco(signataria.url, TOKEN_FINANCIADOR); var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
+                    configuracaoRde(hoje, dataAutorizacao, List.of(primeira, segunda, terceira)));
+            var leituras = new LeiturasPorIud();
+            try (var banco = banco(signataria.url, TOKEN_FINANCIADOR, leituras);
+                    var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
                 var jornada = banco.getBean(ServicoJornadaRde.class);
                 var outro = outroBanco.getBean(ServicoJornadaRde.class);
                 var triagem = banco.getBean(ServicoElegibilidadeRde.class);
@@ -94,9 +116,9 @@ class FluxoJornadaRdeVerticalTests {
                 assertThat(avaliacao.motivos()).isEmpty();
                 assertThat(avaliacao.dataReferencia())
                         .isEqualTo(carteira.fotografia().referenciaEm().atZone(SAO_PAULO).toLocalDate());
-                assertThat(carteira.quantidadeDuplicatas()).isEqualTo(2);
-                assertThat(carteira.valorNominalTotal()).isEqualByComparingTo("300.03");
-                assertThat(carteira.medidas().saldoRemanescente().valor()).isEqualByComparingTo("300.03");
+                assertThat(carteira.quantidadeDuplicatas()).isEqualTo(3);
+                assertThat(carteira.valorNominalTotal()).isEqualByComparingTo("600.06");
+                assertThat(carteira.medidas().saldoRemanescente().valor()).isEqualByComparingTo("600.06");
                 assertThat(carteira.medidas().principalComprometido()).isEqualTo(new Medida(EstadoMedida.DESCONHECIDO, null));
                 assertThat(carteira.fotografia().versao()).isEqualTo(VersaoFotografia.VERSIONADA);
                 assertThat(busca.fotografia().referenciaEm()).isEqualTo(carteira.fotografia().referenciaEm());
@@ -113,10 +135,19 @@ class FluxoJornadaRdeVerticalTests {
                 assertThat(leituraAlheia.valor()).isNull();
                 exigir404(() -> outroBanco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
 
-                var reciboOptOut = jornada.solicitarOptOut(idOptIn);
-                var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
-                assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
-                assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
+                var selecao = banco.getBean(ServicoSelecaoNominalRde.class);
+                var iuds = List.of(iud, iudTerceira, IUD_AUSENTE);
+                verificarSelecao(selecao.selecionar(agenda, CNPJ, iuds, LIMITES), carteira, iuds, iudForaDaLista);
+
+                leituras.revogarAntesDaSegunda(() -> {
+                    var reciboOptOut = jornada.solicitarOptOut(idOptIn);
+                    var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
+                    assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
+                    assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
+                });
+                exigir404(() -> selecao.selecionar(agenda, CNPJ, iuds, LIMITES));
+                assertThat(leituras.respostas).containsExactly(200, 404);
+
                 assertThat(jornada.acompanharAgenda(agenda, LIMITES).processamento().estado())
                         .isEqualTo(EstadoProcessamentoAgenda.CONCLUIDO);
                 var leituraRevogada = triagem.avaliar(agenda, CNPJ, iud, vencimento, LIMITES);
@@ -125,6 +156,32 @@ class FluxoJornadaRdeVerticalTests {
                 exigir404(() -> banco.getBean(GatewayRde.class).consultarCarteira(carteira.idAgenda(), carteira.idCarteira()));
             }
         }
+    }
+
+    private static void verificarSelecao(Busca<SelecaoNominal> busca, ResumoCarteira carteira,
+            List<String> iuds, String iudForaDaLista) {
+        assertThat(busca.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
+        assertThat(busca.valor()).isInstanceOfSatisfying(Calculada.class, resultado -> {
+            assertThat(resultado.escopo().idCarteira()).isEqualTo(carteira.idCarteira());
+            assertThat(resultado.escopo().referenciaEm()).isEqualTo(carteira.fotografia().referenciaEm());
+            assertThat(resultado.escopo().iudsSolicitados()).containsExactlyElementsOf(iuds.stream().sorted().toList())
+                    .doesNotContain(iudForaDaLista);
+            assertThat(resultado.escopo().quantidadeEncontrada()).isEqualTo(2);
+            assertThat(resultado.escopo().quantidadeNaCarteira()).isEqualTo(3);
+            assertThat(resultado.selecionadas()).extracting(Selecionada::iud).containsExactly(iuds.get(1), iuds.getFirst());
+            assertThat(resultado.exclusoes()).containsExactly(
+                    new Exclusao(IUD_AUSENTE, MotivoExclusao.AUSENTE_NA_FOTOGRAFIA, List.of()));
+            assertThat(resultado.concentracao().totalNominalConsiderado()).isEqualByComparingTo("400.04");
+            assertThat(resultado.concentracao().grupos()).satisfiesExactly(grupo -> {
+                assertThat(grupo.cnpjSacado()).isEqualTo(CNPJ_SEM_TITULOS);
+                assertThat(grupo.totalNominal()).isEqualByComparingTo("300.03");
+                assertThat(grupo.participacaoPercentual()).isEqualByComparingTo("75.00");
+            }, grupo -> {
+                assertThat(grupo.cnpjSacado()).isEqualTo(OUTRO_CNPJ);
+                assertThat(grupo.totalNominal()).isEqualByComparingTo("100.01");
+                assertThat(grupo.participacaoPercentual()).isEqualByComparingTo("25.00");
+            });
+        });
     }
 
     private static Recibo agendaConcluida(ServicoJornadaRde jornada, SolicitacaoAgenda solicitacao) {
@@ -155,16 +212,16 @@ class FluxoJornadaRdeVerticalTests {
         });
     }
 
-    private static Escriturada escriturar(SignatariaReal signataria, String numero, BigDecimal valor,
+    private static Escriturada escriturar(SignatariaReal signataria, String numero, String cnpjSacado, BigDecimal valor,
             LocalDate vencimento) throws Exception {
         var entrada = signataria.json.readTree("""
-                {"sacado":{"cnpj":"11222333000181","nome":"Sacado fictício",
+                {"sacado":{"cnpj":"%s","nome":"Sacado fictício",
                   "domicilio":{"logradouro":"Rua Teste","numero":"1","bairro":"Centro","cep":"01001000",
                     "municipioIbge":"3550308","uf":"SP"}},
                  "tipoDuplicata":"MERCANTIL","numeroDuplicata":"%s","numeroFatura":"FAT-%s","numeroParcela":1,
                  "dataFaturamento":"2024-01-10","dataVencimento":"%s","valorFatura":%s,"valorDuplicata":%s,
                  "documentoFiscal":{"tipo":"NFE","numero":"123","serie":"1"}}
-                """.formatted(numero, numero, vencimento, valor, valor));
+                """.formatted(cnpjSacado, numero, numero, vencimento, valor, valor));
         var recebido = signataria.enviar(TOKEN_SACADOR, "POST", "/api/v1/escrituracoes/manuais", entrada, "emissao-" + numero);
         assertThat(recebido.statusCode()).isEqualTo(202);
         var caminho = recebido.headers().firstValue("Location").orElseThrow();
@@ -187,7 +244,7 @@ class FluxoJornadaRdeVerticalTests {
     }
 
     private static Map<String, Object> configuracaoRde(LocalDate hoje, LocalDate autorizacao,
-            Escriturada primeira, Escriturada segunda) {
+            List<Escriturada> duplicatas) {
         return Map.of(
                 "signataria.opt-in.anuencias", List.of(Map.of(
                         "financiador-id", FINANCIADOR_RDE, "financiador-cnpj", CNPJ_FINANCIADOR,
@@ -201,7 +258,7 @@ class FluxoJornadaRdeVerticalTests {
                 "signataria.agenda.processamento.polling", "100ms",
                 "signataria.disponibilidade", Map.of(
                         "origem", "CATALOGO_LOCAL_TESTE", "versao", "1", "origem-escrituracao", "SIGNATARIA_LOCAL",
-                        "evidencias", List.of(evidencia(primeira), evidencia(segunda))));
+                        "evidencias", duplicatas.stream().map(FluxoJornadaRdeVerticalTests::evidencia).toList()));
     }
 
     private static Map<String, Object> evidencia(Escriturada duplicata) {
@@ -219,12 +276,42 @@ class FluxoJornadaRdeVerticalTests {
                         "pago-acumulado", Map.of("moeda", "BRL", "base", "PRINCIPAL_PAGO", "quantia", new BigDecimal("0.00")))));
     }
 
-    private static ConfigurableApplicationContext banco(String url, String token) {
+    private static ConfigurableApplicationContext banco(String url, String token, ClientHttpRequestInterceptor... interceptores) {
         return new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE).profiles("local")
-                .initializers(ctx -> ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical-rde",
-                        Map.of("SIGNATARIA_URL_BASE", url, "SIGNATARIA_TOKEN", token,
-                                "management.opentelemetry.tracing.export.otlp.enabled", false))))
+                .initializers((GenericApplicationContext ctx) -> {
+                    ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical-rde",
+                            Map.of("SIGNATARIA_URL_BASE", url, "SIGNATARIA_TOKEN", token,
+                                    "management.opentelemetry.tracing.export.otlp.enabled", false)));
+                    ctx.registerBean(RestClientCustomizer.class,
+                            () -> builder -> builder.requestInterceptors(lista -> lista.addAll(List.of(interceptores))));
+                })
                 .properties("spring.main.banner-mode=off", "logging.level.root=ERROR").run();
+    }
+
+    private static final class LeiturasPorIud implements ClientHttpRequestInterceptor {
+        private final List<Integer> respostas = new ArrayList<>();
+        private Runnable revogar;
+
+        private void revogarAntesDaSegunda(Runnable revogar) {
+            this.revogar = revogar;
+        }
+
+        @Override
+        public ClientHttpResponse intercept(HttpRequest requisicao, byte[] corpo, ClientHttpRequestExecution execucao)
+                throws IOException {
+            var caminho = requisicao.getURI().getPath();
+            if (revogar == null || requisicao.getMethod() != HttpMethod.GET
+                    || !caminho.startsWith("/agnd/v1/agenda/") || !caminho.endsWith("/duplicatas")) {
+                return execucao.execute(requisicao, corpo);
+            }
+            if (respostas.size() == 1) {
+                assertThat(respostas).containsExactly(200);
+                revogar.run();
+            }
+            var resposta = execucao.execute(requisicao, corpo);
+            respostas.add(resposta.getStatusCode().value());
+            return resposta;
+        }
     }
 
     private record Escriturada(UUID id, Instant emitidaEm, BigDecimal valor) { }

@@ -59,6 +59,31 @@ IUD. O resultado descreve a elegibilidade nominal na referência histórica
 e não fornece valor financiável.
 [Contrato de leitura da triagem](adapter-rde-banco-dup.md#triagem-nominal-por-iud)
 
+### Seleção nominal de múltiplos IUDs
+
+O bean interno `ServicoSelecaoNominalRde`, no perfil `local`, usa a
+[consulta em lote](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds)
+para uma única fotografia autorizada. O escopo registra Agenda, Carteira,
+CNPJ completo do Sacador, versão, referência e data comercial da
+fotografia. Registra também os IUDs solicitados em ordem crescente e,
+separadamente, quantos foram encontrados e quantos integram a Carteira.
+A cobertura da operação é a resolução de cada IUD solicitado. A
+quantidade do resumo descreve o recorte integral da fotografia.
+
+O motor da 5.1 avalia os itens encontrados pelo valor de face e pelo
+vencimento, usando a data comercial da fotografia em `America/Sao_Paulo`.
+O resultado `Calculada` inclui os elegíveis em ordem crescente de
+vencimento e, no empate, de IUD. A concentração considera o nominal
+dessa seleção. Uma seleção vazia calculada tem total de R$ 0,00 e
+nenhum grupo. [Concentração da seleção RDE](concentracao-nominal-por-sacado.md#seleção-nominal-rde)
+
+Os IUDs ausentes na fotografia e os itens inelegíveis têm motivos
+identificados em ordem crescente de IUD. Se algum item encontrado tiver
+elegibilidade indeterminada, o resultado `Indeterminada` preserva o
+escopo e os motivos, sem seleção ou concentração. O estado da consulta e
+suas falhas tipadas são preservados. A decisão se limita à composição
+nominal candidata na referência histórica.
+
 ## Limitações
 
 Valor nominal não equivale a saldo disponível. O motor não verifica liquidação, ônus ou disponibilidade jurídica. A avaliação não constitui aprovação de crédito e não calcula limites, exposição ou preço, nem formaliza uma operação de crédito. Cada página legada reflete sua própria consulta, sem snapshot entre páginas.

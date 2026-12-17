@@ -117,6 +117,20 @@ A posição `POSICAO_COMPLETA` continua estruturalmente válida e produz uma
 análise indeterminada. Ela contém uma duplicata possivelmente elegível para
 inclusão, com situações desconhecidas.
 
+## Seleção nominal RDE
+
+A [seleção por IUD](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds)
+reutiliza o cálculo com os itens nominalmente elegíveis de uma única
+fotografia autorizada. O analisador recebe esses itens identificados
+pelo IUD, verifica unicidade e usa como denominador a soma nominal dos
+selecionados. Os grupos usam CNPJ completo do Sacado, com as mesmas regras
+de soma, arredondamento de percentuais e ordenação da análise histórica.
+A posição histórica continua a exigir cobertura reconciliada e os seus
+identificadores UUID originais. A seleção RDE informa o escopo da lista
+solicitada e a referência da fotografia. Por exemplo, ao selecionar um
+IUD de R$ 100,01 em uma Carteira de R$ 300,03, a participação de seu Sacado
+é 100% sobre os R$ 100,01 selecionados.
+
 ## Evoluções previstas
 
 A consulta online destinada ao uso de duplicatas como garantia é uma evolução

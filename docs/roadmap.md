@@ -1091,6 +1091,42 @@ concluída para esse merge. O deployment remoto permanece postergado.
 **Estado e roadmap** foi preparada sobre a revisão
 `431325e437211221c4ce3753044f0733e5a539b4` da Wiki e aguarda publicação autorizada.
 
+## Seleção de carteira por IUD na Agenda Online
+
+Architecture Review aprovada com condicionantes. A capacidade parte de IUDs
+explícitos em uma fotografia autorizada. A cobertura se refere à lista
+solicitada. A enumeração integral depende de um contrato que comprove
+a cobertura da Carteira.
+
+| Incremento | Escopo e estado |
+| --- | --- |
+| 1. Consulta de múltiplos IUDs | Aprovada em Code Review e registrada no commit local `4d63d53`. Reconcilia até 10 IUDs com o resumo sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
+| 2. Seleção nominal e concentração | Aprovada em Code Review e registrada no commit local `9424ec4`. Aplica a elegibilidade da 5.1, ordena por vencimento e IUD e calcula a concentração no nominal selecionado por CNPJ completo do Sacado. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
+| 3. Integração vertical e documentação | Aprovada em Code Review após validação local. Exercita a seleção pelo contrato HTTP e atualiza o [diagrama de componentes](arquitetura.md#banco-dup). |
+
+**Evidências dos incrementos 1 e 2.** A verificação inicial da consulta
+em lote passou em 74 testes focados. A revisão da reconciliação nominal
+passou em 24 casos da consulta em lote. A seleção nominal passou em 158
+testes focados, incluindo as regressões da jornada RDE, da elegibilidade
+e da concentração histórica.
+
+**Integração vertical.** O cenário `FluxoJornadaRdeVerticalTests` passou
+com a API e o Worker da Signatária e PostgreSQL descartável. A fotografia
+contém três duplicatas, com nominal de R$ 600,06. Dos três IUDs
+solicitados, dois foram encontrados e selecionados por vencimento, com
+nominal de R$ 400,04 e participações de 75% e 25% por Sacado. O IUD
+ausente recebe motivo explícito. A duplicata de R$ 200,02 fora da lista
+fica fora do denominador. Em nova seleção, o primeiro GET por IUD retorna
+`200`, o Worker efetiva o Opt-out e o segundo GET retorna `404`. O lote
+encerra com falha tipada, sem seleção parcial e sem emitir o terceiro GET.
+
+**Wiki.** A atualização de **Arquitetura** deve refletir os componentes e
+suas dependências. **Capacidades e contratos** deve registrar a seleção por
+lista explícita, o denominador e o bloqueio entre leituras. **Estado e
+roadmap** deve apontar para o estado da entrega e a evidência vertical.
+A atualização dessas páginas está pendente de integração à `main` e
+autorização de publicação.
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.
@@ -1102,7 +1138,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Seleção de carteira.
+- Conclusão dos incrementos de [seleção de carteira por IUD](#seleção-de-carteira-por-iud-na-agenda-online).
 - Simulação financeira.
 - Precificação e limites.
 - Ciclo de vida das operações.

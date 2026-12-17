@@ -146,6 +146,11 @@ valor após IOF e antes de tarifa do líquido estimado. Este último só aparece
 quando IOF e tarifa são conhecidos e a diferença é positiva.
 [Decisão complementar do ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md#decisão-complementar-do-incremento-3--iof-e-tarifas)
 
+O cenário vertical valida `simularComCustos` com a API e o Worker da
+Signatária e PostgreSQL descartável. Confere uma leitura de cada IUD da
+lista, os totais monetários e a falha tipada se o Opt-out for efetivado
+durante o lote. [Cenário e valores do teste](roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
+
 ## Transporte e falhas
 
 Os dois adapters usam a [configuração existente da Signatária](autorizacao-consulta.md#conexão-e-identidade-local).

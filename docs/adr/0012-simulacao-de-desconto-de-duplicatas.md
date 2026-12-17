@@ -1,6 +1,6 @@
 # ADR 0012 — Simulação de desconto de duplicatas escriturais
 
-**Status:** Aceito em Architecture Review. O incremento 1 entrega o motor de desconto. O incremento 2 compõe a simulação RDE. O incremento 3 acrescenta IOF-Crédito e tarifa explícita. A validação vertical completa pertence ao incremento 4.
+**Status:** Aceito em Architecture Review. Os incrementos 1 a 3 entregam o motor, a composição RDE, o IOF-Crédito e a tarifa explícita. O incremento 4 valida a jornada completa localmente e consolida a documentação.
 
 **Data:** 2026-12-17
 
@@ -190,6 +190,18 @@ complementar e regimes especiais pertencem a outros casos de uso. O CET
 regulatório depende dos fluxos e das premissas aplicáveis à oferta, incluindo
 o prazo de 30 dias e o limite pactuado para desconto conforme o art. 6º.
 [Resolução CMN 4.881/2020, arts. 1º e 3º–7º][cmn-4881-cet]
+
+## Validação vertical do incremento 4
+
+`FluxoJornadaRdeVerticalTests` executa `simularComCustos` no Banco DUP pelo
+HTTP real da Signatária, com API, Worker e PostgreSQL descartável. O cenário
+confere os IUDs selecionados, o encargo e a antecipação por duplicata e os
+valores consolidados de IOF, tarifa e líquido estimado. A simulação resolve
+lista, detalhe e resumo uma vez e consulta cada IUD solicitado uma vez. Um
+Opt-out efetivado entre os GETs por IUD encerra a chamada no `404`, sem devolver
+simulação ou custos parciais. Os testes unitários dos motores preservam a
+cobertura das regras e dos limites fiscais.
+[Evidências da entrega](../roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
 
 [bcb-339]: https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=339&tipo=Resolu%C3%A7%C3%A3o+BCB
 [lei-5474]: https://www.planalto.gov.br/ccivil_03/leis/l5474.htm

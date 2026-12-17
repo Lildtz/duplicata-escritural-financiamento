@@ -61,6 +61,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.8   | Integração vertical RDE | Integrada pelo PR #22 em `913a4ce`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 | Após 5.4 | Triagem nominal por IUD na Agenda Online | Integrada pelo PR #44 em `eadf6cc`. CI pós-merge aprovada e publicação no GHCR concluída |
 | Após 5.4 | Seleção nominal RDE por IUD na Agenda Online | Integrada pelo PR #46 em `5a71fb7`. Consulta em lote, seleção e concentração nominal validadas localmente |
+| Após 5.4 | Simulação de desconto de duplicatas escriturais | Implementada e validada localmente. Os quatro incrementos têm Code Review aprovado. [Evidências](#simulação-de-desconto-de-duplicatas-escriturais) |
 
 ---
 
@@ -1134,11 +1135,54 @@ depende de um contrato que comprove a cobertura da Carteira. A
 disponibilidade jurídica, o valor financiável e a aprovação de crédito
 exigem evidências e decisões próprias.
 
-**Wiki.** Os diffs de **Arquitetura**, **Capacidades e contratos** e
-**Estado e roadmap** foram preparados sobre a revisão publicada
-`00c9b50493fdd5339a4309a41d415177c1940e59` e aprovados em revisão
-documental. A publicação permanece condicionada à integração desta
-atualização à `main` e à autorização específica.
+**Wiki.** A consolidação da seleção nominal foi publicada em
+`8bf3ed9384e47c89f22f26feff0fdbd873cd7fa0` nas páginas **Arquitetura**,
+**Capacidades e contratos** e **Estado e roadmap**.
+
+## Simulação de desconto de duplicatas escriturais
+
+| Incremento | Escopo | Estado |
+| --- | --- | --- |
+| 1. Motor de desconto comercial simples | Cálculo determinístico por IUD, taxa mensal prefixada, dias corridos divididos por 30 e totais em centavos. | Implementado com Code Review aprovado. |
+| 2. Composição RDE | Uma leitura em lote, seleção nominal, evidências financeiras por IUD e resultado de desconto antes de tributos e tarifas. | Implementado com Code Review aprovado. |
+| 3. IOF e tarifas | IOF-Crédito por operação, tarifa explícita e líquido estimado quando as premissas forem suficientes. A decisão complementar do ADR 0012 registra o recorte fiscal e as condições para um caso futuro de CET. | Implementado com Code Review aprovado. |
+| 4. Integração vertical e consolidação documental | Verificação da simulação completa pela fronteira RDE, incluindo valores monetários exatos, e consolidação da documentação da entrega. | Validação local e Code Review aprovados. |
+
+[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·
+[Contrato interno da simulação RDE](adapter-rde-banco-dup.md#simulação-de-desconto-por-iud)
+
+**Validação local.** Os registros dos incrementos anteriores incluem 17 casos
+do motor de desconto, 193 casos focados do incremento 2, 124 casos focados
+do incremento 3 e 22 casos da suíte de custos após o ajuste de enquadramento.
+As rodadas têm casos em comum. No incremento 4, foi executada apenas a
+fixture `FluxoJornadaRdeVerticalTests`, com a API e o Worker da Signatária
+e PostgreSQL descartável. O build completo pertence à CI.
+
+O cenário normal usa taxa de 3% a.m., PJ no regime geral e tarifa explícita
+de R$ 10,00. Dois IUDs com prazos de 14 e 15 dias entram no cálculo. Um
+IUD solicitado está ausente. Uma duplicata de R$ 200,02 da mesma Unidade
+de um item selecionado fica fora da lista e da base.
+
+| Valor conferido na simulação | R$ |
+| --- | ---: |
+| Saldo remanescente selecionado | 400,04 |
+| Encargo financeiro | 5,70 |
+| Antecipação antes de tributos e tarifas | 394,34 |
+| IOF diário | 0,46 |
+| IOF adicional | 1,50 |
+| Tarifa | 10,00 |
+| Líquido estimado | 382,38 |
+
+O HTTP registrou seis GETs em uma jornada bem-sucedida, com uma chamada
+para lista, detalhe e resumo e uma por IUD solicitado. Com Opt-out efetivado
+após o primeiro GET por IUD, o segundo retorna `404`. A chamada encerra sem
+buscar o terceiro IUD ou devolver cálculo parcial.
+
+**Wiki.** A atualização foi preparada sobre a revisão publicada
+`8bf3ed9384e47c89f22f26feff0fdbd873cd7fa0` para **Home**, **Fluxo da duplicata**,
+**Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**. A candidata
+aponta para o ADR, o contrato interno e as evidências desta seção. A publicação
+depende da integração à `main` e de autorização específica.
 
 ## Evoluções previstas
 
@@ -1154,18 +1198,6 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 - Precificação e limites.
 - Ciclo de vida das operações.
 - Tratamento de concorrência e idempotência.
-
-#### Simulação de desconto de duplicatas escriturais
-
-| Incremento | Escopo | Estado |
-| --- | --- | --- |
-| 1. Motor de desconto comercial simples | Cálculo determinístico por IUD, taxa mensal prefixada, dias corridos divididos por 30 e totais em centavos. | Implementado com Code Review aprovado. |
-| 2. Composição RDE | Uma leitura em lote, seleção nominal, evidências financeiras por IUD e resultado de desconto antes de tributos e tarifas. | Implementado com Code Review aprovado. |
-| 3. IOF e tarifas | IOF-Crédito por operação, tarifa explícita e líquido estimado quando as premissas forem suficientes. A decisão complementar do ADR 0012 registra o recorte fiscal e as condições para um caso futuro de CET. | Em Code Review. |
-| 4. Integração vertical e consolidação documental | Verificação da simulação completa pela fronteira RDE, incluindo valores monetários exatos, e consolidação da documentação da entrega. | Planejado. |
-
-[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·
-[Contrato interno da simulação RDE](adapter-rde-banco-dup.md#simulação-de-desconto-por-iud)
 
 ### Resiliência e observabilidade
 

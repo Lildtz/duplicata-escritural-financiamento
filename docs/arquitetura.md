@@ -164,7 +164,7 @@ flowchart TB
         selecao["Seleção nominal<br/>por IUDs"] -->|"lote de IUDs"| jornada
         selecao --> motor
         selecao --> analisador
-        simulacao["Simulação de<br/>desconto"] -->|"lote de IUDs"| jornada
+        simulacao["Simulação de<br/>desconto"] -->|"uma leitura em lote"| jornada
         simulacao -->|"fotografia consultada"| selecao
         simulacao --> desconto["Motor de<br/>desconto"]
         simulacao --> custos["IOF e tarifa<br/>por operação"]
@@ -196,7 +196,10 @@ na mesma fotografia. O motor usa o saldo remanescente comprovado e a data
 comercial da fotografia para calcular o encargo antes de tributos e tarifas.
 A composição com custos usa esse resultado para calcular IOF-Crédito e
 estimar o líquido quando houver tarifa informada e base fiscal suficiente.
-[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md)
+A jornada vertical verifica o cálculo completo pela fronteira HTTP da
+Signatária e o bloqueio da simulação pelo Opt-out durante a leitura.
+[ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·
+[Evidências](roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
 
 ### Signatária
 

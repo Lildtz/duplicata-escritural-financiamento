@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21.0.13_9-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9 AS build
+FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138 AS build
 WORKDIR /workspace
 COPY gradlew build.gradle.kts settings.gradle.kts ./
 COPY gradle/wrapper/ gradle/wrapper/
@@ -12,7 +12,7 @@ RUN sed -i 's/\r$//' gradlew \
     && sh ./gradlew :duplicata-escritural-signataria-api:bootJar --no-daemon --console=plain \
     && cp duplicata-escritural-signataria-api/build/libs/*.jar /app.jar
 
-FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:0d57a8e90c2bb844c5a8e1b2b71e11eff06dad7edcfd803cd21ed4ae203b2515
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:db4cf61361c5cea7f09b6bbfecfc909f5be488e00f8fb03a17c4426df1e05a25
 RUN groupadd --gid 10001 app \
     && useradd --no-log-init --uid 10001 --gid 10001 --no-create-home --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app

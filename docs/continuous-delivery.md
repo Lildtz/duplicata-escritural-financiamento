@@ -64,8 +64,8 @@ não depende da versão no nome. `bootJar` não executa testes. O CI obrigatóri
 
 ## Bases, repetibilidade e segurança
 
-As bases oficiais Eclipse Temurin são `21.0.13_9-jdk-noble` no build e
-`21.0.13_9-jre-noble` no runtime, ambas fixadas por digest de índice OCI nos
+As bases oficiais Eclipse Temurin são `21.0.13.1_2-jdk-noble` no build e
+`21.0.13.1_2-jre-noble` no runtime, ambas fixadas por digest de índice OCI nos
 Dockerfiles. Java permanece na versão principal 21. A 4.5.1 foi validada com
 Spring Boot 4.1.1; a remediação da 4.5.2 atualiza somente a declaração central
 para 4.1.2. Dependency management 1.1.7 e Wrapper Gradle 9.8.0 permanecem inalterados.
@@ -423,6 +423,71 @@ Os digests Temurin aprovados permanecem fixos. Avaliar novos boletins/releases
 e os relatórios antes de publicação/promoção; para atualizar bases, propor novo
 commit revisado com novos digests, rebuild, scan e smoke tests. Não se atualiza
 base silenciosamente nem se relaxa a guarda para viabilizar publicação.
+
+#### Atualização Temurin para a CVE-2026-136270
+
+A candidata local baseada em `05187ef` usa Temurin `21.0.13.1+2` em Ubuntu
+24.04 Noble. O digest do JDK coincide nos três Dockerfiles e na CI de entrega.
+Os pins referenciam os índices OCI oficiais. O SBOM do manifesto `linux/amd64`
+de cada base registra `libc-bin`, `libc6` e `locales` em `2.39-0ubuntu8.13`,
+a versão corrigida para Noble. [Temurin](https://hub.docker.com/_/eclipse-temurin/tags?name=21.0.13.1_2) ·
+[Ubuntu USN-9730-1](https://ubuntu.com/security/notices/USN-9730-1)
+
+| Base | Digest do índice OCI |
+| --- | --- |
+| JDK `21.0.13.1_2-jdk-noble` | `sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138` |
+| JRE `21.0.13.1_2-jre-noble` | `sha256:db4cf61361c5cea7f09b6bbfecfc909f5be488e00f8fb03a17c4426df1e05a25` |
+
+Em 16/12/2026, o Trivy 0.76.2 confirmou nos três empacotamentos locais os
+pacotes atualizados, a remoção da CVE e zero `CRITICAL`. A comparação por
+CVE e pacote com os relatórios da última publicação da `main` encontrou
+zero achados novos e nenhuma mudança de severidade. Restaram três achados
+`HIGH` Java no Worker. O ensaio usou bootJARs compilados localmente e reproduziu
+o empacotamento do ADR 0011. O aceite da CI de entrega e a confirmação dos
+digests no GHCR ficam pendentes de integração. [Relatórios de referência](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/49867218584#artifacts)
+
+O build Gradle local inicial com o JDK fixado executou 1.138 casos. Um teste
+vertical da jornada RDE expirou no primeiro POST de Escrituração Manual. O
+cliente tinha prazo de cinco segundos. O JUnit preservou a exceção, sem logs
+da Signatária que permitissem identificar a causa ou o resultado do comando.
+A execução complementar com o mesmo JDK aprovou esse cenário isoladamente
+e os 39 casos do Worker. Os relatórios cobrem 1.177 casos distintos, com ao
+menos uma aprovação por caso. A reexecução isolada não reproduziu as
+condições do build completo. O resultado original do build foi falha.
+
+#### Correção temporária dos codecs Kafka do Worker
+
+O Spring Boot `4.1.2` gerencia `spring-kafka:4.1.2` e
+`kafka-clients:4.2.2`. O cliente traz LZ4 `1.11.2` e Snappy `1.1.10.7`
+no runtime. O BOM `4.1.3` mantém esse cliente e não gerencia os codecs
+diretamente. Por isso o Worker declara constraints `runtimeOnly` para
+`at.yawk.lz4:lz4-java:1.11.4` e `org.xerial.snappy:snappy-java:1.1.10.9`.
+Elas se aplicam às dependências transitivas do Worker e mantêm a correção
+limitada ao executável que usa Kafka. [BOM 4.1.3](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.3/spring-boot-dependencies-4.1.3.pom) ·
+[POM Kafka 4.2.2](https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/4.2.2/kafka-clients-4.2.2.pom) ·
+[Achados do ADR 0007](adr/0007-topologia-operacional-api-worker.md#achados-high-adicionais-do-worker)
+
+Remover as duas constraints quando um patch publicado do Boot `4.1.x`
+resolver ambos os codecs para versões corrigidas. Na revisão de remoção,
+confirmar sem as constraints a seleção em `runtimeClasspath` e
+`testRuntimeClasspath` com `dependencyInsight`, as versões no bootJAR
+e o resultado do Trivy. Reexecutar o piloto com PostgreSQL e Kafka reais,
+incluindo o consumo de LZ4 e Snappy.
+
+Na candidata local, `dependencyInsight` confirmou as duas versões corrigidas
+no runtime do Worker e dos testes, e o bootJAR confirmou o empacotamento.
+Os classpaths de runtime das duas APIs seguem sem Kafka ou os codecs.
+Os 13 testes do piloto passaram com PostgreSQL 18 e Kafka 4.1.1, incluindo
+um lote por codec, com persistência e confirmação de offset em ambos.
+Com o piloto desabilitado e sem broker, a imagem do Worker concluiu a
+Escrituração por varredura PostgreSQL e a Outbox permaneceu vazia.
+
+O Trivy 0.76.2 confirmou a ausência dos três achados `HIGH` Java na
+imagem candidata do Worker em 16/12/2026. Em comparação com a imagem
+local do primeiro incremento, desapareceram também dois achados `MEDIUM`
+e um `LOW` nos codecs. O scanner registrou zero `CRITICAL`, zero novos
+achados e nenhuma mudança de severidade. A CI obrigatória e o aceite no
+GHCR ficam pendentes da integração.
 
 ### Validação sem publicação
 

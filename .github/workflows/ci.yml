@@ -39,7 +39,7 @@ jobs:
         if: env.PRODUZIR_BOOTJARS == 'true'
         shell: bash
         env:
-          IMAGEM_JDK: eclipse-temurin:21.0.13_9-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9
+          IMAGEM_JDK: eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138
         run: |
           jdk="$RUNNER_TEMP/jdk-entrega"
           mkdir "$jdk"

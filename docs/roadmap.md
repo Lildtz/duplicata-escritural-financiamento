@@ -4,7 +4,7 @@ Este documento acompanha as entregas incrementais da plataforma experimental de 
 
 O progresso é registrado com base nas implementações conhecidas. Uma funcionalidade implementada ainda pode depender de Code Review, execução dos testes e homologação técnica para ser considerada concluída.
 
-**Última atualização de referência:** 16/12/2026.
+**Última atualização de referência:** 17/12/2026.
 
 ## Estado atual
 
@@ -60,6 +60,7 @@ e publicação das duas imagens no GHCR concluída.
 | 5.4.7   | Adapter RDE do Banco DUP | Integrada pelo PR #20 em `699467b`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 | 5.4.8   | Integração vertical RDE | Integrada pelo PR #22 em `913a4ce`. CI pós-merge e publicação no GHCR confirmados pelo mantenedor |
 | Após 5.4 | Triagem nominal por IUD na Agenda Online | Integrada pelo PR #44 em `eadf6cc`. CI pós-merge aprovada e publicação no GHCR concluída |
+| Após 5.4 | Seleção nominal RDE por IUD na Agenda Online | Integrada pelo PR #46 em `5a71fb7`. Consulta em lote, seleção e concentração nominal validadas localmente |
 
 ---
 
@@ -1070,8 +1071,8 @@ A Signatária revalida o Opt-in original nas leituras protegidas. O serviço
 preserva os estados das medidas financeiras e as falhas tipadas. O resultado
 é histórico e se limita a uma Duplicata por chamada. Disponibilidade jurídica,
 valor financiável e aprovação de crédito exigem decisões e evidências próprias.
-Enumeração da Carteira, seleção de carteira e simulação financeira permanecem
-fora da capacidade entregue.
+A [seleção nominal em lote](#seleção-de-carteira-por-iud-na-agenda-online)
+foi integrada posteriormente.
 [Triagem por IUD](elegibilidade-duplicatas.md#triagem-por-iud-na-agenda-online) ·
 [Contrato de leitura](adapter-rde-banco-dup.md#triagem-nominal-por-iud)
 
@@ -1087,22 +1088,23 @@ revisão `7cc943289b63c6129c45e9aaaf1b818a62986efa`. A CI pós-merge passou
 em `eadf6ccfa18a441efcbd125742ccdeb2046517c0`. A publicação no GHCR foi
 concluída para esse merge. O deployment remoto permanece postergado.
 
-**Wiki.** A atualização de **Arquitetura**, **Capacidades e contratos** e
-**Estado e roadmap** foi preparada sobre a revisão
-`431325e437211221c4ce3753044f0733e5a539b4` da Wiki e aguarda publicação autorizada.
+**Wiki.** A triagem nominal por IUD consta em **Arquitetura**,
+**Capacidades e contratos** e **Estado e roadmap** desde a revisão publicada
+`00c9b50493fdd5339a4309a41d415177c1940e59`.
 
 ## Seleção de carteira por IUD na Agenda Online
 
-Architecture Review aprovada com condicionantes. A capacidade parte de IUDs
-explícitos em uma fotografia autorizada. A cobertura se refere à lista
-solicitada. A enumeração integral depende de um contrato que comprove
-a cobertura da Carteira.
+**Integração.** O [PR #46](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/46)
+integrou os três incrementos à `main` no
+[merge `5a71fb7f5086bfb3f8abd79c95728f9e898cbb36`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/5a71fb7f5086bfb3f8abd79c95728f9e898cbb36).
+A Architecture Review foi aprovada com condicionantes e os incrementos
+foram aprovados em Code Review.
 
-| Incremento | Escopo e estado |
+| Incremento | Comportamento integrado |
 | --- | --- |
-| 1. Consulta de múltiplos IUDs | Aprovada em Code Review e registrada no commit local `4d63d53`. Reconcilia até 10 IUDs com o resumo sob um orçamento global. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
-| 2. Seleção nominal e concentração | Aprovada em Code Review e registrada no commit local `9424ec4`. Aplica a elegibilidade da 5.1, ordena por vencimento e IUD e calcula a concentração no nominal selecionado por CNPJ completo do Sacado. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
-| 3. Integração vertical e documentação | Aprovada em Code Review após validação local. Exercita a seleção pelo contrato HTTP e atualiza o [diagrama de componentes](arquitetura.md#banco-dup). |
+| 1. Consulta de múltiplos IUDs (`4d63d53`) | Resolve Agenda, detalhe e resumo uma vez. Consulta até 10 IUDs explícitos na mesma fotografia, reconcilia o nominal com o resumo e aplica um orçamento global. A Signatária revalida o Opt-in original a cada leitura protegida. [Consulta de múltiplos IUDs](adapter-rde-banco-dup.md#consulta-de-múltiplos-iuds) |
+| 2. Seleção nominal e concentração (`9424ec4`) | Aplica a elegibilidade da 5.1 na data comercial da fotografia, ordena por vencimento e IUD e calcula a concentração por CNPJ completo do Sacado sobre o nominal selecionado. A elegibilidade indeterminada impede a composição e preserva os motivos. [Seleção nominal](elegibilidade-duplicatas.md#seleção-nominal-de-múltiplos-iuds) |
+| 3. Integração vertical e documentação (`9d0cb16`) | Exercita a seleção pelo contrato HTTP e atualiza o [diagrama de componentes](arquitetura.md#banco-dup). |
 
 **Evidências dos incrementos 1 e 2.** A verificação inicial da consulta
 em lote passou em 74 testes focados. A revisão da reconciliação nominal
@@ -1110,7 +1112,7 @@ passou em 24 casos da consulta em lote. A seleção nominal passou em 158
 testes focados, incluindo as regressões da jornada RDE, da elegibilidade
 e da concentração histórica.
 
-**Integração vertical.** O cenário `FluxoJornadaRdeVerticalTests` passou
+**Integração vertical.** Um cenário de `FluxoJornadaRdeVerticalTests` passou
 com a API e o Worker da Signatária e PostgreSQL descartável. A fotografia
 contém três duplicatas, com nominal de R$ 600,06. Dos três IUDs
 solicitados, dois foram encontrados e selecionados por vencimento, com
@@ -1120,12 +1122,23 @@ fica fora do denominador. Em nova seleção, o primeiro GET por IUD retorna
 `200`, o Worker efetiva o Opt-out e o segundo GET retorna `404`. O lote
 encerra com falha tipada, sem seleção parcial e sem emitir o terceiro GET.
 
-**Wiki.** A atualização de **Arquitetura** deve refletir os componentes e
-suas dependências. **Capacidades e contratos** deve registrar a seleção por
-lista explícita, o denominador e o bloqueio entre leituras. **Estado e
-roadmap** deve apontar para o estado da entrega e a evidência vertical.
-A atualização dessas páginas está pendente de integração à `main` e
-autorização de publicação.
+**CI e publicação.** O check obrigatório **Build e testes** passou na
+revisão do PR `9d0cb16817600a23cd90d46d43518ec997a707c5`. A CI pós-merge
+foi aprovada e a publicação no GHCR foi concluída para o merge
+`5a71fb7f5086bfb3f8abd79c95728f9e898cbb36`.
+[Check do PR #46](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50070463958/job/154364310886)
+
+**Limites.** A seleção é interna ao perfil `local` e cobre os IUDs
+solicitados na fotografia histórica da Agenda. A enumeração integral
+depende de um contrato que comprove a cobertura da Carteira. A
+disponibilidade jurídica, o valor financiável e a aprovação de crédito
+exigem evidências e decisões próprias.
+
+**Wiki.** Os diffs de **Arquitetura**, **Capacidades e contratos** e
+**Estado e roadmap** foram preparados sobre a revisão publicada
+`00c9b50493fdd5339a4309a41d415177c1940e59` e aprovados em revisão
+documental. A publicação permanece condicionada à integração desta
+atualização à `main` e à autorização específica.
 
 ## Evoluções previstas
 
@@ -1135,10 +1148,9 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 - Integração da análise de exposição contratada com dados de operações reais
   do Banco DUP e evidência de cobertura do universo analisado.
-- Ingestão de agendas por arquivos e integração com consultas online que comprovem cobertura.
+- Ingestão de agendas por arquivos e enumeração online da Carteira condicionadas a contratos que comprovem cobertura.
 - Integração do histórico de liquidações com a Signatária, condicionada a
   autoridade da origem, autorização de acesso e cobertura comprovada.
-- Conclusão dos incrementos de [seleção de carteira por IUD](#seleção-de-carteira-por-iud-na-agenda-online).
 - Simulação financeira.
 - Precificação e limites.
 - Ciclo de vida das operações.

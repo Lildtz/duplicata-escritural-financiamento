@@ -17,6 +17,38 @@ from zipfile import ZipFile, ZipInfo
 import publicacao as p
 
 
+IMAGEM_ID = "sha256:" + "e" * 64
+CAMINHO_EXEMPLO = p.PREFIXO_BIBLIOTECAS + "exemplo-1.0.jar"
+PACOTE_EXEMPLO = {
+    "Name": "br.test:exemplo", "Version": "1.0", "FilePath": CAMINHO_EXEMPLO,
+    "Identifier": {"PURL": "pkg:maven/br.test/exemplo@1.0"},
+}
+INVENTARIO_EXEMPLO = {"idImagem": IMAGEM_ID, "bibliotecas": {CAMINHO_EXEMPLO: [("br.test", "exemplo", "1.0")]}}
+INDICE_EXEMPLO = {
+    "referencia": f"{p.REPOSITORIO_INDICE_JAVA}@sha256:{'f' * 64}",
+    "digestOCI": "sha256:" + "f" * 64, "atualizadoEm": "2026-12-17T01:02:00Z",
+}
+
+
+def relatorio_java(pacotes=(PACOTE_EXEMPLO,), severidade=None):
+    so = {"Class": "os-pkgs"}
+    if severidade:
+        so["Vulnerabilities"] = [{"Severity": severidade}]
+    return {"Metadata": {"ImageID": IMAGEM_ID}, "Results": [
+        so, {"Class": "lang-pkgs", "Type": "jar", "Packages": list(pacotes)},
+    ]}
+
+
+def bootjar_exemplo():
+    biblioteca = io.BytesIO()
+    with ZipFile(biblioteca, "w") as jar:
+        jar.writestr("META-INF/maven/br.test/exemplo/pom.properties", "groupId=br.test\nartifactId=exemplo\nversion=1.0\n")
+    bootjar = io.BytesIO()
+    with ZipFile(bootjar, "w") as jar:
+        jar.writestr("BOOT-INF/lib/exemplo-1.0.jar", biblioteca.getvalue())
+    return bootjar.getvalue()
+
+
 def evento(sha="a" * 40):
     return {
         "action": "completed", "repository": {"full_name": p.REPOSITORIO, "id": 300},
@@ -243,17 +275,34 @@ class PublicacaoTests(unittest.TestCase):
                         p.publicar()
                 self.assertEqual(executar.call_args.args[:2], ("docker", "push"))
 
+    def test_rejeita_archive_sem_config_regular_ou_com_blob_divergente(self):
+        caminho = Path(self.temp.name, "imagem.tar")
+        nome_config = "blobs/sha256/" + "b" * 64
+        for tipo in (None, tarfile.SYMTYPE, tarfile.REGTYPE):
+            with self.subTest(tipo=tipo), tarfile.open(caminho, "w") as arquivo:
+                dados = json.dumps([{"Config": nome_config}]).encode()
+                entrada = tarfile.TarInfo("manifest.json")
+                entrada.size = len(dados)
+                arquivo.addfile(entrada, io.BytesIO(dados))
+                if tipo is not None:
+                    config = tarfile.TarInfo(nome_config)
+                    config.type = tipo
+                    config.size = 2 if tipo == tarfile.REGTYPE else 0
+                    arquivo.addfile(config, io.BytesIO(b"{}"))
+            with self.assertRaises(ValueError):
+                p.digest_configuracao(caminho)
+
     def test_critica_bloqueia_mesmo_sem_correcao_e_high_e_reportada(self):
         for severidade in ("HIGH", "CRITICAL"):
-            relatorio = {"Results": [{"Class": "os-pkgs", "Vulnerabilities": [{"Severity": severidade}]}, {"Class": "lang-pkgs", "Type": "jar", "Packages": [{"Name": "biblioteca-java"}]}]}
+            relatorio = relatorio_java(severidade=severidade)
             with redirect_stdout(io.StringIO()):
                 if severidade == "HIGH":
-                    p.avaliar_vulnerabilidades(relatorio)
+                    p.avaliar_vulnerabilidades(relatorio, INVENTARIO_EXEMPLO, p.APLICACOES[0])
                 else:
-                    with self.assertRaises(ValueError):
-                        p.avaliar_vulnerabilidades(relatorio)
+                    with self.assertRaisesRegex(ValueError, "CRITICAL"):
+                        p.avaliar_vulnerabilidades(relatorio, INVENTARIO_EXEMPLO, p.APLICACOES[0])
         with self.assertRaises(ValueError):
-            p.avaliar_vulnerabilidades({"Results": [{"Class": "os-pkgs"}]})
+            p.avaliar_vulnerabilidades({"Results": [{"Class": "os-pkgs"}]}, INVENTARIO_EXEMPLO, p.APLICACOES[0])
 
     def test_relatorio_sem_java_ou_inventario_vazio_e_rejeitado(self):
         for resultado in (
@@ -262,28 +311,90 @@ class PublicacaoTests(unittest.TestCase):
             {"Class": "lang-pkgs", "Type": "jar"},
         ):
             with self.subTest(resultado=resultado), self.assertRaises(ValueError):
-                p.avaliar_vulnerabilidades({"Results": [{"Class": "os-pkgs"}, resultado]})
+                p.avaliar_vulnerabilidades({"Results": [{"Class": "os-pkgs"}, resultado]}, INVENTARIO_EXEMPLO, p.APLICACOES[0])
         with self.assertRaises(ValueError):
-            p.avaliar_vulnerabilidades({})
+            p.avaliar_vulnerabilidades({}, INVENTARIO_EXEMPLO, p.APLICACOES[0])
 
     def test_relatorio_com_inventario_java_sem_cves_e_aceito(self):
         with redirect_stdout(io.StringIO()):
-            p.avaliar_vulnerabilidades({"Results": [
-                {"Class": "os-pkgs"},
-                {"Class": "lang-pkgs", "Type": "jar", "Packages": [{"Name": "biblioteca-java"}]},
-            ]})
+            p.avaliar_vulnerabilidades(relatorio_java(), INVENTARIO_EXEMPLO, p.APLICACOES[0])
+
+    def test_inventario_nao_vazio_com_jars_omitidos_falha(self):
+        outro_caminho = p.PREFIXO_BIBLIOTECAS + "spring-boot-4.1.4.jar"
+        inventario = {**INVENTARIO_EXEMPLO, "bibliotecas": {CAMINHO_EXEMPLO: [], outro_caminho: []}}
+        with self.assertRaisesRegex(ValueError, "Inventário Java incompleto: spring-boot-4.1.4.jar"):
+            p.avaliar_vulnerabilidades(relatorio_java(), inventario, p.APLICACOES[0])
+
+    def test_rejeita_identidade_caminho_versao_e_purl_divergentes(self):
+        for alteracao in (
+            {"Name": "outro.grupo:exemplo", "Identifier": {}},
+            {"Name": "br.test:outro", "Identifier": {}},
+            {"FilePath": p.PREFIXO_BIBLIOTECAS + "outro-1.0.jar"},
+            {"Version": "2.0", "Identifier": {}},
+            {"Identifier": {"PURL": "pkg:maven/outro.grupo/exemplo@1.0"}},
+        ):
+            with self.subTest(alteracao=alteracao), self.assertRaises(ValueError):
+                p.avaliar_vulnerabilidades(relatorio_java([{**PACOTE_EXEMPLO, **alteracao}]), INVENTARIO_EXEMPLO, p.APLICACOES[0])
+        duplicado = relatorio_java([PACOTE_EXEMPLO, PACOTE_EXEMPLO])
+        with self.assertRaisesRegex(ValueError, "duplicado"):
+            p.avaliar_vulnerabilidades(duplicado, INVENTARIO_EXEMPLO, p.APLICACOES[0])
+        with self.assertRaisesRegex(ValueError, "imagem analisada diverge"):
+            p.avaliar_vulnerabilidades(relatorio_java(), {**INVENTARIO_EXEMPLO, "idImagem": "sha256:" + "0" * 64}, p.APLICACOES[0])
+        inventario = {**INVENTARIO_EXEMPLO, "bibliotecas": {CAMINHO_EXEMPLO: [("br.test", "exemplo", "2.0")]}}
+        with self.assertRaisesRegex(ValueError, "Identidade ou versão divergente"):
+            p.avaliar_vulnerabilidades(relatorio_java(), inventario, p.APLICACOES[0])
+
+    def test_excecao_exata_da_biblioteca_interna_e_exclusiva_da_signataria(self):
+        internos = {**INVENTARIO_EXEMPLO, "bibliotecas": {CAMINHO_EXEMPLO: [], p.BIBLIOTECA_INTERNA: []}}
+        for app in p.APLICACOES_SIGNATARIA:
+            p.avaliar_vulnerabilidades(relatorio_java(), internos, app)
+        with self.assertRaisesRegex(ValueError, "incompleto"):
+            p.avaliar_vulnerabilidades(relatorio_java(), internos, p.APLICACOES[0])
+        outro = p.BIBLIOTECA_INTERNA.replace(".jar", "-externo.jar")
+        with self.assertRaisesRegex(ValueError, "incompleto"):
+            p.avaliar_vulnerabilidades(relatorio_java(), {**internos, "bibliotecas": {CAMINHO_EXEMPLO: [], outro: []}}, p.APLICACOES[1])
+
+    def test_fixa_digest_verificado_do_manifesto_do_indice_java(self):
+        manifesto = json.dumps({"mediaType": p.MANIFESTOS[0], "layers": [
+            {"mediaType": "application/vnd.aquasec.trivy.javadb.layer.v1.tar+gzip"},
+        ]}).encode()
+        digest = "sha256:" + hashlib.sha256(manifesto).hexdigest()
+        with patch.object(p, "obter", return_value=(manifesto, {"Docker-Content-Digest": digest})):
+            p.fixar_indice_java()
+        self.assertEqual(Path(os.environ["GITHUB_OUTPUT"]).read_text(encoding="utf-8"),
+                         f"referencia={p.REPOSITORIO_INDICE_JAVA}@{digest}\n")
+        with patch.object(p, "obter", return_value=(manifesto, {"Docker-Content-Digest": INDICE_EXEMPLO["digestOCI"]})):
+            with self.assertRaisesRegex(ValueError, "digest inválido"):
+                p.fixar_indice_java()
+
+    def test_registra_o_digest_fixado_e_a_data_lida_do_cache(self):
+        caminho = Path(self.temp.name) / "trivy-cache/java-db/metadata.json"
+        caminho.parent.mkdir(parents=True)
+        caminho.write_text(json.dumps({"Version": 1, "UpdatedAt": INDICE_EXEMPLO["atualizadoEm"]}), encoding="utf-8")
+        with patch.dict(os.environ, {"JAVA_DB_REFERENCIA": INDICE_EXEMPLO["referencia"]}):
+            p.registrar_indice_java()
+        self.assertEqual(json.loads(p.arquivo_indice_java().read_text(encoding="utf-8")), INDICE_EXEMPLO)
+        with patch.dict(os.environ, {"JAVA_DB_REFERENCIA": p.REPOSITORIO_INDICE_JAVA + ":1"}):
+            with self.assertRaisesRegex(ValueError, "Referência inválida"):
+                p.registrar_indice_java()
 
     def test_relatorio_ausente_ou_invalido_falha_sem_publicar(self):
         script = str(Path(p.__file__).resolve())
-        ambiente = dict(os.environ, PYTHONIOENCODING="utf-8")
+        ambiente = dict(os.environ, PYTHONIOENCODING="utf-8", JAVA_DB_REFERENCIA=INDICE_EXEMPLO["referencia"])
+        metadados = Path(self.temp.name) / "trivy-cache/java-db/metadata.json"
+        metadados.parent.mkdir(parents=True)
+        metadados.write_text(json.dumps({"Version": 1, "UpdatedAt": INDICE_EXEMPLO["atualizadoEm"]}), encoding="utf-8")
         resultado = subprocess.run((sys.executable, "-B", script, "vulnerabilidades"), env=ambiente, text=True, capture_output=True)
         self.assertEqual(resultado.returncode, 1)
+        self.assertIn("FileNotFoundError", resultado.stderr)
         Path(self.temp.name, p.APLICACOES[0] + "-vulnerabilidades.json").write_text("{incompleto", encoding="utf-8")
         resultado = subprocess.run((sys.executable, "-B", script, "vulnerabilidades"), env=ambiente, text=True, capture_output=True)
         self.assertEqual(resultado.returncode, 1)
+        self.assertIn("JSONDecodeError", resultado.stderr)
 
     def test_rastreabilidade_confere_digest_remoto(self):
         digest = "sha256:" + "d" * 64
+        p.arquivo_indice_java().write_text(json.dumps(INDICE_EXEMPLO), encoding="utf-8")
         with patch.dict(os.environ, {"DIGEST": digest}), patch.object(p, "manifesto", return_value={"digest": digest}):
             p.registrar()
             registro = json.loads(Path(self.temp.name, p.APLICACOES[0] + "-publicacao.json").read_text(encoding="utf-8"))
@@ -292,6 +403,7 @@ class PublicacaoTests(unittest.TestCase):
             self.assertEqual(registro["workflow"], p.FONTE + "/actions/runs/123")
             self.assertTrue(registro["reutilizada"])
             self.assertNotIn("bootjarCi", registro)
+            self.assertEqual(registro["indiceJava"], INDICE_EXEMPLO)
         with patch.dict(os.environ, {"DIGEST": digest}), patch.object(p, "manifesto", return_value={"digest": "alterado"}):
             with self.assertRaises(ValueError):
                 p.registrar()
@@ -313,7 +425,7 @@ class ArtefatosCiTests(unittest.TestCase):
             "repositorio": p.REPOSITORIO, "shaGit": "a" * 40, "execucaoCi": 42,
             "tentativaCi": 3, "aplicacao": self.app, "digestJdk": "sha256:" + "b" * 64,
         }
-        self.jar = b"jar produzido pela CI"
+        self.jar = bootjar_exemplo()
         self.hash_jar = hashlib.sha256(self.jar).hexdigest()
         self.artefato = {
             "id": 71, "expired": False, "digest": "sha256:" + "c" * 64,
@@ -326,7 +438,7 @@ class ArtefatosCiTests(unittest.TestCase):
         ambiente = patch.dict(os.environ, {
             "APP": self.app, "SOURCE_SHA": "a" * 40, "CREATED": "2026-12-15T10:00:00+00:00",
             "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_REPOSITORY": p.REPOSITORIO,
-            "GITHUB_EVENT_PATH": str(caminho), "RUNNER_TEMP": str(self.pasta),
+            "GITHUB_EVENT_PATH": str(caminho), "RUNNER_TEMP": str(self.pasta), "SCAN_DIR": str(self.pasta),
             "ACTIONS_TOKEN": "token-actions-ficticio", "REUTILIZADA": "false",
             "DIGEST": "sha256:" + "d" * 64, "GITHUB_RUN_ID": "123",
             "GITHUB_STEP_SUMMARY": str(self.pasta / "summary"),
@@ -453,6 +565,7 @@ class ArtefatosCiTests(unittest.TestCase):
         ):
             p.preparar_artefato()
         digest = "sha256:" + "d" * 64
+        p.arquivo_indice_java().write_text(json.dumps(INDICE_EXEMPLO), encoding="utf-8")
         with patch.object(p, "manifesto", return_value={"digest": digest}):
             p.registrar()
         registro = json.loads((self.pasta / f"{self.app}-publicacao.json").read_text(encoding="utf-8"))
@@ -464,6 +577,17 @@ class ArtefatosCiTests(unittest.TestCase):
 
     def test_jar_empacotado_deve_ter_o_hash_do_artefato(self):
         (self.pasta / "origem-bootjar.json").write_text(json.dumps({"sha256Jar": self.hash_jar}), encoding="utf-8")
+        archive = self.pasta / "imagem.tar"
+        config = b'{"architecture":"amd64","os":"linux"}'
+        hash_config = hashlib.sha256(config).hexdigest()
+        nome_config = f"blobs/sha256/{hash_config}"
+        with tarfile.open(archive, "w") as arquivo:
+            for nome, dados in (("manifest.json", json.dumps([{"Config": nome_config}]).encode()), (nome_config, config)):
+                entrada = tarfile.TarInfo(nome)
+                entrada.size = len(dados)
+                arquivo.addfile(entrada, io.BytesIO(dados))
+        esperado = {"idImagem": f"sha256:{hash_config}", "bibliotecas": {CAMINHO_EXEMPLO: [["br.test", "exemplo", "1.0"]]}}
+
         def copiar(corpo):
             def escrever_tar(_, *, stdout, check):
                 with tarfile.open(fileobj=stdout, mode="w") as arquivo:
@@ -472,14 +596,28 @@ class ArtefatosCiTests(unittest.TestCase):
                     arquivo.addfile(entrada, io.BytesIO(corpo))
             return escrever_tar
         for corpo in (self.jar, b"jar incorreto"):
-            with self.subTest(corpo=corpo), patch.object(p, "executar", return_value="container"), patch.object(
+            with self.subTest(arquivo_correto=(corpo == self.jar)), patch.object(p, "executar", side_effect=[IMAGEM_ID, "container", "", ""]) as executar, patch.object(
                 p.subprocess, "run", side_effect=copiar(corpo)
             ):
                 if corpo == self.jar:
                     p.validar_jar_empacotado()
+                    inventario = json.loads((self.pasta / "bibliotecas-java.json").read_text(encoding="utf-8"))
+                    self.assertEqual(inventario, esperado)
+                    self.assertEqual(executar.call_args_list[1].args, ("docker", "create", IMAGEM_ID))
+                    self.assertEqual(executar.call_args.args, ("docker", "image", "save", "--output", str(archive), IMAGEM_ID))
+                    relatorio = {**relatorio_java(), "Metadata": {"ImageID": esperado["idImagem"]}}
+                    p.avaliar_vulnerabilidades(relatorio, inventario, self.app)
                 else:
                     with self.assertRaises(ValueError):
                         p.validar_jar_empacotado()
+                    self.assertEqual(executar.call_count, 3)
+        (self.pasta / "origem-bootjar.json").unlink()
+        with patch.dict(os.environ, {"REUTILIZADA": "true"}), patch.object(
+            p, "executar", side_effect=[IMAGEM_ID, "container", "", ""]
+        ), patch.object(p.subprocess, "run", side_effect=copiar(self.jar)):
+            p.validar_jar_empacotado()
+        inventario = json.loads((self.pasta / "bibliotecas-java.json").read_text(encoding="utf-8"))
+        self.assertEqual(inventario, esperado)
 
 
 if __name__ == "__main__":

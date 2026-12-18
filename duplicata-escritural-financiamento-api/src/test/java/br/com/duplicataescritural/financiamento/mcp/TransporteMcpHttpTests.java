@@ -16,8 +16,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
+import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
+import br.com.duplicataescritural.agente.ClienteMcpFinanciamento;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
@@ -34,6 +36,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -54,6 +63,7 @@ import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ESCOP
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.METADADOS;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -126,7 +136,8 @@ class TransporteMcpHttpTests {
                                 Map.entry("FINANCIAMENTO_METRICAS_USUARIO", "metricas-fixture"),
                                 Map.entry("FINANCIAMENTO_METRICAS_SENHA_HASH",
                                         new BCryptPasswordEncoder(10).encode(SENHA_FIXTURE))))))
-                .run("--logging.level.io.modelcontextprotocol.spec=DEBUG");
+                .run("--spring.config.import=classpath:agente-financiamento.yml",
+                        "--logging.level.io.modelcontextprotocol.spec=DEBUG");
         rde = contexto.getBean("gatewayRdeFixture", GatewayRde.class);
         token = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO);
     }
@@ -134,6 +145,55 @@ class TransporteMcpHttpTests {
     @BeforeEach
     void prepararGatewaySimulado() {
         reset(rde);
+    }
+
+    @Test
+    void entregaSchemaDescobertoPorHttpsAoModeloSimulado(CapturedOutput saida) throws Exception {
+        assertThat(LoggerFactory.getLogger("io.modelcontextprotocol.spec").isDebugEnabled()).isTrue();
+        assertThat(LoggerFactory.getLogger("io.modelcontextprotocol.spec.McpClientSession").isDebugEnabled()).isFalse();
+        var contrato = new ClienteMcpFinanciamento().descobrir(URI.create(recurso), token, identidade.tls);
+        var entrada = json.readTree(contrato.entrada().inputSchema());
+        assertThat(entrada.path("required")).extracting(JsonNode::asString)
+                .containsExactlyInAnyOrder("referenciaAgenda", "iuds", "taxaDescontoMensal", "enquadramentoIof", "tarifa");
+        assertThat(entrada.path("additionalProperties").asBoolean()).isFalse();
+        var argumentos = entrada.path("properties");
+        assertThat(argumentos.path("iuds").path("maxItems").asInt()).isEqualTo(10);
+        assertThat(argumentos.path("iuds").path("items").path("pattern").asString()).isEqualTo("^[0-9]{20}$");
+        assertThat(argumentos.path("tarifa").path("type")).extracting(JsonNode::asString)
+                .containsExactly("string", "null");
+        var resultado = json.valueToTree(contrato.saida());
+        assertThat(resultado.path("properties").path("estado").path("enum")).extracting(JsonNode::asString)
+                .containsExactly("CALCULADA", "SEM_ITENS", "INDETERMINADA", "IMPEDIDA", "FALHA");
+
+        var callback = mock(ToolCallback.class);
+        when(callback.getToolDefinition()).thenReturn(contrato.entrada());
+        ChatModel modelo = pedido -> {
+            var opcoes = (ToolCallingChatOptions) pedido.getOptions();
+            var definicao = opcoes.getToolCallbacks().getFirst().getToolDefinition();
+            assertThat(definicao.name()).isEqualTo("simular_desconto_duplicatas");
+            assertThat(json.readTree(definicao.inputSchema())).isEqualTo(entrada);
+            return new ChatResponse(List.of(new Generation(new AssistantMessage("Schema recebido no teste."))));
+        };
+        modelo.call(new Prompt("Pedido fictício", ToolCallingChatOptions.builder()
+                .toolCallbacks(List.of(callback)).build()));
+
+        verify(callback, never()).call(anyString());
+        verifyNoInteractions(rde);
+        assertThat(saida.getAll()).doesNotContain(token, "taxaDescontoMensal", "\"inputSchema\"");
+    }
+
+    @Test
+    void clienteRecusaCredencialInvalidaECertificadoNaoConfiavel(CapturedOutput saida) throws Exception {
+        var cliente = new ClienteMcpFinanciamento();
+        var uri = URI.create(recurso);
+        var tokenInvalido = assinar(EMISSOR, recurso + "-alheio", Instant.now().plusSeconds(600), ESCOPO);
+
+        assertThatThrownBy(() -> cliente.descobrir(uri, tokenInvalido, identidade.tls))
+                .isInstanceOf(IllegalStateException.class).hasNoCause();
+        assertThatThrownBy(() -> cliente.descobrir(uri, token, SSLContext.getDefault()))
+                .isInstanceOf(IllegalStateException.class).hasNoCause();
+        verifyNoInteractions(rde);
+        assertThat(saida.getAll()).doesNotContain(token, tokenInvalido);
     }
 
     @AfterAll

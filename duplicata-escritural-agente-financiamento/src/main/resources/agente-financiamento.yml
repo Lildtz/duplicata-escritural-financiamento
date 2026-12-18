@@ -1,0 +1,9 @@
+agente:
+  mcp:
+    recurso: https://127.0.0.1:8080/mcp
+
+logging:
+  level:
+    io.modelcontextprotocol: "OFF"
+    io.modelcontextprotocol.spec.McpSchema: "OFF"
+    io.modelcontextprotocol.spec.McpClientSession: "OFF"

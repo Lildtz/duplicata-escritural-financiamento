@@ -66,7 +66,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Piloto Kafka.** A Escrituração da Signatária dispõe de disparo local optativo por Transactional Outbox. O PostgreSQL continua responsável pelas tentativas e pela recuperação. [Ambiente local](infra/local/README.md#piloto-kafka-da-escrituração)
 
-**MCP de Financiamento.** Transporte local protegido, ferramenta `simular_desconto_duplicatas` e autorização por Financiador, Sacador e Agenda integrados à `main`. Agentes e interoperabilidade estão planejados. A decisão financeira efetiva permanece em Java determinístico. [ADR 0013](docs/adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) · [Roadmap](docs/roadmap.md)
+**MCP de Financiamento.** Transporte local protegido, ferramenta `simular_desconto_duplicatas` e autorização por Financiador, Sacador e Agenda integrados à `main`. O primeiro incremento do agente local descobre a ferramenta por HTTPS com Spring AI e verifica o contrato com um modelo simulado. A decisão financeira permanece em Java determinístico. [ADR 0013](docs/adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) · [Agente local](docs/agente-financiamento.md)
 
 A inteligência artificial não executará regras financeiras críticas. O agente atuará na interpretação, no planejamento, na orquestração de ferramentas e na explicação dos resultados. Autorização, elegibilidade, cálculos financeiros, limites, validações e alterações de estado permanecerão sob responsabilidade de código determinístico.
 

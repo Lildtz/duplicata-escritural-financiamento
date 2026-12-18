@@ -2,6 +2,9 @@ package br.com.duplicataescritural.financiamento.consultarecebiveis.integracao;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -9,11 +12,17 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import br.com.duplicataescritural.financiamento.mcp.IdentidadeMcpFixture;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
@@ -27,12 +36,6 @@ import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoS
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.SelecaoNominal;
 import br.com.duplicataescritural.financiamento.elegibilidade.aplicacao.ServicoSelecaoNominalRde.Selecionada;
 import br.com.duplicataescritural.financiamento.elegibilidade.dominio.AvaliacaoElegibilidade.Resultado;
-import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
-import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde.ResultadoComCustos;
-import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.EnquadramentoIof;
-import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.IofCalculado;
-import br.com.duplicataescritural.financiamento.simulacao.dominio.CalculoCustosDesconto.PremissasCustos;
-import br.com.duplicataescritural.financiamento.simulacao.dominio.MotorSimulacaoDescontoDuplicatas.DescontoPorDuplicata;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -67,12 +70,12 @@ class FluxoJornadaRdeVerticalTests {
     private static final String IUD_AUSENTE = "00000000000000000000";
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final Limites LIMITES = new Limites(Duration.ofSeconds(20), Duration.ofMillis(100), 60, 1);
-    private static final Limites LIMITES_SIMULACAO = new Limites(LIMITES.prazo(), LIMITES.intervalo(), LIMITES.maxConsultas(), 10);
+    private static final String TOOL = "simular_desconto_duplicatas";
 
     @TempDir Path temporario;
 
     @Test
-    void simulaDescontoComIofETarifaPorHttpEInterrompeComOptOutDuranteOLote() throws Exception {
+    void simulaPeloMcpComOrcamentoRdeEOptOutDuranteOLote() throws Exception {
         var hoje = LocalDate.now(SAO_PAULO);
         var vencimento = hoje.plusDays(15);
         var dataAutorizacao = LocalDate.now(ZoneOffset.UTC).minusDays(1);
@@ -88,7 +91,7 @@ class FluxoJornadaRdeVerticalTests {
             signataria.reiniciar(POSTGRES, otlp.endpoint(), identidadesRde(),
                     configuracaoRde(hoje, dataAutorizacao, List.of(primeira, segunda, terceira)));
             var leituras = new LeiturasRde();
-            try (var banco = banco(signataria.url, TOKEN_FINANCIADOR, leituras);
+            try (var banco = banco(signataria.url, TOKEN_FINANCIADOR);
                     var outroBanco = banco(signataria.url, TOKEN_OUTRO_FINANCIADOR)) {
                 var jornada = banco.getBean(ServicoJornadaRde.class);
                 var outro = outroBanco.getBean(ServicoJornadaRde.class);
@@ -149,9 +152,6 @@ class FluxoJornadaRdeVerticalTests {
                 var iuds = List.of(iud, iudTerceira, IUD_AUSENTE);
                 verificarSelecao(selecao.selecionar(agenda, CNPJ, iuds, LIMITES), carteira, iuds, iudForaDaLista);
 
-                var simulacao = banco.getBean(ServicoSimulacaoDescontoRde.class);
-                var taxa = new BigDecimal("0.03");
-                var premissas = new PremissasCustos(EnquadramentoIof.REGIME_GERAL_PJ, Optional.of(new BigDecimal("10.00")));
                 var rotaAgenda = "/agnd/v1/agenda/" + carteira.idAgenda();
                 var rotaCarteira = rotaAgenda + "/carteira/" + carteira.idCarteira();
                 var rotaIud = rotaCarteira + "/duplicatas";
@@ -159,22 +159,33 @@ class FluxoJornadaRdeVerticalTests {
                 var detalheAgenda = get(rotaAgenda, null, 200);
                 var resumoCarteira = get(rotaCarteira, null, 200);
                 var primeiraLeitura = get(rotaIud, iud, 200);
-                leituras.registrarLeituras();
-                var tentativa = simulacao.simularComCustos(agenda, CNPJ, iuds, taxa, premissas, LIMITES_SIMULACAO);
-                assertThat(tentativa.estado()).isEqualTo(EstadoBusca.ENCONTRADO);
-                verificarSimulacaoCompleta(tentativa.valor(), carteira, iuds, iudForaDaLista, avaliacao.dataReferencia(), vencimento);
-                assertThat(leituras.encerrarCaptura()).containsExactly(listaAgendas, detalheAgenda, resumoCarteira,
-                        primeiraLeitura, get(rotaIud, iudTerceira, 200), get(rotaIud, IUD_AUSENTE, 200));
+                try (var mcp = new ClienteMcp(temporario, signataria.url, agenda, leituras)) {
+                    var inicializacao = mcp.resultado(mcp.enviar("initialize", Map.of("protocolVersion", "2025-11-25",
+                            "capabilities", Map.of(), "clientInfo", Map.of("name", "vertical", "version", "1"))));
+                    assertThat(inicializacao.path("protocolVersion").asString()).isEqualTo("2025-11-25");
+                    assertThat(mcp.enviar("notifications/initialized", Map.of()).statusCode()).isEqualTo(202);
+                    var tools = mcp.resultado(mcp.enviar("tools/list", Map.of())).path("tools");
+                    assertThat(tools).extracting(tool -> tool.path("name").asString()).containsExactly(TOOL);
 
-                leituras.revogarAntesDaSegunda(() -> {
-                    var reciboOptOut = jornada.solicitarOptOut(idOptIn);
-                    var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
-                    assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
-                    assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
-                });
-                exigir404(() -> simulacao.simularComCustos(agenda, CNPJ, iuds, taxa, premissas, LIMITES_SIMULACAO));
-                assertThat(leituras.encerrarCaptura()).containsExactly(listaAgendas, detalheAgenda, resumoCarteira,
-                        primeiraLeitura, get(rotaIud, iudTerceira, 404));
+                    leituras.registrarLeituras();
+                    var resultadoMcp = mcp.resultado(mcp.simular(iuds));
+                    assertThat(resultadoMcp.path("isError").asBoolean()).isFalse();
+                    verificarSimulacaoCompleta(resultadoMcp.path("structuredContent"), carteira, iuds, vencimento);
+                    assertThat(leituras.encerrarCaptura()).containsExactly(listaAgendas, detalheAgenda, resumoCarteira,
+                            primeiraLeitura, get(rotaIud, iudTerceira, 200), get(rotaIud, IUD_AUSENTE, 200));
+
+                    verificarLimitesDuranteLeitura(mcp, leituras, iuds, listaAgendas, detalheAgenda, resumoCarteira, primeiraLeitura);
+
+                    leituras.revogarAntesDaSegunda(() -> {
+                        var reciboOptOut = jornada.solicitarOptOut(idOptIn);
+                        var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
+                        assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
+                        assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
+                    });
+                    verificarFalhaSemResultado(mcp.resultado(mcp.simular(iuds)), "AGENDA_INACESSIVEL");
+                    assertThat(leituras.encerrarCaptura()).containsExactly(listaAgendas, detalheAgenda, resumoCarteira,
+                            primeiraLeitura, get(rotaIud, iudTerceira, 404));
+                }
 
                 assertThat(jornada.acompanharAgenda(agenda, LIMITES).processamento().estado())
                         .isEqualTo(EstadoProcessamentoAgenda.CONCLUIDO);
@@ -186,38 +197,100 @@ class FluxoJornadaRdeVerticalTests {
         }
     }
 
-    private static void verificarSimulacaoCompleta(ResultadoComCustos resultado, ResumoCarteira carteira,
-            List<String> iuds, String iudForaDaLista, LocalDate dataComercial, LocalDate vencimento) {
-        assertThat(resultado.simulacao()).isInstanceOfSatisfying(ServicoSimulacaoDescontoRde.Calculada.class, calculada -> {
-            verificarSelecao(new Busca<>(EstadoBusca.ENCONTRADO, calculada.selecao()), carteira, iuds, iudForaDaLista);
-            var desconto = calculada.desconto();
-            assertThat(desconto.dataAntecipacao()).isEqualTo(dataComercial);
-            // A fotografia pode ser materializada após a meia-noite comercial da emissão da fixture.
-            long diasPrimeira = ChronoUnit.DAYS.between(dataComercial, vencimento);
-            assertThat(diasPrimeira).isBetween(14L, 15L);
-            boolean mesmoDia = diasPrimeira == 15;
-            assertThat(desconto.duplicatas()).containsExactly(
-                    new DescontoPorDuplicata(iuds.get(1), vencimento.minusDays(1), diasPrimeira - 1,
-                            new BigDecimal("300.03"), new BigDecimal(mesmoDia ? "4.20" : "3.90"),
-                            new BigDecimal(mesmoDia ? "295.83" : "296.13")),
-                    new DescontoPorDuplicata(iuds.getFirst(), vencimento, diasPrimeira,
-                            new BigDecimal("100.01"), new BigDecimal(mesmoDia ? "1.50" : "1.40"),
-                            new BigDecimal(mesmoDia ? "98.51" : "98.61")));
-            assertThat(desconto.saldoRemanescenteTotal()).isEqualTo(new BigDecimal("400.04"));
-            assertThat(desconto.encargoFinanceiroTotal()).isEqualTo(new BigDecimal(mesmoDia ? "5.70" : "5.30"));
-            assertThat(desconto.valorAntecipadoTotalAntesDeTributosETarifas())
-                    .isEqualTo(new BigDecimal(mesmoDia ? "394.34" : "394.74"));
-
-            assertThat(resultado.custos()).hasValueSatisfying(custos -> {
-                assertThat(custos.iof()).isEqualTo(new IofCalculado("DESCONTO_PJ_DECRETO_12499_2025", dataComercial,
-                        new BigDecimal(mesmoDia ? "394.34" : "394.74"), new BigDecimal("0.000082"), new BigDecimal("0.0038"),
-                        new BigDecimal(mesmoDia ? "0.46" : "0.43"), new BigDecimal("1.50")));
-                assertThat(custos.premissas().tarifa()).contains(new BigDecimal("10.00"));
-                assertThat(custos.valorAposIofAntesDeTarifa()).contains(new BigDecimal(mesmoDia ? "392.38" : "392.81"));
-                assertThat(custos.valorLiquidoEstimado()).contains(new BigDecimal(mesmoDia ? "382.38" : "382.81"));
-                assertThat(custos.motivosSemLiquido()).isEmpty();
-            });
+    private static void verificarSimulacaoCompleta(JsonNode resposta, ResumoCarteira carteira,
+            List<String> iuds, LocalDate vencimento) {
+        assertThat(resposta.path("estado").asString()).isEqualTo("CALCULADA");
+        var fotografia = resposta.path("fotografia");
+        assertThat(fotografia.path("referenciaEm").asString()).isEqualTo(carteira.fotografia().referenciaEm().toString());
+        assertThat(fotografia.path("versao").asString()).isEqualTo("VERSIONADA");
+        assertThat(resposta.path("exclusoes")).satisfiesExactly(exclusao -> {
+            assertThat(exclusao.path("iud").asString()).isEqualTo(IUD_AUSENTE);
+            assertThat(exclusao.path("motivo").asString()).isEqualTo("AUSENTE_NA_FOTOGRAFIA");
         });
+        var dataComercial = carteira.fotografia().referenciaEm().atZone(SAO_PAULO).toLocalDate();
+        long diasPrimeira = ChronoUnit.DAYS.between(dataComercial, vencimento);
+        assertThat(diasPrimeira).isBetween(14L, 15L);
+        boolean mesmoDia = diasPrimeira == 15;
+
+        var desconto = resposta.path("desconto");
+        assertThat(desconto.path("dataAntecipacao").asString()).isEqualTo(dataComercial.toString());
+        assertThat(desconto.path("taxaDescontoMensal").asString()).isEqualTo("0.03");
+        assertThat(desconto.path("duplicatas")).satisfiesExactly(
+                linha -> verificarLinha(linha, iuds.get(1), vencimento.minusDays(1), diasPrimeira - 1,
+                        "300.03", mesmoDia ? "4.20" : "3.90", mesmoDia ? "295.83" : "296.13"),
+                linha -> verificarLinha(linha, iuds.getFirst(), vencimento, diasPrimeira,
+                        "100.01", mesmoDia ? "1.50" : "1.40", mesmoDia ? "98.51" : "98.61"));
+        assertThat(desconto.path("saldoRemanescenteTotal").asString()).isEqualTo("400.04");
+        assertThat(desconto.path("encargoFinanceiroTotal").asString()).isEqualTo(mesmoDia ? "5.70" : "5.30");
+        var antecipado = mesmoDia ? "394.34" : "394.74";
+        assertThat(desconto.path("valorAntecipadoTotalAntesDeTributosETarifas").asString()).isEqualTo(antecipado);
+
+        var custos = resposta.path("custos");
+        var iof = custos.path("iof");
+        assertThat(iof.path("estado").asString()).isEqualTo("CALCULADO");
+        assertThat(iof.path("regraFiscal").asString()).isEqualTo("DESCONTO_PJ_DECRETO_12499_2025");
+        assertThat(iof.path("dataAntecipacao").asString()).isEqualTo(dataComercial.toString());
+        assertThat(iof.path("baseOperacao").asString()).isEqualTo(antecipado);
+        assertThat(iof.path("aliquotaDiaria").asString()).isEqualTo("0.000082");
+        assertThat(iof.path("aliquotaAdicional").asString()).isEqualTo("0.0038");
+        assertThat(iof.path("valorDiario").asString()).isEqualTo(mesmoDia ? "0.46" : "0.43");
+        assertThat(iof.path("valorAdicional").asString()).isEqualTo("1.50");
+        assertThat(iof.path("valorTotal").asString()).isEqualTo(mesmoDia ? "1.96" : "1.93");
+        assertThat(custos.path("tarifa").asString()).isEqualTo("10.00");
+        assertThat(custos.path("valorAposIofAntesDeTarifa").asString()).isEqualTo(mesmoDia ? "392.38" : "392.81");
+        assertThat(custos.path("valorLiquidoEstimado").asString()).isEqualTo(mesmoDia ? "382.38" : "382.81");
+        assertThat(custos.path("motivosSemLiquido").size()).isZero();
+    }
+
+    private static void verificarLinha(JsonNode linha, String iud, LocalDate vencimento, long dias,
+            String saldo, String encargo, String antecipado) {
+        assertThat(linha.path("iud").asString()).isEqualTo(iud);
+        assertThat(linha.path("vencimento").asString()).isEqualTo(vencimento.toString());
+        assertThat(linha.path("diasCorridos").asLong()).isEqualTo(dias);
+        assertThat(linha.path("saldoRemanescente").asString()).isEqualTo(saldo);
+        assertThat(linha.path("encargoFinanceiro").asString()).isEqualTo(encargo);
+        assertThat(linha.path("valorAntecipadoAntesDeTributosETarifas").asString()).isEqualTo(antecipado);
+    }
+
+    private static void verificarFalhaSemResultado(JsonNode resposta, String codigo) {
+        assertThat(resposta.path("isError").asBoolean()).isTrue();
+        var dados = resposta.path("structuredContent");
+        assertThat(dados.path("codigo").asString()).isEqualTo(codigo);
+        assertThat(dados.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+        assertThat(resposta.path("content")).satisfiesExactly(texto ->
+                assertThat(new JsonMapper().readTree(texto.path("text").asString())).isEqualTo(dados));
+    }
+
+    private static void verificarLimitesDuranteLeitura(ClienteMcp mcp, LeiturasRde leituras, List<String> iuds,
+            ChamadaRde lista, ChamadaRde detalhe, ChamadaRde resumo, ChamadaRde primeiraLeitura) throws Exception {
+        var chegaramAoIud = new CountDownLatch(2);
+        var liberarRespostas = new CountDownLatch(1);
+        leituras.registrarLeituras();
+        leituras.reterIuds = () -> {
+            chegaramAoIud.countDown();
+            try {
+                assertThat(liberarRespostas.await(30, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+        };
+        var primeira = mcp.simularAsync(iuds);
+        var segunda = mcp.simularAsync(iuds);
+        try {
+            assertThat(chegaramAoIud.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(mcp.simular(iuds).statusCode()).isEqualTo(503);
+            // O primeiro GET por IUD j? respondeu nas duas jornadas. Ret?m a entrega
+            // ao Banco DUP por um or?amento inteiro, sem alterar o timeout do transporte.
+            Thread.sleep(Duration.ofSeconds(15));
+        } finally {
+            liberarRespostas.countDown();
+        }
+        verificarFalhaSemResultado(mcp.resultado(primeira.get(10, TimeUnit.SECONDS)), "LIMITE_ATINGIDO");
+        verificarFalhaSemResultado(mcp.resultado(segunda.get(10, TimeUnit.SECONDS)), "LIMITE_ATINGIDO");
+        leituras.reterIuds = null;
+        assertThat(leituras.encerrarCaptura()).containsExactlyInAnyOrder(
+                lista, detalhe, resumo, primeiraLeitura, lista, detalhe, resumo, primeiraLeitura);
     }
 
     private static void verificarSelecao(Busca<SelecaoNominal> busca, ResumoCarteira carteira,
@@ -359,9 +432,10 @@ class FluxoJornadaRdeVerticalTests {
     private record ChamadaRde(HttpMethod metodo, String rota, String iud, int status) { }
 
     private static final class LeiturasRde implements ClientHttpRequestInterceptor {
-        private final List<ChamadaRde> chamadas = new ArrayList<>();
-        private boolean registrar;
-        private Runnable revogar;
+        private final ConcurrentLinkedQueue<ChamadaRde> chamadas = new ConcurrentLinkedQueue<>();
+        private volatile boolean registrar;
+        private volatile Runnable revogar;
+        private volatile Runnable reterIuds;
 
         private void registrarLeituras() {
             chamadas.clear();
@@ -398,7 +472,88 @@ class FluxoJornadaRdeVerticalTests {
             }
             var resposta = execucao.execute(requisicao, corpo);
             chamadas.add(new ChamadaRde(requisicao.getMethod(), uri.getPath(), iud, resposta.getStatusCode().value()));
+            var reter = reterIuds;
+            if (iud != null && reter != null) {
+                // Completa a leitura HTTP antes de atrasar a entrega do corpo em memória.
+                resposta.getBody().readAllBytes();
+                reter.run();
+            }
             return resposta;
+        }
+    }
+
+    private static final class ClienteMcp implements AutoCloseable {
+        private final ConfigurableApplicationContext contexto;
+        private final IdentidadeMcpFixture identidade;
+        private final HttpClient http;
+        private final String token;
+        private final JsonMapper json = new JsonMapper();
+
+        private ClienteMcp(Path temporario, String url, Recibo agenda, LeiturasRde leituras) throws Exception {
+            identidade = new IdentidadeMcpFixture(temporario.resolve("mcp"));
+            var sujeito = "financiador-vertical";
+            token = identidade.token(sujeito);
+            var propriedades = new HashMap<>(identidade.propriedades());
+            var vinculo = "financiamento.mcp.financiadores[0]";
+            propriedades.putAll(Map.of(
+                    "SIGNATARIA_URL_BASE", url, "SIGNATARIA_TOKEN", TOKEN_FINANCIADOR,
+                    "management.opentelemetry.tracing.export.otlp.enabled", false,
+                    "financiamento.signataria.cnpj-financiador", CNPJ_FINANCIADOR,
+                    vinculo + ".sujeito", sujeito, vinculo + ".cnpj-financiador", CNPJ_FINANCIADOR,
+                    vinculo + ".agendas[0].referencia", "agenda-vertical",
+                    vinculo + ".agendas[0].cnpj-sacador", CNPJ,
+                    vinculo + ".agendas[0].id-processamento", agenda.idProcessamento()));
+            contexto = new SpringApplicationBuilder(FinanciamentoApplication.class).profiles("local")
+                    .initializers((GenericApplicationContext ctx) -> {
+                        ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical-mcp", propriedades));
+                        ctx.registerBean(RestClientCustomizer.class,
+                                () -> builder -> builder.bufferContent((uri, metodo) -> uri.getPath().endsWith("/duplicatas"))
+                                        .requestInterceptor(leituras));
+                    }).properties("spring.main.banner-mode=off", "logging.level.root=ERROR").run();
+            http = HttpClient.newBuilder().sslContext(identidade.tls).connectTimeout(Duration.ofSeconds(5)).build();
+        }
+
+        private java.net.http.HttpRequest pedido(String metodo, Map<String, Object> parametros) {
+            var corpo = json.createObjectNode().put("jsonrpc", "2.0").put("method", metodo);
+            if (!metodo.startsWith("notifications/")) {
+                corpo.put("id", 1);
+            }
+            corpo.set("params", json.valueToTree(parametros));
+            return java.net.http.HttpRequest.newBuilder(URI.create(identidade.recurso))
+                    .timeout(Duration.ofSeconds(40)).header("Authorization", "Bearer " + token)
+                    .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+                    .header("MCP-Protocol-Version", "2025-11-25")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(corpo.toString())).build();
+        }
+
+        private HttpResponse<String> enviar(String metodo, Map<String, Object> parametros) throws Exception {
+            return http.send(pedido(metodo, parametros), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private java.net.http.HttpRequest pedidoSimulacao(List<String> iuds) {
+            return pedido("tools/call", Map.of("name", TOOL, "arguments", Map.of("referenciaAgenda", "agenda-vertical",
+                    "iuds", iuds, "taxaDescontoMensal", "0.03", "enquadramentoIof", "REGIME_GERAL_PJ", "tarifa", "10.00")));
+        }
+
+        private HttpResponse<String> simular(List<String> iuds) throws Exception {
+            return http.send(pedidoSimulacao(iuds), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private java.util.concurrent.CompletableFuture<HttpResponse<String>> simularAsync(List<String> iuds) {
+            return http.sendAsync(pedidoSimulacao(iuds), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private JsonNode resultado(HttpResponse<String> resposta) {
+            assertThat(resposta.statusCode()).isEqualTo(200);
+            var envelope = json.readTree(resposta.body());
+            assertThat(envelope.has("result")).withFailMessage("Resposta MCP inv?lida: %s", envelope).isTrue();
+            return envelope.get("result");
+        }
+
+        @Override
+        public void close() {
+            http.close();
+            contexto.close();
         }
     }
 

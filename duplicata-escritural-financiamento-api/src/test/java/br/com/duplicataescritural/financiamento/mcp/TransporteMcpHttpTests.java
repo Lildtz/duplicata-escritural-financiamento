@@ -3,39 +3,25 @@ package br.com.duplicataescritural.financiamento.mcp;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyStore;
-import java.security.interfaces.RSAPrivateKey;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Base64;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
-import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManagerFactory;
 
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import org.junit.jupiter.api.AfterAll;
@@ -77,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(OutputCaptureExtension.class)
 class TransporteMcpHttpTests {
-    private static final String EMISSOR = "https://emissor.example.test";
+    private static final String EMISSOR = IdentidadeMcpFixture.EMISSOR;
     private static final String SENHA_FIXTURE = "somente-teste";
     private static final String SUJEITO = "financiador-fixture";
     private static final String CNPJ_FINANCIADOR = "12345678000195";
@@ -101,8 +87,7 @@ class TransporteMcpHttpTests {
 
     private final JsonMapper json = new JsonMapper();
     private ConfigurableApplicationContext contexto;
-    private RSAPrivateKey chave;
-    private SSLContext tls;
+    private IdentidadeMcpFixture identidade;
     private HttpClient http;
     private GatewayRde rde;
     private int porta;
@@ -112,47 +97,20 @@ class TransporteMcpHttpTests {
 
     @BeforeAll
     void iniciar(@TempDir Path diretorio) throws Exception {
-        var chaves = diretorio.resolve("fixture.p12");
-        var keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
-        var processo = new ProcessBuilder(keytool, "-genkeypair", "-alias", "fixture",
-                "-keyalg", "RSA", "-keysize", "2048", "-dname", "CN=127.0.0.1", "-ext", "SAN=ip:127.0.0.1",
-                "-storetype", "PKCS12", "-keystore", chaves.toString(), "-storepass", SENHA_FIXTURE, "-validity", "2")
-                .redirectErrorStream(true).start();
-        assertThat(processo.waitFor(15, TimeUnit.SECONDS)).isTrue();
-        assertThat(processo.exitValue()).withFailMessage(() -> lerSaida(processo)).isZero();
-        var senha = SENHA_FIXTURE.toCharArray();
-        var deposito = KeyStore.getInstance(chaves.toFile(), senha);
-        var certificado = deposito.getCertificate("fixture");
-        chave = (RSAPrivateKey) deposito.getKey("fixture", senha);
-        var publica = Files.writeString(diretorio.resolve("emissor.pem"), "-----BEGIN PUBLIC KEY-----\n"
-                + Base64.getMimeEncoder().encodeToString(certificado.getPublicKey().getEncoded())
-                + "\n-----END PUBLIC KEY-----\n");
-
-        var confianca = KeyStore.getInstance("PKCS12");
-        confianca.load(null);
-        confianca.setCertificateEntry("fixture", certificado);
-        var gerenciador = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        gerenciador.init(confianca);
-        tls = SSLContext.getInstance("TLS");
-        tls.init(null, gerenciador.getTrustManagers(), null);
-        http = HttpClient.newBuilder().sslContext(tls).version(HttpClient.Version.HTTP_1_1)
+        identidade = new IdentidadeMcpFixture(diretorio);
+        porta = identidade.porta;
+        origem = identidade.origem;
+        recurso = identidade.recurso;
+        http = HttpClient.newBuilder().sslContext(identidade.tls).version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5)).build();
-        try (var socket = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))) {
-            porta = socket.getLocalPort();
-        }
-        origem = "https://127.0.0.1:" + porta;
-        recurso = origem + ENDPOINT;
         var vinculo = "financiamento.mcp.financiadores[0]";
         var outroVinculo = "financiamento.mcp.financiadores[1]";
         contexto = new SpringApplicationBuilder(FinanciamentoApplication.class, FixtureRde.class)
                 .profiles("local", "monitoramento")
+                .initializers(ctx -> ctx.getEnvironment().getPropertySources()
+                        .addFirst(new MapPropertySource("mcp-tls", identidade.propriedades())))
                 .initializers(ctx -> ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("mcp-fixture",
-                        Map.ofEntries(Map.entry("server.port", porta), Map.entry("server.address", "127.0.0.1"),
-                                Map.entry("server.ssl.enabled", true), Map.entry("server.ssl.key-store", chaves.toUri().toString()),
-                                Map.entry("server.ssl.key-store-password", SENHA_FIXTURE),
-                                Map.entry("financiamento.mcp.habilitado", true), Map.entry("financiamento.mcp.recurso", recurso),
-                                Map.entry("financiamento.mcp.emissor", EMISSOR),
-                                Map.entry("financiamento.mcp.chave-publica", publica.toUri().toString()),
+                        Map.ofEntries(
                                 Map.entry("financiamento.signataria.cnpj-financiador", CNPJ_FINANCIADOR),
                                 Map.entry(vinculo + ".sujeito", SUJEITO),
                                 Map.entry(vinculo + ".cnpj-financiador", CNPJ_FINANCIADOR),
@@ -501,7 +459,7 @@ class TransporteMcpHttpTests {
     }
 
     private SSLSocket iniciarCorpoFragmentado() throws IOException {
-        var socket = (SSLSocket) tls.getSocketFactory().createSocket("127.0.0.1", porta);
+        var socket = (SSLSocket) identidade.tls.getSocketFactory().createSocket("127.0.0.1", porta);
         try {
             socket.setSoTimeout(5000);
             socket.startHandshake();
@@ -541,11 +499,7 @@ class TransporteMcpHttpTests {
     }
 
     private String assinar(String emissor, String audiencia, Instant expira, String escopo, String sujeito) throws JOSEException {
-        var claims = new JWTClaimsSet.Builder().issuer(emissor).subject(sujeito).audience(audiencia)
-                .expirationTime(expira == null ? null : Date.from(expira)).claim("scope", escopo).build();
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);
-        jwt.sign(new RSASSASigner(chave));
-        return jwt.serialize();
+        return identidade.assinar(emissor, audiencia, expira, escopo, sujeito);
     }
 
     private ObjectNode argumentos(String referencia) {
@@ -605,14 +559,6 @@ class TransporteMcpHttpTests {
         @Primary
         GatewayRde gatewayRdeFixture() {
             return mock(GatewayRde.class);
-        }
-    }
-
-    private static String lerSaida(Process processo) {
-        try {
-            return new String(processo.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return e.getMessage();
         }
     }
 }

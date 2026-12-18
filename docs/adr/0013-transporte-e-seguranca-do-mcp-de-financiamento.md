@@ -1,6 +1,6 @@
 # ADR 0013 — Transporte e segurança do MCP de Financiamento
 
-**Status** — Aceito em Architecture Review. Transporte, segurança, ferramenta e autorização de negócio aprovados em Code Review.
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review.
 
 **Data** — 2026-12-18
 
@@ -121,13 +121,40 @@ Para a simulação, o piloto usa de 1 a 10 IUDs distintos por chamada, até
 controlado pelo servidor e inclui listagem, detalhe, resumo e leituras
 por IUD. Uma chamada HTTP em trânsito permanece sujeita aos timeouts
 do adapter. A jornada descarta respostas após o prazo e o limite de
-concorrência continua ocupado até a execução terminar. A validação vertical
-com a Signatária pertence ao terceiro incremento.
+concorrência continua ocupado até a execução terminar.
 
 O MCP usa o bootJAR e a imagem já definidos para o Banco DUP. A publicação
 continua condicionada ao fluxo de CI, proveniência e análise de imagem.
 A investigação de cobertura Java segue postergada.
 [ADR 0011](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+## Validação vertical
+
+O incremento 3 foi aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. O teste vertical e os 21 testes HTTP de transporte passaram.
+
+`FluxoJornadaRdeVerticalTests.simulaPeloMcpComOrcamentoRdeEOptOutDuranteOLote`
+usa o endpoint HTTPS real do Banco DUP e a fixture de API, Worker e
+PostgreSQL descartável da Signatária. A jornada inicializa o cliente, lista
+a única ferramenta e executa a simulação do ADR 0012. As asserções conferem
+fotografia, exclusão, linhas por IUD, encargo, IOF, tarifa e líquido
+estimado. A captura HTTP confirma uma busca de Agenda, um detalhe, um
+resumo de Carteira e uma leitura por IUD solicitado.
+
+O teste consome as primeiras respostas HTTP por IUD de duas jornadas
+reais e retém sua entrega ao caso de uso no Banco DUP. A terceira chamada
+recebe `503` enquanto as duas
+vagas estão ocupadas. Ao liberar as respostas após 15 segundos, ambas as
+jornadas retornam `LIMITE_ATINGIDO`, sem novas consultas ou resultados
+parciais. A espera controlada na fixture exercita o prazo da jornada sem
+alterar os timeouts do cliente RDE.
+
+Em outra chamada, a fixture efetiva o Opt-out entre o primeiro e o segundo
+GET por IUD. A Signatária retorna `404` na segunda leitura, a Tool retorna
+`AGENDA_INACESSIVEL` e a jornada encerra antes do terceiro IUD. O conteúdo
+estruturado e o texto retornam apenas o estado e o código de erro com sua
+mensagem. Os testes focados anteriores cobrem o teto de 16 KiB por POST e
+o limite de 15 leituras com páginas de até 25 itens.
+[Cenário financeiro de referência](0012-simulacao-de-desconto-de-duplicatas.md#validação-vertical-do-incremento-4)
 
 ## Configuração local
 

@@ -1375,7 +1375,7 @@ formaliza a topologia, os controles e o recorte de cada incremento.
 | --- | --- | --- |
 | 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. |
 | 2. Ferramenta e autorização | Expor `simular_desconto_duplicatas` com vínculos provisionados, autorização anterior à consulta e orçamento RDE controlado pelo servidor. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. Testes HTTP com gateway simulado, incluindo rejeição de argumentos ausentes ou nulos com zero chamadas RDE. |
-| 3. Validação vertical | Verificar a simulação pelo cliente MCP, incluindo falhas da jornada, Opt-out entre leituras e ausência de resultado parcial. | Planejado. |
+| 3. Validação vertical | Validar inicialização, descoberta e execução por HTTPS, simulação do ADR 0012, saturação concorrente, prazo RDE e Opt-out entre leituras, com a Signatária real da fixture. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. [Evidências](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical) |
 
 ### Agente de financiamento
 

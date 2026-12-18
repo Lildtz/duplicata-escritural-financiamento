@@ -1249,8 +1249,8 @@ com código de saída 1. O relatório tem SHA-256
 
 ### Encerramento da revisão técnica de F01 e F02
 
-As implementações de F01 e F02 foram aprovadas em Code Review e permanecem
-na candidata local. O diagnóstico do Banco DUP confirmou a identidade da
+As implementações de F01 e F02 foram aprovadas em Code Review. O diagnóstico
+local do Banco DUP confirmou a identidade da
 imagem com F02 e o bloqueio de cobertura incompleta com F01. O novo
 snapshot do índice Java identificou 49 dos 89 JARs e deixou a recuperação
 da cobertura pendente para operação.
@@ -1258,8 +1258,24 @@ da cobertura pendente para operação.
 A investigação dessa cobertura foi postergada. A guarda bloqueia a
 publicação ou a confirmação de reutilização de qualquer imagem com omissões
 ou divergências no inventário de JARs de terceiros. O diagnóstico com o
-novo snapshot se restringiu ao Banco DUP. A integração da candidata e sua
-validação operacional seguem pendentes.
+novo snapshot se restringiu ao Banco DUP.
+
+### Encerramento de Security e publicação do MCP Server
+
+| Entrega | Merge na `main` | CI pós-merge | Publicação no GHCR |
+| --- | --- | --- | --- |
+| Security ([PR #51](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/51)) | `6b0f2ef5c825d50e9a3a78162b1c5381d590ce6b` | [Aprovada](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50362369523) | [Bloqueada](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50363079145) por inventário Java incompleto nas três imagens |
+| MCP Server ([PR #52](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/52)) | `e54f570a92addd0fbe09db40814c441f5484e879` | [Aprovada](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50366558781) | [Bloqueada](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50367471455) pela guarda de inventário Java nas três imagens |
+
+O PR #51 integrou F01, que reconcilia o inventário de JARs empacotados com
+o relatório Trivy, e F02, que vincula o relatório à configuração da imagem
+inspecionada. As duas publicações foram interrompidas antes do push.
+
+Na execução do PR #52, o job do Banco DUP registrou divergência de identidade
+ou versão para `nimbus-jose-jwt-10.9.1.jar`. Os jobs da API e do Worker da
+Signatária registraram inventário Java incompleto. A causa da divergência
+permanece indeterminada. A investigação da divergência e das omissões foi
+postergada. [Log do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50367471455/job/155385394207)
 
 ## 4.5.3 — Deployment remoto postergado
 

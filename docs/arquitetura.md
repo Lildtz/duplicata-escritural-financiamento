@@ -81,7 +81,7 @@ abrange o ensaio local e a entrega pós-merge.
 flowchart TB
     accTitle: Containers alvo com mensageria isolada por instituição
     subgraph banco["Banco DUP"]
-        ba["E · Banco DUP API<br/>MCP · Transporte e ferramenta de simulação aprovados em Code Review"]
+        ba["E · Banco DUP API<br/>MCP · Transporte e ferramenta de simulação integrados"]
         bw["C · Papel Worker"]
         br["E · Adapter RDE<br/>componente interno"]
         bp[("C · PostgreSQL próprio")]
@@ -123,8 +123,8 @@ A Outbox é armazenamento transacional no PostgreSQL da Signatária.
 O relay publica no Kafka da Signatária. O PostgreSQL e o Kafka próprios
 do Banco DUP estão planejados sob a condição de uma jornada financeira
 durável. O transporte MCP stateless e a cadeia de segurança dedicada do
-mesmo processo do Banco DUP foram aprovados em Code Review. A ferramenta
-de simulação também foi aprovada e resolve o vínculo de negócio antes de chamar
+mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
+de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 [Condicionantes do MCP](roadmap.md#mcp-server) ·

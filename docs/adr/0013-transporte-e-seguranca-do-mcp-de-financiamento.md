@@ -1,8 +1,17 @@
 # ADR 0013 — Transporte e segurança do MCP de Financiamento
 
-**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review.
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review e integrados à `main`.
 
 **Data** — 2026-12-18
+
+## Encerramento da entrega
+
+O [PR #52](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/52)
+integrou transporte e segurança, ferramenta e autorização, e validação
+vertical no merge `e54f570a92addd0fbe09db40814c441f5484e879`.
+A [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50366558781)
+foi aprovada. A publicação no GHCR foi bloqueada pela guarda de inventário
+Java. [Resultado da publicação](../continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server)
 
 ## Contexto
 

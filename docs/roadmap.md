@@ -63,8 +63,8 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | Seleção nominal RDE por IUD na Agenda Online | Integrada pelo PR #46 em `5a71fb7`. Consulta em lote, seleção e concentração nominal validadas localmente |
 | Após 5.4 | Simulação de desconto de duplicatas escriturais | Integrada pelo PR #48 em `1764c85`. CI pós-merge aprovada e publicação no GHCR concluída. [Evidências](#simulação-de-desconto-de-duplicatas-escriturais) |
 | Manutenção | Spring Boot 4.1.4 | Integrada pelo [PR #50](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/50) em `1e7d923`. CI pós-merge aprovada e três imagens publicadas no GHCR. [Digests, proveniência e comparação Trivy](continuous-delivery.md#atualização-do-spring-boot-para-414) |
-| Manutenção | F01 — Cobertura Java da guarda de publicação | Implementação aprovada em Code Review. A guarda bloqueou as 40 omissões do Banco DUP. A recuperação da cobertura Java é pendência operacional e a investigação foi postergada. [Encerramento da revisão](continuous-delivery.md#encerramento-da-revisão-técnica-de-f01-e-f02) |
-| Manutenção | F02 — Identidade da imagem analisada | Implementação aprovada em Code Review. O diagnóstico do Banco DUP confirmou a correspondência entre o digest de configuração do TAR e o identificador do relatório. A integração da candidata segue pendente. [Evidências](continuous-delivery.md#identidade-da-imagem-analisada-f02) |
+| Manutenção | Security — guarda de inventário Java | Integrada pelo PR #51 em `6b0f2ef`. CI pós-merge aprovada e publicação no GHCR bloqueada por inventário incompleto. [Evidências](continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server) |
+| Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 
 ---
 
@@ -1365,7 +1365,7 @@ JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 ### MCP Server
 
-**Topologia e estratégia aprovadas em Architecture Review.** Adapter de entrada no
+**Integrado à `main` pelo [PR #52](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/52).** Adapter de entrada no
 executável `duplicata-escritural-financiamento-api`, com Streamable HTTP
 sem estado de sessão. A primeira ferramenta, `simular_desconto_duplicatas`,
 reutiliza o caso de uso do [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md).
@@ -1376,17 +1376,21 @@ foi concluída no merge `1e7d923`, base do primeiro incremento do MCP.
 O [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 formaliza a topologia, os controles e o recorte de cada incremento.
 
+O merge `e54f570` passou na CI pós-merge. No GHCR, a guarda bloqueou o
+Banco DUP por divergência de identidade ou versão de
+`nimbus-jose-jwt-10.9.1.jar` e as duas imagens da Signatária por inventário
+Java incompleto. A investigação segue postergada.
+[Evidências de CI e publicação](continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server)
+
 | Incremento | Condição de aceite | Estado |
 | --- | --- | --- |
-| 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. |
-| 2. Ferramenta e autorização | Expor `simular_desconto_duplicatas` com vínculos provisionados, autorização anterior à consulta e orçamento RDE controlado pelo servidor. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. Testes HTTP com gateway simulado, incluindo rejeição de argumentos ausentes ou nulos com zero chamadas RDE. |
-| 3. Validação vertical | Validar inicialização, descoberta e execução por HTTPS, simulação do ADR 0012, saturação concorrente, prazo RDE e Opt-out entre leituras, com a Signatária real da fixture. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. [Evidências](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical) |
+| 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review e integrado. |
+| 2. Ferramenta e autorização | Expor `simular_desconto_duplicatas` com vínculos provisionados, autorização anterior à consulta e orçamento RDE controlado pelo servidor. | Aprovado em Code Review e integrado. Testes HTTP com gateway simulado, incluindo rejeição de argumentos ausentes ou nulos com zero chamadas RDE. |
+| 3. Validação vertical | Validar inicialização, descoberta e execução por HTTPS, simulação do ADR 0012, saturação concorrente, prazo RDE e Opt-out entre leituras, com a Signatária real da fixture. | Aprovado em Code Review e integrado. [Evidências](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical) |
 
-**Wiki.** As páginas **Arquitetura** e **Estado e roadmap** foram preparadas
-sobre `574254dba03cb94fc8b833f842e8fe5f06e14295`, com o MCP como capacidade
-planejada de topologia aprovada. **Estado e roadmap** registra também a
-limitação de cobertura Java observada na publicação do Boot 4.1.4.
-A publicação aguarda autorização própria.
+**Wiki.** Atualizações preparadas para **Arquitetura**, **Capacidades e contratos**
+e **Estado e roadmap**, com a integração do MCP local e o registro dos
+bloqueios de publicação. A publicação documental aguarda autorização própria.
 
 ### Agente de financiamento
 

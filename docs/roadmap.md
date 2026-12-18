@@ -1365,26 +1365,22 @@ JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 ### MCP Server
 
-**Topologia aprovada em Architecture Review.** Adapter de entrada no
+**Topologia e estratégia aprovadas em Architecture Review.** Adapter de entrada no
 executável `duplicata-escritural-financiamento-api`, com Streamable HTTP
 sem estado de sessão. A primeira ferramenta, `simular_desconto_duplicatas`,
 reutiliza o caso de uso do [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md).
 
-A atualização independente do
-[Spring Boot](continuous-delivery.md#atualização-do-spring-boot-para-414)
-foi concluída. O MCP segue planejado e a implementação requer autorização
-própria. O primeiro incremento deve atender às seguintes condições de aceite.
+A atualização independente para
+[Spring Boot 4.1.4](continuous-delivery.md#atualização-do-spring-boot-para-414)
+foi concluída no merge `1e7d923`, base do primeiro incremento do MCP.
+O [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
+formaliza a topologia, os controles e o recorte de cada incremento.
 
-- Provisionar no servidor o vínculo entre o chamador autenticado, o papel
-  de Financiador e o recorte autorizado de Sacador e Agenda. A identidade
-  vem da autenticação e do vínculo provisionado.
-- Implementar a descoberta de metadados do recurso protegido conforme a
-  revisão MCP adotada.
-- Isolar a cadeia de segurança do endpoint MCP no executável existente e
-  preservar as fronteiras e a topologia operacional.
-- Aplicar desde o piloto limites efetivos de concorrência, tamanho de
-  requisição e orçamento da jornada RDE.
-- Formalizar a topologia e o modelo de segurança em novo ADR.
+| Incremento | Condição de aceite | Estado |
+| --- | --- | --- |
+| 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. |
+| 2. Ferramenta e autorização | Expor `simular_desconto_duplicatas` com vínculos provisionados, autorização anterior à consulta e orçamento RDE controlado pelo servidor. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. Testes HTTP com gateway simulado, incluindo rejeição de argumentos ausentes ou nulos com zero chamadas RDE. |
+| 3. Validação vertical | Validar inicialização, descoberta e execução por HTTPS, simulação do ADR 0012, saturação concorrente, prazo RDE e Opt-out entre leituras, com a Signatária real da fixture. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. [Evidências](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical) |
 
 **Wiki.** As páginas **Arquitetura** e **Estado e roadmap** foram preparadas
 sobre `574254dba03cb94fc8b833f842e8fe5f06e14295`, com o MCP como capacidade

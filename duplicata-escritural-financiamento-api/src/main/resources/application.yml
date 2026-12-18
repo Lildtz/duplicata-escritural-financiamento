@@ -23,6 +23,11 @@ management:
       exposure:
         include: health,info
 logging:
+  level:
+    # As bibliotecas incluem detalhes do cliente e da desserialização nos logs.
+    org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport: "OFF"
+    io.modelcontextprotocol.server.McpStatelessAsyncServer: "OFF"
+    io.modelcontextprotocol.spec.McpSchema: "OFF"
   structured:
     format:
       console: logstash
@@ -30,3 +35,7 @@ logging:
       add:
         service: ${spring.application.name}
       exclude: stack_trace
+
+financiamento:
+  mcp:
+    habilitado: false

@@ -1,5 +1,8 @@
 package br.com.duplicataescritural.financiamento.observabilidade;
 
+import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ENDPOINT;
+import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.METADADOS;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +27,7 @@ public class SegurancaHttp {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
+                        .requestMatchers(ENDPOINT + "/**", METADADOS + "/**").denyAll()
                         .requestMatchers("/actuator", "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         // Rotas inexistentes continuam chegando ao MVC e retornando 404.

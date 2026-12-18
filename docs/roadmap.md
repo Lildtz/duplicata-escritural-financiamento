@@ -1362,26 +1362,20 @@ JVM da Signatária e as confirmações pós-merge do mantenedor.
 
 ### MCP Server
 
-**Topologia aprovada em Architecture Review.** Adapter de entrada no
+**Topologia e estratégia aprovadas em Architecture Review.** Adapter de entrada no
 executável `duplicata-escritural-financiamento-api`, com Streamable HTTP
 sem estado de sessão. A primeira ferramenta, `simular_desconto_duplicatas`,
 reutiliza o caso de uso do [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md).
 
-A implementação depende da atualização independente do
-[Spring Boot](continuous-delivery.md#atualização-do-spring-boot-para-414)
-e de autorização própria. O primeiro incremento deve atender às seguintes
-condições de aceite.
+A base do primeiro incremento é o merge `1e7d923`, com Spring Boot 4.1.4.
+O [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
+formaliza a topologia, os controles e o recorte de cada incremento.
 
-- Provisionar no servidor o vínculo entre o chamador autenticado, o papel
-  de Financiador e o recorte autorizado de Sacador e Agenda. A identidade
-  vem da autenticação e do vínculo provisionado.
-- Implementar a descoberta de metadados do recurso protegido conforme a
-  revisão MCP adotada.
-- Isolar a cadeia de segurança do endpoint MCP no executável existente e
-  preservar as fronteiras e a topologia operacional.
-- Aplicar desde o piloto limites efetivos de concorrência, tamanho de
-  requisição e orçamento da jornada RDE.
-- Formalizar a topologia e o modelo de segurança em novo ADR.
+| Incremento | Condição de aceite | Estado |
+| --- | --- | --- |
+| 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. |
+| 2. Ferramenta e autorização | Provisionar vínculo entre chamador autenticado, Financiador e recorte de Sacador e Agenda. Expor a simulação existente com orçamento RDE do servidor. | Planejado. |
+| 3. Validação vertical | Verificar a simulação pelo cliente MCP, incluindo falhas da jornada, Opt-out entre leituras e ausência de resultado parcial. | Planejado. |
 
 ### Agente de financiamento
 

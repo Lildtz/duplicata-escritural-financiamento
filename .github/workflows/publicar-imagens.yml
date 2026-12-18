@@ -106,19 +106,28 @@ jobs:
             --metadata-file "$RUNNER_TEMP/build.json" "$contexto"
       - name: Validar plataforma, usuário e labels
         run: python3 .github/scripts/publicacao.py validar
-      - name: Conferir hash do JAR dentro da imagem
-        if: steps.existente.outputs.digest == ''
+      - name: Conferir o JAR e exportar a imagem para análise
+        env:
+          REUTILIZADA: ${{ steps.existente.outputs.digest != '' }}
         run: python3 .github/scripts/publicacao.py validar-jar
+      - name: Fixar por digest o índice Java do Trivy
+        id: indice-java
+        run: python3 .github/scripts/publicacao.py fixar-indice-java
       - name: Analisar SO e dependências Java sem montar o socket Docker
+        env:
+          JAVA_DB_REFERENCIA: ${{ steps.indice-java.outputs.referencia }}
         run: |
-          mkdir -p "$SCAN_DIR/trivy-cache"
-          docker image save --output "$RUNNER_TEMP/imagem.tar" "$IMAGE:sha-$SOURCE_SHA"
+          mkdir -p "$SCAN_DIR"
+          mkdir "$SCAN_DIR/trivy-cache"
           docker run --rm \
             --mount "type=bind,source=$RUNNER_TEMP/imagem.tar,target=/imagem.tar,readonly" \
             --mount "type=bind,source=$SCAN_DIR,target=/analise" \
             "$TRIVY_IMAGE" image --scanners vuln --cache-dir /analise/trivy-cache \
+            --java-db-repository "$JAVA_DB_REFERENCIA" \
             --input /imagem.tar --format json --output "/analise/$APP-vulnerabilidades.json" --no-progress --timeout 15m
-      - name: Bloquear publicação com vulnerabilidade crítica
+      - name: Bloquear publicação com inventário Java divergente ou vulnerabilidade crítica
+        env:
+          JAVA_DB_REFERENCIA: ${{ steps.indice-java.outputs.referencia }}
         run: python3 .github/scripts/publicacao.py vulnerabilidades
       - name: Publicar somente tag ainda ausente
         if: steps.existente.outputs.digest == ''
@@ -139,6 +148,7 @@ jobs:
           name: publicacao-${{ matrix.app }}-${{ needs.autorizar.outputs.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/analise/${{ matrix.app }}-vulnerabilidades.json
+            ${{ runner.temp }}/analise/${{ matrix.app }}-indice-java.json
             ${{ runner.temp }}/${{ matrix.app }}-publicacao.json
           if-no-files-found: ignore
           retention-days: 7

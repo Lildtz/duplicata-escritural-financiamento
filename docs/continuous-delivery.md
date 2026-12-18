@@ -1088,8 +1088,178 @@ da tabela e a presença dos codecs somente no Worker. O relatório
 
 A origem e o empacotamento dos bootJARs seguem o
 [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
-O aceite da candidata depende de Code Review. CI, scan da imagem efetiva
-e publicação no GHCR pertencem ao fluxo de entrega autorizado.
+
+### Integração e publicação
+
+O [PR #50](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/50)
+integrou a atualização à `main` por Merge Commit
+[`1e7d923`](https://github.com/Lildtz/duplicata-escritural-financiamento/commit/1e7d923c6b9595bc73931c165c7488a6a4053105).
+O check **Build e testes** passou na revisão do PR e na tentativa 1 da CI
+pós-merge. A publicação concluiu na tentativa 1 e as três imagens
+`linux/amd64` foram conferidas no GHCR com a tag
+`sha-1e7d923c6b9595bc73931c165c7488a6a4053105`.
+[CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50144337769) ·
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/job/154630782666) ·
+[Publicação no GHCR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50147039347)
+
+Os digests das tags coincidiram com os registros de publicação. Os digests
+de configuração dos manifestos coincidiram com os identificadores de imagem
+dos relatórios Trivy. API e Worker da Signatária usam bootJARs da mesma
+revisão e da mesma tentativa da CI pós-merge, conforme os ADRs 0007 e 0011.
+
+| Imagem em `ghcr.io/lildtz` | Digest OCI confirmado | BootJAR da CI | Registro e Trivy |
+| --- | --- | --- | --- |
+| `duplicata-escritural-financiamento-api` | `sha256:c8c0e79e2a934f622fadf17c62629a3ebf1232d1bd9d89e9d4e5b91c755f7546` | [17156804434](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/artifacts/17156804434) | [17158388584](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50147039347/artifacts/17158388584) |
+| `duplicata-escritural-signataria-api` | `sha256:e76122bf70a667adf80fa50ac93fbfe337ad9d39e53516825a452d4d9242aa07` | [17159635109](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/artifacts/17159635109) | [17159074607](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50147039347/artifacts/17159074607) |
+| `duplicata-escritural-signataria-worker` | `sha256:230c63a136573520532e2ab0869de330c265f708a00b3cdd524d11caf4fa606d` | [17158837985](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/artifacts/17158837985) | [17160430203](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50147039347/artifacts/17160430203) |
+
+### Comparação dos relatórios Trivy publicados
+
+Na comparação por imagem com a publicação imediatamente anterior, do merge
+`e442d7738a2131af80c8d3727df7da2cf3973936`, os relatórios Trivy 0.76.2
+mantiveram os mesmos achados por classe, tipo, pacote e identificador, sem
+mudança de severidade. Cada imagem registrou zero `CRITICAL`, dois `HIGH`,
+54 `MEDIUM` e 17 `LOW`. Os dois `HIGH` continuam associados à
+`CVE-2026-150246` nos pacotes `login` e `passwd`. A triagem permanece
+pendente para os novos digests, conforme os
+[critérios de aceite temporário](#aceite-temporário-proposto-da-cve-2026-150246).
+[Relatórios da publicação anterior](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50135859082#artifacts)
+
+A `CVE-2026-59414` não consta dos seis relatórios comparados. O inventário
+anterior listava o Spring Boot 4.1.2, mas os três relatórios atualizados
+omitem o Spring Boot. O número de pacotes Java inventariados caiu de 89
+para 49 no Banco DUP, de 135 para 84 na API da Signatária e de 124 para 73
+no Worker. A comparação de achados se limita aos componentes observados
+pelo scanner.
+
+A versão corrigida foi confirmada diretamente nos três bootJARs arquivados
+pela CI. Os hashes SHA-256 dos ZIPs e dos JARs conferiram com os registros
+de publicação. Os três JARs contêm `spring-boot` e
+`spring-boot-actuator-autoconfigure` 4.1.4, com ausência de módulos Spring
+Boot 4.1.2. O registro da publicação vincula esses JARs às imagens pelos
+hashes verificados no empacotamento, conforme o ADR 0011.
+
+### Correção da cobertura Java da guarda de publicação (F01)
+
+A comparação entre os bootJARs e os relatórios arquivados mostrou que a
+composição das bibliotecas foi preservada com atualizações de versão. O Trivy
+0.76.2 omitiu 40 JARs no Banco DUP e 51 em cada executável da Signatária.
+As novas omissões atingiram versões atualizadas. Os JARs Spring amostrados
+dependem do índice Java para identificação, e a atualização diária do índice
+antecedeu a publicação dessas versões. Os logs registravam o download do
+índice pela tag, sem o digest necessário para identificar o snapshot histórico.
+[Relatórios anteriores](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50135859082#artifacts) ·
+[Relatórios do Boot 4.1.4](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50147039347#artifacts) ·
+[Execução do índice Java](https://github.com/aquasecurity/trivy-java-db/actions/runs/49937497543)
+
+**Implementação aprovada em Code Review.** O publicador inventaria os JARs em `BOOT-INF/lib`
+do `/app/app.jar` da imagem efetiva e vincula o inventário ao ID da imagem
+no relatório Trivy. Bloqueia quando faltar um JAR de terceiros ou quando
+houver divergência de caminho, identidade ou versão. Usa o nome do JAR,
+o caminho informado pelo Trivy, o PURL quando presente e as coordenadas
+Maven embutidas quando identificáveis. A única exceção à reconciliação é
+`duplicata-escritural-signataria-processamento.jar` nos executáveis API e
+Worker da Signatária. O bloqueio de achados `CRITICAL` continua abrangendo
+todo o relatório.
+
+O workflow resolve e verifica o manifesto OCI do índice Java e entrega a
+referência por digest ao Trivy, em cache novo. O registro de análise contém
+o digest e o `UpdatedAt` lido do índice usado. A publicação inclui esse
+registro com a proveniência existente. Para uma tag já publicada, o fluxo
+confere a imagem pelo digest, aplica a mesma guarda e preserva a atribuição
+de origem comprovável. Para uma tag nova, mantém a verificação do SHA-256
+do JAR da tentativa autorizada da CI antes do push. A correção reforça a
+guarda prevista no [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
+
+**Validação local.** A reaplicação da guarda aos seis pares publicados de
+bootJAR e relatório aceitou os três da revisão `e442d77` e rejeitou os três
+de `1e7d923`, com 40, 51 e 51 JARs de terceiros omitidos, respectivamente.
+A primeira execução diagnóstica usou a imagem do Banco DUP pelo digest
+`sha256:c8c0e79e2a934f622fadf17c62629a3ebf1232d1bd9d89e9d4e5b91c755f7546`
+e o Trivy 0.76.2 do publicador. O Trivy interrompeu a leitura antes da análise
+Java porque o TAR exportado pelo Docker local não continha o blob de
+configuração referenciado no manifesto.
+
+**Diagnóstico complementar.** Os blobs da mesma imagem foram conferidos
+contra o manifesto publicado e carregados em uma tag local temporária. A
+exportação por `docker image save` continha os nove blobs esperados, com
+tamanhos e SHA-256 conferidos. O `/app/app.jar` do TAR correspondia ao hash
+registrado pelo publicador. O Trivy 0.76.2 analisou o TAR uma vez com o
+índice Java `sha256:ccaaf6ebec507c32bea89ea4c66d99c37b977ac2d30c1a861bbfbee2d455304b`,
+cujo `UpdatedAt` é `2026-12-17T00:59:36.466956448Z`.
+
+O diagnóstico reproduziu o inventário Java e os achados do relatório
+publicado do Banco DUP. O Trivy identificou 49 dos 89 JARs, com 40 omissões,
+incluindo o Spring Boot 4.1.4. A guarda bloqueou a reconciliação com o ID
+de configuração verificado no TAR. O relatório complementar tem SHA-256
+`e0dbbb8fc6644cdaab08b7e331643a692881862fb10e6bbceb01e823e1a5f1b4`.
+
+Houve um segundo bloqueio ao usar a saída de `docker image inspect` no
+Docker Desktop local. Seu campo `.Id` retornou o digest do manifesto
+`sha256:c8c0e79e2a934f622fadf17c62629a3ebf1232d1bd9d89e9d4e5b91c755f7546`,
+enquanto o Trivy registrou o digest de configuração
+`sha256:c32c5baa3d2846bb7302594be1a500799c76a503348fc3a6e2ef4ebaa96be2b3`.
+Na implementação anterior ao F02, a comparação de identificadores rejeitou
+esse resultado antes da reconciliação. A incompatibilidade foi observada no
+ambiente local.
+
+**Biblioteca interna da Signatária.** Os bootJARs publicados da API e do
+Worker contêm o mesmo `duplicata-escritural-signataria-processamento.jar`,
+com SHA-256 `d368e35da6e9513882f986a6ec526713f19b49149056e78d7cd862552177945c`.
+A inspeção encontrou 165 classes rastreadas às fontes do módulo, 11 recursos
+próprios e zero JARs embutidos. Spring Data JPA, Spring JDBC, Hibernate,
+Jackson, Micrometer e SLF4J estão em JARs separados de `BOOT-INF/lib` e
+continuam sujeitos à guarda.
+[BootJAR da API](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/artifacts/17159635109) ·
+[BootJAR do Worker](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50146031839/artifacts/17158837985)
+
+### Identidade da imagem analisada (F02)
+
+**Implementação aprovada em Code Review.** O publicador usa o identificador local do
+Docker como referência imutável tanto para ler o JAR da imagem quanto para
+exportar o TAR consumido pelo Trivy. A guarda vincula o inventário e o
+relatório pelo SHA-256 do blob de configuração referenciado em
+`manifest.json`. O publicador rejeita manifesto ou configuração ausente,
+duplicado ou não regular e confere o nome do blob quando contém um digest
+OCI. O mesmo cálculo é usado na conferência pós-push do ADR 0011.
+
+Os quatro testes Python afetados passaram. Na amostra arquivada do Banco DUP,
+o digest de configuração do TAR coincidiu com o `Metadata.ImageID` do Trivy.
+A guarda avançou para a reconciliação e continuou bloqueando as 40 omissões
+do F01. A validação reutilizou o TAR e o relatório do diagnóstico anterior.
+
+Em 18/12/2026 às 11:18 UTC, a consulta ao manifesto do mirror do publicador
+confirmou a troca do índice Java para
+`sha256:c4d725882a5baa6f1792587ef2af7d9a55de92e8f75c671865ce0ef63a05335e`.
+[Manifesto do índice Java no mirror](https://mirror.gcr.io/v2/aquasec/trivy-java-db/manifests/1)
+
+**Diagnóstico de 18/12/2026.** O fluxo corrigido exportou a imagem publicada
+do Banco DUP, com digest de manifesto
+`sha256:c8c0e79e2a934f622fadf17c62629a3ebf1232d1bd9d89e9d4e5b91c755f7546`,
+e conferiu a integridade dos nove blobs do TAR. O Trivy 0.76.2 analisou
+essa imagem uma vez com o novo índice Java fixado por digest, com
+`UpdatedAt` igual a `2026-12-18T01:05:16.35370485Z`. O `Metadata.ImageID`
+coincidiu com o digest da configuração no TAR
+`sha256:c32c5baa3d2846bb7302594be1a500799c76a503348fc3a6e2ef4ebaa96be2b3`.
+
+O Trivy identificou 49 dos 89 JARs empacotados. Persistiram 40 omissões,
+incluindo o Spring Boot 4.1.4. A guarda F01 rejeitou o inventário incompleto
+com código de saída 1. O relatório tem SHA-256
+`c92587e7f11735a9d24d018070834e5ebb5c55256acd3c8a2b7b6cbd3979284a`.
+
+### Encerramento da revisão técnica de F01 e F02
+
+As implementações de F01 e F02 foram aprovadas em Code Review e permanecem
+na candidata local. O diagnóstico do Banco DUP confirmou a identidade da
+imagem com F02 e o bloqueio de cobertura incompleta com F01. O novo
+snapshot do índice Java identificou 49 dos 89 JARs e deixou a recuperação
+da cobertura pendente para operação.
+
+A investigação dessa cobertura foi postergada. A guarda bloqueia a
+publicação ou a confirmação de reutilização de qualquer imagem com omissões
+ou divergências no inventário de JARs de terceiros. O diagnóstico com o
+novo snapshot se restringiu ao Banco DUP. A integração da candidata e sua
+validação operacional seguem pendentes.
 
 ## 4.5.3 — Deployment remoto postergado
 

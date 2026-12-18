@@ -17,19 +17,22 @@ from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 REPOSITORIO = "Lildtz/duplicata-escritural-financiamento"
 FONTE = f"https://github.com/{REPOSITORIO}"
 API_ACTIONS = f"https://api.github.com/repos/{REPOSITORIO}/actions"
-APLICACOES = (
-    "duplicata-escritural-financiamento-api",
+APLICACOES_SIGNATARIA = (
     "duplicata-escritural-signataria-api",
     "duplicata-escritural-signataria-worker",
 )
+APLICACOES = ("duplicata-escritural-financiamento-api", *APLICACOES_SIGNATARIA)
 MANIFESTOS = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
+REPOSITORIO_INDICE_JAVA = "mirror.gcr.io/aquasec/trivy-java-db"
+PREFIXO_BIBLIOTECAS = "app/app.jar/BOOT-INF/lib/"
+BIBLIOTECA_INTERNA = PREFIXO_BIBLIOTECAS + "duplicata-escritural-signataria-processamento.jar"
 
 
 def executar(*argumentos, capturar=False):
@@ -227,9 +230,71 @@ def origem_jar():
     return json.loads(caminho.read_text(encoding="utf-8"))
 
 
+def coordenadas_embutidas(biblioteca, nome):
+    coordenadas = set()
+    for entrada in biblioteca.infolist():
+        caminho = re.fullmatch(r"META-INF/maven/([^/]+)/([^/]+)/pom\.properties", entrada.filename)
+        if not caminho:
+            continue
+        grupo, artefato = caminho.groups()
+        propriedades = dict(
+            linha.split("=", 1) for linha in biblioteca.read(entrada).decode("latin-1").splitlines()
+            if linha.startswith(("groupId=", "artifactId=", "version="))
+        )
+        versao = propriedades.get("version")
+        if not versao:
+            continue
+        if (propriedades.get("groupId"), propriedades.get("artifactId")) != (grupo, artefato):
+            raise ValueError(f"Coordenadas Maven incompatíveis em {nome}")
+        coordenadas.add((grupo, artefato, versao))
+    return sorted(coordenadas)
+
+
+def inventariar_bibliotecas(jar):
+    bibliotecas = {}
+    with ZipFile(jar) as bootjar:
+        for entrada in bootjar.infolist():
+            if not entrada.filename.startswith("BOOT-INF/lib/") or not entrada.filename.endswith(".jar"):
+                continue
+            if not re.fullmatch(r"BOOT-INF/lib/[A-Za-z0-9_.+\-]+\.jar", entrada.filename):
+                raise ValueError("Caminho inválido em BOOT-INF/lib")
+            caminho = "app/app.jar/" + entrada.filename
+            if caminho in bibliotecas:
+                raise ValueError(f"JAR duplicado em BOOT-INF/lib: {entrada.filename}")
+            with ZipFile(io.BytesIO(bootjar.read(entrada))) as biblioteca:
+                bibliotecas[caminho] = coordenadas_embutidas(biblioteca, entrada.filename.rsplit("/", 1)[1])
+    if not bibliotecas:
+        raise ValueError("BootJAR sem inventário em BOOT-INF/lib")
+    return bibliotecas
+
+
+def entrada_regular(arquivo, nome):
+    entradas = [entrada for entrada in arquivo.getmembers() if entrada.name == nome]
+    if len(entradas) != 1 or not entradas[0].isfile():
+        raise ValueError("Manifesto ou configuração do archive ausente, duplicado ou não regular")
+    return arquivo.extractfile(entradas[0])
+
+
+def digest_configuracao(caminho):
+    with tarfile.open(caminho) as arquivo:
+        with entrada_regular(arquivo, "manifest.json") as manifesto_archive:
+            imagens = json.load(manifesto_archive)
+        if len(imagens) != 1:
+            raise ValueError("Archive deve conter somente a imagem analisada")
+        nome = imagens[0]["Config"]
+        with entrada_regular(arquivo, nome) as config:
+            hash_config = hashlib.file_digest(config, "sha256").hexdigest()
+        if nome.startswith("blobs/sha256/") and nome != f"blobs/sha256/{hash_config}":
+            raise ValueError("Digest do blob de configuração diverge do conteúdo do archive")
+    return f"sha256:{hash_config}"
+
+
 def validar_jar_empacotado():
     imagem, tag = identidade()
-    container = executar("docker", "create", f"{imagem}:{tag}", capturar=True).strip()
+    imagem_id = executar("docker", "image", "inspect", "--format", "{{.Id}}", f"{imagem}:{tag}", capturar=True).strip()
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", imagem_id):
+        raise ValueError("Identificador inválido da imagem local")
+    container = executar("docker", "create", imagem_id, capturar=True).strip()
     try:
         with tempfile.TemporaryFile() as arquivo:
             subprocess.run(("docker", "cp", f"{container}:/app/app.jar", "-"), stdout=arquivo, check=True)
@@ -239,11 +304,20 @@ def validar_jar_empacotado():
                 if not entrada.isfile():
                     raise ValueError("Arquivo /app/app.jar da imagem não é regular")
                 with conteudo.extractfile(entrada) as jar:
-                    digest = hashlib.file_digest(jar, "sha256").hexdigest()
-        if digest != origem_jar()["sha256Jar"]:
-            raise ValueError("Hash do JAR empacotado diverge do artefato da CI")
+                    if os.environ["REUTILIZADA"] != "true":
+                        digest = hashlib.file_digest(jar, "sha256").hexdigest()
+                        if digest != origem_jar()["sha256Jar"]:
+                            raise ValueError("Hash do JAR empacotado diverge do artefato da CI")
+                        jar.seek(0)
+                    bibliotecas = inventariar_bibliotecas(jar)
     finally:
         executar("docker", "rm", container, capturar=True)
+    runner = Path(os.environ["RUNNER_TEMP"])
+    archive = runner / "imagem.tar"
+    # O JAR e o TAR vêm da mesma imagem local, mesmo se a tag mudar.
+    executar("docker", "image", "save", "--output", str(archive), imagem_id)
+    inventario = {"idImagem": digest_configuracao(archive), "bibliotecas": bibliotecas}
+    (runner / "bibliotecas-java.json").write_text(json.dumps(inventario), encoding="utf-8")
 
 
 def manifesto():
@@ -294,31 +368,102 @@ def consultar():
     saida("digest", existente["digest"] if existente else "")
 
 
-def avaliar_vulnerabilidades(relatorio):
+def reconciliar_bibliotecas(bibliotecas, pacotes, app):
+    pendentes = set(bibliotecas)
+    interna = BIBLIOTECA_INTERNA if app in APLICACOES_SIGNATARIA else None
+    pendentes.discard(interna)
+    observados = set()
+    for pacote in pacotes:
+        caminho = pacote.get("FilePath", "")
+        if not caminho.startswith(PREFIXO_BIBLIOTECAS):
+            continue
+        if caminho not in bibliotecas or caminho in observados:
+            raise ValueError("Relatório Java contém caminho inexistente ou duplicado em BOOT-INF/lib")
+        observados.add(caminho)
+        if caminho == interna:
+            continue
+        grupo, _, artefato = pacote.get("Name", "").partition(":")
+        versao = pacote.get("Version", "")
+        coordenadas = [tuple(gav) for gav in bibliotecas[caminho] if gav[1] == artefato]
+        purl = (pacote.get("Identifier") or {}).get("PURL", "")
+        identidade_purl, _, parametros = purl.partition("?")
+        classificadores = parse_qs(parametros).get("classifier", [])
+        sufixo = f"-{classificadores[0]}" if classificadores else ""
+        if (
+            not grupo or not artefato or not versao
+            or caminho != f"{PREFIXO_BIBLIOTECAS}{artefato}-{versao}{sufixo}.jar"
+            or len(classificadores) > 1
+            or (purl and unquote(identidade_purl) != f"pkg:maven/{grupo}/{artefato}@{versao}")
+            or (coordenadas and coordenadas != [(grupo, artefato, versao)])
+        ):
+            raise ValueError(f"Identidade ou versão divergente no inventário Java: {caminho.removeprefix(PREFIXO_BIBLIOTECAS)}")
+        pendentes.remove(caminho)
+    if pendentes:
+        nomes = ", ".join(caminho.removeprefix(PREFIXO_BIBLIOTECAS) for caminho in sorted(pendentes))
+        raise ValueError(f"Inventário Java incompleto: {nomes}")
+
+
+def avaliar_vulnerabilidades(relatorio, inventario, app):
     resultados = relatorio.get("Results", [])
     tem_so = any(item.get("Class") == "os-pkgs" for item in resultados)
-    tem_java = any(
-        item.get("Class") == "lang-pkgs" and item.get("Type") == "jar" and item.get("Packages")
+    pacotes_java = [
+        pacote
         for item in resultados
-    )
-    if not tem_so or not tem_java:
+        if item.get("Class") == "lang-pkgs" and item.get("Type") == "jar"
+        for pacote in item.get("Packages", [])
+    ]
+    if not tem_so or not pacotes_java:
         raise ValueError("Relatório deve incluir SO e dependências do runtime Java")
+    if (relatorio.get("Metadata") or {}).get("ImageID") != inventario["idImagem"]:
+        raise ValueError("Identificador da imagem analisada diverge da imagem inventariada")
     vulnerabilidades = [v for item in resultados for v in item.get("Vulnerabilities", [])]
     contagem = Counter(v["Severity"] for v in vulnerabilidades)
     print("Vulnerabilidades por severidade:", json.dumps(dict(contagem), sort_keys=True))
     if contagem["CRITICAL"]:
         raise ValueError("Publicação bloqueada: vulnerabilidade CRITICAL requer avaliação")
+    reconciliar_bibliotecas(inventario["bibliotecas"], pacotes_java, app)
+
+
+def fixar_indice_java():
+    registry, imagem = REPOSITORIO_INDICE_JAVA.split("/", 1)
+    corpo, headers = obter(f"https://{registry}/v2/{imagem}/manifests/1", {
+        "Accept": ", ".join(MANIFESTOS),
+    })
+    digest = "sha256:" + hashlib.sha256(corpo).hexdigest()
+    dados = json.loads(corpo)
+    if (
+        headers.get("Docker-Content-Digest") != digest or dados.get("mediaType") not in MANIFESTOS
+        or [item.get("mediaType") for item in dados.get("layers", [])]
+        != ["application/vnd.aquasec.trivy.javadb.layer.v1.tar+gzip"]
+    ):
+        raise ValueError("Manifesto do índice Java incompatível ou digest inválido")
+    saida("referencia", f"{REPOSITORIO_INDICE_JAVA}@{digest}")
+
+
+def arquivo_indice_java():
+    return Path(os.environ["SCAN_DIR"]) / f"{os.environ['APP']}-indice-java.json"
+
+
+def registrar_indice_java():
+    referencia = os.environ["JAVA_DB_REFERENCIA"]
+    repositorio, _, digest = referencia.partition("@")
+    if repositorio != REPOSITORIO_INDICE_JAVA or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        raise ValueError("Referência inválida do índice Java usado no scan")
+    caminho = Path(os.environ["SCAN_DIR"]) / "trivy-cache/java-db/metadata.json"
+    metadados = json.loads(caminho.read_text(encoding="utf-8"))
+    atualizado = metadados["UpdatedAt"]
+    if metadados.get("Version") != 1 or datetime.fromisoformat(atualizado).tzinfo is None:
+        raise ValueError("Metadados incompatíveis do índice Java usado no scan")
+    registro = {"referencia": referencia, "digestOCI": digest, "atualizadoEm": atualizado}
+    arquivo_indice_java().write_text(json.dumps(registro, indent=2) + "\n", encoding="utf-8")
+    print("Índice Java usado no scan:", json.dumps(registro))
 
 
 def publicar():
     imagem, tag = identidade()
     if manifesto() is not None:
         raise ValueError("Tag apareceu após a consulta; não sobrescrever. Reexecutar para verificar/reutilizar")
-    with tarfile.open(Path(os.environ["RUNNER_TEMP"]) / "imagem.tar") as arquivo:
-        imagens = json.load(arquivo.extractfile("manifest.json"))
-        if len(imagens) != 1:
-            raise ValueError("Archive deve conter somente a imagem analisada")
-        config = "sha256:" + hashlib.sha256(arquivo.extractfile(imagens[0]["Config"]).read()).hexdigest()
+    config = digest_configuracao(Path(os.environ["RUNNER_TEMP"]) / "imagem.tar")
     executar("docker", "push", f"{imagem}:{tag}")
     publicado = manifesto()
     if publicado is None or publicado["config"] != config:
@@ -336,6 +481,7 @@ def registrar():
         "imagem": imagem, "shaGit": os.environ["SOURCE_SHA"], "tag": tag,
         "plataforma": "linux/amd64", "digestOCI": digest,
         "workflow": f"{FONTE}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}",
+        "indiceJava": json.loads(arquivo_indice_java().read_text(encoding="utf-8")),
     }
     reutilizada = os.environ["REUTILIZADA"] == "true"
     registro["reutilizada"] = reutilizada
@@ -364,9 +510,16 @@ def main():
     elif comando == "validar":
         imagem, tag = identidade()
         validar_imagem(f"{imagem}:{tag}")
+    elif comando == "fixar-indice-java":
+        fixar_indice_java()
     elif comando == "vulnerabilidades":
+        registrar_indice_java()
         caminho = Path(os.environ["SCAN_DIR"]) / f"{os.environ['APP']}-vulnerabilidades.json"
-        avaliar_vulnerabilidades(json.loads(caminho.read_text(encoding="utf-8")))
+        inventario = Path(os.environ["RUNNER_TEMP"]) / "bibliotecas-java.json"
+        avaliar_vulnerabilidades(
+            json.loads(caminho.read_text(encoding="utf-8")),
+            json.loads(inventario.read_text(encoding="utf-8")), os.environ["APP"],
+        )
     elif comando == "publicar":
         publicar()
     elif comando == "registrar":

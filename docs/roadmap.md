@@ -62,6 +62,9 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | Triagem nominal por IUD na Agenda Online | Integrada pelo PR #44 em `eadf6cc`. CI pós-merge aprovada e publicação no GHCR concluída |
 | Após 5.4 | Seleção nominal RDE por IUD na Agenda Online | Integrada pelo PR #46 em `5a71fb7`. Consulta em lote, seleção e concentração nominal validadas localmente |
 | Após 5.4 | Simulação de desconto de duplicatas escriturais | Integrada pelo PR #48 em `1764c85`. CI pós-merge aprovada e publicação no GHCR concluída. [Evidências](#simulação-de-desconto-de-duplicatas-escriturais) |
+| Manutenção | Spring Boot 4.1.4 | Integrada pelo [PR #50](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/50) em `1e7d923`. CI pós-merge aprovada e três imagens publicadas no GHCR. [Digests, proveniência e comparação Trivy](continuous-delivery.md#atualização-do-spring-boot-para-414) |
+| Manutenção | F01 — Cobertura Java da guarda de publicação | Implementação aprovada em Code Review. A guarda bloqueou as 40 omissões do Banco DUP. A recuperação da cobertura Java é pendência operacional e a investigação foi postergada. [Encerramento da revisão](continuous-delivery.md#encerramento-da-revisão-técnica-de-f01-e-f02) |
+| Manutenção | F02 — Identidade da imagem analisada | Implementação aprovada em Code Review. O diagnóstico do Banco DUP confirmou a correspondência entre o digest de configuração do TAR e o identificador do relatório. A integração da candidata segue pendente. [Evidências](continuous-delivery.md#identidade-da-imagem-analisada-f02) |
 
 ---
 
@@ -1367,10 +1370,10 @@ executável `duplicata-escritural-financiamento-api`, com Streamable HTTP
 sem estado de sessão. A primeira ferramenta, `simular_desconto_duplicatas`,
 reutiliza o caso de uso do [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md).
 
-A implementação depende da atualização independente do
+A atualização independente do
 [Spring Boot](continuous-delivery.md#atualização-do-spring-boot-para-414)
-e de autorização própria. O primeiro incremento deve atender às seguintes
-condições de aceite.
+foi concluída. O MCP segue planejado e a implementação requer autorização
+própria. O primeiro incremento deve atender às seguintes condições de aceite.
 
 - Provisionar no servidor o vínculo entre o chamador autenticado, o papel
   de Financiador e o recorte autorizado de Sacador e Agenda. A identidade
@@ -1382,6 +1385,12 @@ condições de aceite.
 - Aplicar desde o piloto limites efetivos de concorrência, tamanho de
   requisição e orçamento da jornada RDE.
 - Formalizar a topologia e o modelo de segurança em novo ADR.
+
+**Wiki.** As páginas **Arquitetura** e **Estado e roadmap** foram preparadas
+sobre `574254dba03cb94fc8b833f842e8fe5f06e14295`, com o MCP como capacidade
+planejada de topologia aprovada. **Estado e roadmap** registra também a
+limitação de cobertura Java observada na publicação do Boot 4.1.4.
+A publicação aguarda autorização própria.
 
 ### Agente de financiamento
 

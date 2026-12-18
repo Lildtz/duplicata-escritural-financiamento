@@ -1374,7 +1374,7 @@ formaliza a topologia, os controles e o recorte de cada incremento.
 | Incremento | Condição de aceite | Estado |
 | --- | --- | --- |
 | 1. Transporte e segurança | Ativação local explícita, cadeia dedicada, descoberta de metadados, limites de concorrência e tamanho de requisição e proteção do payload nos logs. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. |
-| 2. Ferramenta e autorização | Provisionar vínculo entre chamador autenticado, Financiador e recorte de Sacador e Agenda. Expor a simulação existente com orçamento RDE do servidor. | Planejado. |
+| 2. Ferramenta e autorização | Expor `simular_desconto_duplicatas` com vínculos provisionados, autorização anterior à consulta e orçamento RDE controlado pelo servidor. | Aprovado em Code Review na branch `feat/mcp-transporte-seguranca`. Testes HTTP com gateway simulado, incluindo rejeição de argumentos ausentes ou nulos com zero chamadas RDE. |
 | 3. Validação vertical | Verificar a simulação pelo cliente MCP, incluindo falhas da jornada, Opt-out entre leituras e ausência de resultado parcial. | Planejado. |
 
 ### Agente de financiamento

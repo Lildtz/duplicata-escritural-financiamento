@@ -12,10 +12,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.mock.env.MockEnvironment;
 
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ENDPOINT;
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.METADADOS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ConfiguracaoMcpTests {
     private final WebApplicationContextRunner contexto = new WebApplicationContextRunner()
@@ -60,5 +62,24 @@ class ConfiguracaoMcpTests {
     void recusaConfiguracaoIncompativel(String propriedade) {
         contexto.withPropertyValues("spring.profiles.active=local", propriedade)
                 .run(app -> assertThat(app).getFailure().hasRootCauseInstanceOf(IllegalStateException.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"financiamento.signataria.cnpj-financiador=",
+            "financiamento.mcp.financiadores[0].cnpj-financiador=12345678000295",
+            "financiamento.mcp.financiadores[0].agendas[0].cnpj-sacador=AB12CD34",
+            "financiamento.mcp.financiadores[0].agendas[0].id-processamento=recibo-incompleto"})
+    void recusaProvisionamentoComIdentidadeOuRecorteIncompativel(String propriedade) {
+        var prefixo = "financiamento.mcp.financiadores[0]";
+        var ambiente = new MockEnvironment().withProperty("financiamento.signataria.cnpj-financiador", "12345678000195")
+                .withProperty(prefixo + ".sujeito", "financiador-fixture")
+                .withProperty(prefixo + ".cnpj-financiador", "12345678000195")
+                .withProperty(prefixo + ".agendas[0].referencia", "agenda-fixture")
+                .withProperty(prefixo + ".agendas[0].cnpj-sacador", "AB12CD34000190")
+                .withProperty(prefixo + ".agendas[0].id-processamento", "r".repeat(20));
+        var par = propriedade.split("=", -1);
+        ambiente.setProperty(par[0], par[1]);
+        assertThatThrownBy(() -> new VinculosSimulacaoMcp(ambiente, "https://emissor.example.test"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("MCP");
     }
 }

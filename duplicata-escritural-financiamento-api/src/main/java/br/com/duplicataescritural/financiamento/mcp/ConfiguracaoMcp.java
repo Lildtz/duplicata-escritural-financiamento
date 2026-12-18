@@ -6,8 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Semaphore;
 
+import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import jakarta.servlet.DispatcherType;
@@ -43,6 +46,7 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
@@ -94,12 +98,27 @@ public class ConfiguracaoMcp {
         return WebMvcStatelessServerTransport.builder()
                 .messageEndpoint(ENDPOINT)
                 .maxRequestSize(MAX_BYTES)
+                .contextExtractor(requisicao -> {
+                    var principal = requisicao.principal().orElse(null);
+                    if (principal instanceof JwtAuthenticationToken autenticacao && autenticacao.isAuthenticated()) {
+                        var jwt = autenticacao.getToken();
+                        var chamador = new VinculosSimulacaoMcp.Chamador(jwt.getIssuer().toString(), jwt.getSubject());
+                        return McpTransportContext.create(Map.of(VinculosSimulacaoMcp.CHAMADOR, chamador));
+                    }
+                    return McpTransportContext.EMPTY;
+                })
                 .build();
     }
 
     @Bean
-    McpStatelessSyncServer servidorMcp(WebMvcStatelessServerTransport transporte) {
-        return McpServer.sync(transporte).serverInfo("duplicata-escritural-financiamento-api", "0.0.1").build();
+    McpStatelessSyncServer servidorMcp(WebMvcStatelessServerTransport transporte, Environment ambiente,
+            ServicoSimulacaoDescontoRde simulacao) {
+        var tool = new SimularDescontoDuplicatasMcp(simulacao, new VinculosSimulacaoMcp(ambiente, emissor.toString()));
+        return McpServer.sync(transporte).serverInfo("duplicata-escritural-financiamento-api", "0.0.1")
+                // O adapter valida o schema para responder sem dados da requisição nas mensagens de erro.
+                .validateToolInputs(false)
+                .toolCall(tool.contrato(), tool::executar)
+                .build();
     }
 
     @Bean

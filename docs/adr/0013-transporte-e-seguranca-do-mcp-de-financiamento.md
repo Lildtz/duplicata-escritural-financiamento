@@ -1,6 +1,6 @@
 # ADR 0013 — Transporte e segurança do MCP de Financiamento
 
-**Status** — Aceito em Architecture Review. Incremento de transporte e segurança aprovado em Code Review.
+**Status** — Aceito em Architecture Review. Transporte, segurança, ferramenta e autorização de negócio aprovados em Code Review.
 
 **Data** — 2026-12-18
 
@@ -65,21 +65,48 @@ Implementar JSON-RPC diretamente ampliaria o contrato a manter.
 
 ## Autorização da primeira ferramenta
 
-O escopo do token habilita o transporte. Na entrega de
-`simular_desconto_duplicatas`, a autorização de negócio também exige um
-vínculo provisionado entre `(iss, sub)`, o papel de Financiador e o recorte de
-Sacador e Agenda. A referência de Agenda seleciona o vínculo. O servidor
-resolve o recibo RDE e o CNPJ completo do Sacador antes de chamar o caso de
-uso. Os vínculos do piloto correspondem ao Financiador da credencial RDE
-configurada. Argumentos e headers do cliente têm função de entrada e
-seleção, sem atribuição de identidade ou permissão.
+O escopo do token habilita o transporte. O adapter extrai somente
+`(iss, sub)` da autenticação JWT validada e propaga esse par no contexto da
+chamada MCP. A única ferramenta, `simular_desconto_duplicatas`, exige um
+vínculo provisionado entre esse chamador, o papel de Financiador e o recorte
+de Sacador e Agenda. A referência de Agenda seleciona o vínculo. O servidor
+resolve o recibo RDE e o CNPJ completo do Sacador antes de chamar o caso de uso.
+O CNPJ completo do Financiador de cada vínculo deve coincidir com o
+Financiador declarado na configuração da credencial RDE local.
 
 A jornada usa a credencial própria do Banco DUP para a Signatária, que
 revalida o Opt-in ativo e vigente a cada leitura protegida. A saída apresenta
-o mesmo erro genérico para Agenda fora do recorte, inexistente ou revogada.
-A ferramenta delega ao serviço Java e preserva os estados, os motivos e a
-ausência de resultado parcial diante de falhas da jornada. O provisionamento
-de negócio e a ferramenta pertencem ao segundo incremento.
+o mesmo erro `AGENDA_INACESSIVEL` para chamador sem vínculo, Agenda fora do
+recorte, inexistente ou revogada. Recusas pelo vínculo local ocorrem antes
+de qualquer consulta RDE. A ferramenta delega a
+`ServicoSimulacaoDescontoRde.simularComCustos` e preserva os estados, os
+motivos e a ausência de resultado parcial diante de falhas da jornada.
+
+## Contrato da ferramenta
+
+`tools/list` publica os schemas de entrada e de resultado. Uma chamada
+`tools/call` recebe os seguintes argumentos.
+
+| Argumento | Representação |
+| --- | --- |
+| `referenciaAgenda` | Referência local provisionada para o chamador. |
+| `iuds` | De 1 a 10 strings distintas, cada uma com 20 dígitos ASCII. |
+| `taxaDescontoMensal` | Fração mensal como texto decimal não negativo, por exemplo `"0.02"` para 2%. |
+| `enquadramentoIof` | Uma das premissas fiscais do ADR 0012. |
+| `tarifa` | Texto decimal com valor exato em centavos ou `null` para tarifa desconhecida. O valor `"0.00"` representa tarifa zero. |
+
+O schema rejeita campos adicionais, inclusive identidades e limites. Quando
+`arguments` está ausente ou é `null`, a ferramenta retorna
+`PARAMETROS_INVALIDOS` com `isError: true` antes da validação do schema, com
+zero chamadas RDE. As demais respostas de validação usam uma mensagem
+genérica sem reproduzir os dados recebidos. O resultado estruturado contém
+a referência da fotografia, as exclusões, os impedimentos e os valores
+disponíveis conforme o estado `CALCULADA`, `SEM_ITENS`, `INDETERMINADA`
+ou `IMPEDIDA`. Os decimais de
+saída são strings em representação decimal, sem conversão para ponto
+flutuante. Os valores monetários estão em BRL. Falhas retornam `isError` e
+um código, sem linhas financeiras ou totais. A simulação é uma estimativa
+transitória.
 [Contrato da simulação](../adapter-rde-banco-dup.md#simulação-de-desconto-por-iud)
 
 ## Limites operacionais
@@ -89,13 +116,13 @@ O primeiro incremento impõe **16 KiB por POST**, inclusive com
 instância**, com resposta `503` imediata quando ocupados. O limite inclui
 a leitura do corpo. A descoberta pública e o GET sem SSE têm execução curta.
 
-Para a simulação, o piloto usará de 1 a 10 IUDs distintos por chamada, até
+Para a simulação, o piloto usa de 1 a 10 IUDs distintos por chamada, até
 15 leituras RDE em 15 segundos e páginas de até 25 itens. O orçamento é
 controlado pelo servidor e inclui listagem, detalhe, resumo e leituras
 por IUD. Uma chamada HTTP em trânsito permanece sujeita aos timeouts
 do adapter. A jornada descarta respostas após o prazo e o limite de
-concorrência continua ocupado até a execução terminar. Esses valores
-serão verificados nos incrementos de ferramenta e validação vertical.
+concorrência continua ocupado até a execução terminar. A validação vertical
+com a Signatária pertence ao terceiro incremento.
 
 O MCP usa o bootJAR e a imagem já definidos para o Banco DUP. A publicação
 continua condicionada ao fluxo de CI, proveniência e análise de imagem.
@@ -122,15 +149,30 @@ server:
     key-store-password: ${MCP_TLS_KEY_STORE_PASSWORD}
     key-store-type: PKCS12
 financiamento:
+  signataria:
+    cnpj-financiador: "${MCP_RDE_CNPJ_FINANCIADOR}"
   mcp:
     habilitado: true
     recurso: https://127.0.0.1:8080/mcp
     emissor: ${MCP_EMISSOR}
     chave-publica: ${MCP_CHAVE_PUBLICA}
+    financiadores:
+      - sujeito: "${MCP_SUJEITO_FINANCIADOR}"
+        cnpj-financiador: "${MCP_RDE_CNPJ_FINANCIADOR}"
+        agendas:
+          - referencia: agenda-piloto
+            cnpj-sacador: "${MCP_CNPJ_SACADOR}"
+            id-processamento: "${MCP_RECIBO_AGENDA}"
 ```
 
-Usar URIs de arquivos locais (`file:///`) para o keystore e a chave pública. Validar a
-descoberta com GET dos metadados e o desafio com um POST sem token. Um
-cliente pré-registrado pode então enviar `initialize` com Bearer e
-`Accept: application/json, text/event-stream`. O primeiro incremento
-responde sem `Mcp-Session-Id` e sem declarar ferramentas.
+Usar URIs de arquivos locais (`file:///`) para o keystore e a chave pública.
+O sujeito precisa coincidir com o `sub` emitido pelo emissor configurado.
+O operador provisiona o CNPJ do Financiador que recebeu a credencial RDE
+local e o `idProcessamento` do recibo da Agenda de cada Sacador. O servidor
+rejeita vínculos inválidos na inicialização. Com a lista vazia, nenhuma
+Agenda é autorizada. Alterações de vínculos exigem reiniciar o piloto.
+
+Validar a descoberta com GET dos metadados e o desafio com um POST sem
+token. Um cliente pré-registrado pode então enviar `initialize` com Bearer
+e `Accept: application/json, text/event-stream`. O servidor responde sem
+`Mcp-Session-Id` e anuncia a capacidade `tools`.

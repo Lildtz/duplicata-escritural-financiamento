@@ -111,7 +111,9 @@ zero chamadas RDE. As demais respostas de validação usam uma mensagem
 genérica sem reproduzir os dados recebidos. O resultado estruturado contém
 a referência da fotografia, as exclusões, os impedimentos e os valores
 disponíveis conforme o estado `CALCULADA`, `SEM_ITENS`, `INDETERMINADA`
-ou `IMPEDIDA`. Os decimais de
+ou `IMPEDIDA`. O schema exige os campos da fotografia e do desconto quando
+esses objetos estão presentes. Custos e líquido estimado permanecem opcionais,
+conforme as premissas disponíveis. Os decimais de
 saída são strings em representação decimal, sem conversão para ponto
 flutuante. Os valores monetários estão em BRL. Falhas retornam `isError` e
 um código, sem linhas financeiras ou totais. A simulação é uma estimativa

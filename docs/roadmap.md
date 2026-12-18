@@ -1398,8 +1398,9 @@ bloqueios de publicação. A publicação documental aguarda autorização próp
 
 O incremento 1, aprovado em Code Review, implementa a descoberta autenticada da ferramenta e de seus
 schemas por HTTPS, com Spring AI e um modelo simulado no teste de contrato.
-A interpretação de pedidos, a orquestração e a demonstração com provedor real
-estão planejadas nos incrementos 2 e 3. O Banco DUP mantém os cálculos
+O incremento 2, aprovado em Code Review, acrescenta a interpretação com modelo simulado,
+a validação, a confirmação explícita e a execução de uma simulação via MCP.
+A demonstração com provedor real pertence ao incremento 3. O Banco DUP mantém os cálculos
 financeiros em Java determinístico. [ADR 0014](adr/0014-agente-local-de-financiamento.md) ·
 [Execução local](agente-financiamento.md)
 

@@ -15,11 +15,15 @@ import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
 import br.com.duplicataescritural.agente.ClienteMcpFinanciamento;
+import br.com.duplicataescritural.agente.JornadaSimulacao;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
@@ -145,6 +149,84 @@ class TransporteMcpHttpTests {
     @BeforeEach
     void prepararGatewaySimulado() {
         reset(rde);
+    }
+
+    @Test
+    void executaUmaSimulacaoSomenteDepoisDaConfirmacao() {
+        fotografiaAutorizada();
+        var proposta = argumentos("agenda-fixture").putNull("tarifa");
+        var resultado = json.readTree(jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
+                .executar("Simule com tarifa desconhecida", URI.create(recurso), token, identidade.tls, premissas -> {
+                    verifyNoInteractions(rde);
+                    assertThat(json.readTree(premissas)).isEqualTo(proposta);
+                    return true;
+                }));
+        assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
+        assertThat(resultado.path("desconto").path("taxaDescontoMensal").asString())
+                .isEqualTo("0.020000000000000000000000000001");
+        assertThat(resultado.path("custos").has("valorLiquidoEstimado")).isFalse();
+        assertThat(resultado.path("custos").path("motivosSemLiquido").path(0).asString())
+                .isEqualTo("TARIFA_DESCONHECIDA");
+        verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
+        verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+    }
+
+    @Test
+    void recusaPropostaInvalidaEConfirmacaoNegadaAntesDoRde() {
+        var proposta = argumentos("agenda-fixture");
+        assertThatThrownBy(() -> jornadaComProposta("outra_tool", proposta.toString())
+                .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> true))
+                .hasMessage("PROPOSTA_INVALIDA");
+        assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
+                .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> false))
+                .hasMessage("CANCELADA");
+        proposta.remove("tarifa");
+        assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
+                .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
+                    throw new AssertionError("Não deve pedir confirmação com premissas ausentes.");
+                })).hasMessage("ARGUMENTOS_INVALIDOS");
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void preservaFalhaDoBancoSemLinhasFinanceiras() {
+        var resultado = jornadaComProposta("simular_desconto_duplicatas", argumentos("agenda-alheia").toString())
+                .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> true);
+        var dados = json.readTree(resultado);
+        assertThat(dados.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+        assertThat(dados.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void encerraInterpretacaoVencidaSemConfirmacaoOuReenvio() throws Exception {
+        var interrompido = new CompletableFuture<Boolean>();
+        var jornada = new JornadaSimulacao(pedido -> {
+            try {
+                new CountDownLatch(1).await();
+                throw new AssertionError();
+            } catch (InterruptedException falha) {
+                interrompido.complete(true);
+                return null;
+            }
+        });
+        assertThatThrownBy(() -> jornada.executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
+            throw new AssertionError("Não deve confirmar uma proposta vencida.");
+        })).hasMessage("TEMPO_MODELO_ESGOTADO");
+        assertThat(interrompido.get(2, TimeUnit.SECONDS)).isTrue();
+        verifyNoInteractions(rde);
+    }
+
+    private JornadaSimulacao jornadaComProposta(String ferramenta, String argumentos) {
+        return new JornadaSimulacao(pedido -> {
+            var opcoes = (ToolCallingChatOptions) pedido.getOptions();
+            assertThat(opcoes.getMaxTokens()).isEqualTo(1024);
+            assertThatThrownBy(() -> opcoes.getToolCallbacks().getFirst().call(argumentos))
+                    .isInstanceOf(UnsupportedOperationException.class);
+            var mensagem = AssistantMessage.builder().toolCalls(List.of(
+                    new AssistantMessage.ToolCall("fixture", "function", ferramenta, argumentos))).build();
+            return new ChatResponse(List.of(new Generation(mensagem)));
+        });
     }
 
     @Test
@@ -355,6 +437,25 @@ class TransporteMcpHttpTests {
                 .path("structuredContent").path("custos");
         assertThat(zero.path("tarifa").asString()).isEqualTo("0.00");
         assertThat(zero.path("valorLiquidoEstimado").asString()).isEqualTo("9627.35");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fotografia", "desconto"})
+    void schemaExigeDadosInternosDoResultadoCalculado(String campo) throws Exception {
+        fotografiaAutorizada();
+        var resposta = resultadoMcp(bearer(chamada(argumentos("agenda-fixture").putNull("tarifa"))));
+        var calculada = (ObjectNode) resposta.path("structuredContent");
+        var contrato = new ClienteMcpFinanciamento().descobrir(URI.create(recurso), token, identidade.tls);
+        var validador = McpJsonDefaults.getSchemaValidator();
+        assertThat(calculada.path("estado").asString()).isEqualTo("CALCULADA");
+        assertThat(calculada.path("custos").has("valorLiquidoEstimado")).isFalse();
+        assertThat(validador.validate(contrato.saida(), calculada).valid()).isTrue();
+
+        calculada.remove("custos");
+        assertThat(validador.validate(contrato.saida(), calculada).valid()).isTrue();
+
+        calculada.putObject(campo);
+        assertThat(validador.validate(contrato.saida(), calculada).valid()).isFalse();
     }
 
     @Test

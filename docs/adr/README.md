@@ -13,7 +13,7 @@
 - [ADR 0011 — Reaproveitamento dos bootJARs da CI na publicação GHCR](0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md) — Aceito em 15/12/2026 e com aceite operacional aprovado. Produção integrada pelo [PR #34](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/34) em `5330b9a` e consumo pelo [PR #35](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/35) em `eef63da`. [Evidências de CI, GHCR e desempenho](../continuous-delivery.md#aceite-operacional-do-adr-0011) · [Roadmap](../roadmap.md#bootjars-da-ci-para-publicação-no-ghcr)
 - [ADR 0012 — Simulação de desconto de duplicatas escriturais](0012-simulacao-de-desconto-de-duplicatas.md) — Aceito e implementado. A jornada HTTP validou a composição completa. Os quatro incrementos foram integrados à `main` pelo PR #48.
 - [ADR 0013 — Transporte e segurança do MCP de Financiamento](0013-transporte-e-seguranca-do-mcp-de-financiamento.md) — Aceito em Architecture Review e integrado à `main` pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Encerramento](0013-transporte-e-seguranca-do-mcp-de-financiamento.md#encerramento-da-entrega)
-- [ADR 0014 — Agente local para simulação de desconto de duplicatas](0014-agente-local-de-financiamento.md) — Aceito em Architecture Review. Incremento 1 aprovado em Code Review.
+- [ADR 0014 — Agente local para simulação de desconto de duplicatas](0014-agente-local-de-financiamento.md) — Aceito em Architecture Review. Incrementos 1 e 2 aprovados em Code Review.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

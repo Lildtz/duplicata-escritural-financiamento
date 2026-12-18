@@ -1,6 +1,6 @@
 # ADR 0014 — Agente local para simulação de desconto de duplicatas
 
-**Status** — Aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. Os incrementos 2 e 3 estão planejados.
+**Status** — Aceito em Architecture Review. Os incrementos 1 e 2 foram aprovados em Code Review. O incremento 3 permanece planejado.
 
 ## Contexto
 
@@ -18,7 +18,14 @@ O Banco DUP precisa demonstrar a jornada de um pedido em português até uma est
 | Incremento | Aceite | Estado |
 | --- | --- | --- |
 | 1. Transporte | Inicializar por HTTPS autenticado, descobrir a ferramenta e verificar os schemas. Exercitar o contrato com modelo simulado, JWT inválido e certificado sem confiança. Proteger credenciais e payloads nos logs, incluindo `McpSchema`. | Aprovado em Code Review. Build local completo com 1.329 testes aprovados. |
-| 2. Orquestração | Interpretar em uma chamada ao modelo, confirmar as premissas e executar no máximo um `tools/call`. Tratar falhas tipadas, sem reenvio automático, e apresentar somente o resultado estruturado válido. Partir de 4 KiB por pedido, 1.024 tokens de saída, 8 s para o modelo, 23 s para a ferramenta e 40 s de processamento ativo, com limites calibrados na fixture. | Planejado. |
+| 2. Orquestração | Interpretar em uma chamada ao modelo, confirmar as premissas e executar no máximo um `tools/call`. Tratar falhas tipadas, sem reenvio automático, e apresentar somente o resultado estruturado válido. Limites de 4 KiB por pedido, 1.024 tokens de saída, 8 s para o modelo, 23 s para a ferramenta e 40 s de processamento ativo. | Aprovado em Code Review com modelo simulado e correção do schema de saída. |
 | 3. Demonstração vertical | Usar o provedor real com dados fictícios e a fixture do Banco DUP e da Signatária. Conferir valores e estados da mesma fotografia, incluindo tarifa desconhecida. Manter a CI independente de credenciais do provedor. | Planejado. |
+
+Os 46 testes MCP focados passaram na validação inicial do incremento 2. A
+regressão `schemaExigeDadosInternosDoResultadoCalculado` falhou com
+`fotografia` vazia e com `desconto` vazio antes da correção. Após a inclusão
+dos campos obrigatórios no schema publicado, os sete testes afetados
+passaram. A regressão também confirmou a aceitação de resultados válidos
+com custos indisponíveis ou sem líquido estimado.
 
 [Spring AI 2.0.4](https://github.com/spring-projects/spring-ai/releases/tag/v2.0.4) · [Transporte MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Execução local](../agente-financiamento.md)

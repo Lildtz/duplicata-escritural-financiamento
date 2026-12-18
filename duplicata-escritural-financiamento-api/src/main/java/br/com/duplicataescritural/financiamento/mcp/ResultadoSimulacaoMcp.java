@@ -27,7 +27,9 @@ final class ResultadoSimulacaoMcp {
                 "codigo": {"type": "string"},
                 "mensagem": {"type": "string"},
                 "referenciaAgenda": {"type": "string"},
-                "fotografia": {"type": "object", "properties": {
+                "fotografia": {"type": "object",
+                  "required": ["referenciaEm", "versao", "dataComercial"],
+                  "properties": {
                   "referenciaEm": {"type": "string", "format": "date-time"},
                   "versao": {"enum": ["LEGADA", "VERSIONADA"]},
                   "dataComercial": {"type": "string", "format": "date"}
@@ -43,7 +45,10 @@ final class ResultadoSimulacaoMcp {
                 "impedimentos": {"type": "array", "items": {"type": "object", "properties": {
                   "iud": {"type": "string"}, "motivos": {"$ref": "#/$defs/motivos"}
                 }}},
-                "desconto": {"type": "object", "properties": {
+                "desconto": {"type": "object",
+                  "required": ["dataAntecipacao", "taxaDescontoMensal", "saldoRemanescenteTotal",
+                    "encargoFinanceiroTotal", "valorAntecipadoTotalAntesDeTributosETarifas", "duplicatas"],
+                  "properties": {
                   "dataAntecipacao": {"type": "string", "format": "date"},
                   "taxaDescontoMensal": {"$ref": "#/$defs/decimal"},
                   "saldoRemanescenteTotal": {"$ref": "#/$defs/decimal"},

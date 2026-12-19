@@ -10,12 +10,14 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -48,7 +50,7 @@ class OllamaContratoTests {
                          "arguments":{"iuds":["00000000000000000001"],"tarifa":null}}}]}}
                         """, MediaType.APPLICATION_JSON));
 
-        var resposta = JornadaSimulacao.modeloOllama(cliente).call(pedido());
+        var resposta = ConfiguracaoOllama.modeloLocal(cliente).call(pedido());
 
         assertThat(resposta.getResult().getOutput().getToolCalls()).singleElement().satisfies(chamada -> {
             assertThat(chamada.name()).isEqualTo(TOOL);
@@ -63,9 +65,16 @@ class OllamaContratoTests {
     @Test
     void propaga503SemReenviar() {
         servidor.expect(requestTo(URL)).andExpect(method(HttpMethod.POST))
+                .andExpect(headerDoesNotExist("Authorization"))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
-        assertThatThrownBy(() -> JornadaSimulacao.modeloOllama(cliente).call(pedido()))
+        var ambiente = new MockEnvironment().withProperty("OPENAI_API_KEY", "chave-ficticia")
+                .withProperty("AGENTE_MCP_ACCESS_TOKEN", "token-ficticio");
+        var modelo = AgenteFinanciamento.selecionarModelo(ambiente, () -> ConfiguracaoOllama.modeloLocal(cliente),
+                (nome, chave) -> {
+                    throw new AssertionError("A falha do Ollama não pode acionar OpenAI.");
+                });
+        assertThatThrownBy(() -> modelo.call(pedido()))
                 .isInstanceOf(RuntimeException.class);
         servidor.verify();
     }

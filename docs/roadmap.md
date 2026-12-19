@@ -66,7 +66,7 @@ e publicação das duas imagens no GHCR concluída.
 | Manutenção | Security — guarda de inventário Java | Integrada pelo PR #51 em `6b0f2ef`. CI pós-merge aprovada e publicação no GHCR bloqueada por inventário incompleto. [Evidências](continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server) |
 | Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
-| Após 5.4 | Múltiplos provedores de LLM | Planejado. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
+| Após 5.4 | Múltiplos provedores de LLM | Os três incrementos foram aprovados em Code Review na branch de implementação. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
 
 ---
 
@@ -1413,11 +1413,15 @@ O [PR #54](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/54)
 
 ### Múltiplos provedores de LLM
 
-Evolução planejada para o Agente de Financiamento. A configuração selecionará
-explicitamente um provedor por execução, inicialmente Ollama local ou OpenAI.
-Uma falha do provedor selecionado será reportada ao operador, sem fallback
-faturável automático. A confirmação do operador e a simulação determinística
-no Banco DUP continuam como critérios de aceite. [ADR 0014](adr/0014-agente-local-de-financiamento.md)
+Evolução aprovada em Architecture Review para o Agente de Financiamento. O primeiro
+incremento isolou a construção do Ollama e foi aprovado em Code Review, com
+[50 testes focados aprovados](adr/0015-provedores-llm-agente-financiamento.md#evidências-do-incremento-1).
+O incremento 2 seleciona um provedor por execução, com Ollama local como
+padrão e OpenAI mediante habilitação explícita. Falhas encerram a jornada
+sem reenvio ou fallback. O incremento 3 revalida a jornada comum com modelos
+simulados e aplica 30 s compartilhados entre descoberta MCP e interpretação.
+O incremento foi aprovado em Code Review, com
+[12 casos focados aprovados](adr/0015-provedores-llm-agente-financiamento.md#evidências-do-incremento-3).
 
 ### Consulta regulatória com RAG
 

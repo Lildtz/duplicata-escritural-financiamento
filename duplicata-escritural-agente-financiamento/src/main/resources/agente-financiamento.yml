@@ -7,3 +7,6 @@ logging:
     io.modelcontextprotocol: "OFF"
     io.modelcontextprotocol.spec.McpSchema: "OFF"
     io.modelcontextprotocol.spec.McpClientSession: "OFF"
+    org.springframework.ai.openai: "OFF"
+    org.springframework.ai.openai.OpenAiChatModel: "OFF"
+    com.openai: "OFF"

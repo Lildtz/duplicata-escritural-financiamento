@@ -8,6 +8,8 @@ O Banco DUP precisa demonstrar a jornada de um pedido em português até uma est
 
 ## Decisão
 
+A evolução da seleção de provedores está registrada no [ADR 0015](0015-provedores-llm-agente-financiamento.md).
+
 - Executar `duplicata-escritural-agente-financiamento` como CLI local, com uma solicitação por execução. A CLI evita um serviço HTTP adicional e mantém sua única fronteira financeira no MCP do Banco DUP. A Signatária continua responsável pela revalidação do Opt-in via RDE.
 - Usar Spring AI 2.0.4 e MCP Java SDK 2.1.1. Descobrir `simular_desconto_duplicatas` por Streamable HTTP com `initialize` e `tools/list` na revisão 2025-11-25. Converter a entrada para `ToolDefinition` e preservar o schema de saída publicado. A credencial é um access token de curta duração emitido para o cliente pré-registrado. O agente confia no certificado HTTPS pelo truststore da JVM e usa Bearer exclusivamente no recurso MCP local. O Banco DUP continua responsável por validar o token, o escopo e o vínculo por `(iss, sub)`.
 - Usar Ollama no incremento 3, com inferência exclusivamente local em `http://127.0.0.1:11434`, `OLLAMA_NO_CLOUD=1`, modelo local `qwen2.5:1.5b` em CPU e download automático desabilitado. A execução depende dos recursos da estação e dispensa APIs de inferência externas e cobrança por chamada. Os testes com `ChatModel` simulado mantêm a integração MCP independente do provedor.

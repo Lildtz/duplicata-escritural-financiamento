@@ -2,7 +2,7 @@
 
 name: implementation-strategy
 description: Analise e planeje mudanças de implementação antes de editar código. Use para novas features, persistência, integrações, regras de negócio, novas dependências, mudanças de schema, refatorações relevantes ou qualquer alteração não trivial. Não use para correções óbvias de typo, formatação ou documentação simples.
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+---
 
 # Implementation Strategy
 

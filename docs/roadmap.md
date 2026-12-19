@@ -1394,14 +1394,19 @@ bloqueios de publicação. A publicação documental aguarda autorização próp
 
 ### Agente de financiamento
 
-**Componente previsto:** `duplicata-escritural-agente-financiamento`
+**Componente:** `duplicata-escritural-agente-financiamento`
 
-- Interpretação de solicitações em linguagem natural.
-- Integração com MCP usando Spring AI.
-- Orquestração de ferramentas.
-- Geração de recomendações fundamentadas.
+O incremento 1, aprovado em Code Review, implementa a descoberta autenticada da ferramenta e de seus
+schemas por HTTPS, com Spring AI e um modelo simulado no teste de contrato.
+O incremento 2, aprovado em Code Review, acrescenta a interpretação com modelo simulado,
+a validação, a confirmação explícita e a execução de uma simulação via MCP.
+O incremento 3 integra Ollama local com `qwen2.5:1.5b` e foi aprovado em Code Review,
+com aceite operacional com LLM real pendente por limitação de RAM. O Banco DUP mantém os cálculos
+financeiros em Java determinístico. [ADR 0014](adr/0014-agente-local-de-financiamento.md) ·
+[Execução local](agente-financiamento.md)
 
-O agente não será responsável pelos cálculos financeiros críticos.
+**Wiki.** Arquitetura, Capacidades e contratos e Estado e roadmap serão
+atualizadas a partir da entrega integrada, mediante autorização de publicação.
 
 ### Consulta regulatória com RAG
 

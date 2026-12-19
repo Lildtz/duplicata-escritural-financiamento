@@ -30,6 +30,7 @@ dependencies {
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(project(":duplicata-escritural-agente-financiamento"))
     // Decodifica somente os spans recebidos pela fixture OTLP efêmera do teste vertical.
     testImplementation("io.opentelemetry.proto:opentelemetry-proto:1.9.0-alpha")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")

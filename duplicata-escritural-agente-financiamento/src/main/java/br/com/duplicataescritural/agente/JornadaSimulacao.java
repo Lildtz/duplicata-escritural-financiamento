@@ -2,7 +2,6 @@ package br.com.duplicataescritural.agente;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -22,19 +21,12 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
-import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.ollama.api.OllamaApi;
-import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.core.retry.RetryPolicy;
-import org.springframework.core.retry.RetryTemplate;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.RestClient;
 
 public final class JornadaSimulacao {
     static final int MAX_PEDIDO_BYTES = 4096;
-    private static final int MAX_TOKENS = 1024;
+    static final int MAX_TOKENS = 1024;
     private static final Duration LIMITE_MODELO = Duration.ofSeconds(30);
     private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
     private static final Duration LIMITE_ATIVO = Duration.ofSeconds(70);
@@ -51,30 +43,6 @@ public final class JornadaSimulacao {
 
     public JornadaSimulacao(ChatModel modelo) {
         this.modelo = modelo;
-    }
-
-    public static JornadaSimulacao comOllamaLocal() {
-        var http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
-                .connectTimeout(Duration.ofSeconds(2)).build();
-        var requisicoes = new JdkClientHttpRequestFactory(http);
-        requisicoes.setReadTimeout(LIMITE_MODELO);
-        return new JornadaSimulacao(modeloOllama(RestClient.builder().requestFactory(requisicoes)));
-    }
-
-    static ChatModel modeloOllama(RestClient.Builder cliente) {
-        var api = OllamaApi.builder().baseUrl("http://127.0.0.1:11434")
-                .restClientBuilder(cliente).build();
-        var modelo = OllamaChatModel.builder().ollamaApi(api)
-                .retryTemplate(new RetryTemplate(RetryPolicy.builder().maxRetries(0).build()))
-                .options(OllamaChatOptions.builder().model("qwen2.5:1.5b")
-                        .temperature(0.0).numGPU(0).numCtx(4096).numPredict(MAX_TOKENS)
-                        .truncate(false).keepAlive("0").build())
-                .build();
-        return prompt -> {
-            var ferramentas = (ToolCallingChatOptions) prompt.getOptions();
-            var opcoes = modelo.getOptions().mutate().toolCallbacks(ferramentas.getToolCallbacks()).build();
-            return modelo.call(prompt.mutate().chatOptions(opcoes).build());
-        };
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {

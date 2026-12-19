@@ -48,7 +48,7 @@ class OllamaContratoTests {
                          "arguments":{"iuds":["00000000000000000001"],"tarifa":null}}}]}}
                         """, MediaType.APPLICATION_JSON));
 
-        var resposta = JornadaSimulacao.modeloOllama(cliente).call(pedido());
+        var resposta = ConfiguracaoOllama.modeloLocal(cliente).call(pedido());
 
         assertThat(resposta.getResult().getOutput().getToolCalls()).singleElement().satisfies(chamada -> {
             assertThat(chamada.name()).isEqualTo(TOOL);
@@ -65,7 +65,7 @@ class OllamaContratoTests {
         servidor.expect(requestTo(URL)).andExpect(method(HttpMethod.POST))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
-        assertThatThrownBy(() -> JornadaSimulacao.modeloOllama(cliente).call(pedido()))
+        assertThatThrownBy(() -> ConfiguracaoOllama.modeloLocal(cliente).call(pedido()))
                 .isInstanceOf(RuntimeException.class);
         servidor.verify();
     }

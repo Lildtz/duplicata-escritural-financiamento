@@ -21,7 +21,7 @@ public class AgenteFinanciamento {
             var ambiente = contexto.getEnvironment();
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
-            var jornada = JornadaSimulacao.comOllamaLocal();
+            var jornada = new JornadaSimulacao(ConfiguracaoOllama.modeloLocal());
             var entrada = new BufferedInputStream(System.in);
             System.err.println("Digite o pedido de simulação em uma linha.");
             var pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);

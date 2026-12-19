@@ -23,6 +23,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
 import br.com.duplicataescritural.agente.ClienteMcpFinanciamento;
+import br.com.duplicataescritural.agente.ConfiguracaoOllama;
 import br.com.duplicataescritural.agente.JornadaSimulacao;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
@@ -196,7 +197,7 @@ class TransporteMcpHttpTests {
         var pedido = "Quero simular o desconto da duplicata de IUD " + IUD
                 + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é "
                 + (tarifaConhecida ? "de R$ 10,00." : "desconhecida.");
-        var resultado = json.readTree(JornadaSimulacao.comOllamaLocal()
+        var resultado = json.readTree(new JornadaSimulacao(ConfiguracaoOllama.modeloLocal())
                 .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
                     verifyNoInteractions(rde);
                     var proposta = json.readTree(premissas);

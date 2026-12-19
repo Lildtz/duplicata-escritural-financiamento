@@ -14,6 +14,7 @@
 - [ADR 0012 — Simulação de desconto de duplicatas escriturais](0012-simulacao-de-desconto-de-duplicatas.md) — Aceito e implementado. A jornada HTTP validou a composição completa. Os quatro incrementos foram integrados à `main` pelo PR #48.
 - [ADR 0013 — Transporte e segurança do MCP de Financiamento](0013-transporte-e-seguranca-do-mcp-de-financiamento.md) — Aceito em Architecture Review e integrado à `main` pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Encerramento](0013-transporte-e-seguranca-do-mcp-de-financiamento.md#encerramento-da-entrega)
 - [ADR 0014 — Agente local para simulação de desconto de duplicatas](0014-agente-local-de-financiamento.md) — Aceito em Architecture Review. Implementação integrada à `main` pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Integração e publicação](0014-agente-local-de-financiamento.md#integração-e-publicação)
+- [ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento](0015-provedores-llm-agente-financiamento.md) — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Seleção externa e OpenAI planejados.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

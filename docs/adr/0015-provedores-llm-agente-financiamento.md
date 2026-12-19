@@ -1,0 +1,47 @@
+# ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento
+
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review na branch de implementação.
+
+## Contexto
+
+O agente local do [ADR 0014](0014-agente-local-de-financiamento.md) usa Ollama e já recebe um `ChatModel` em sua jornada. A evolução prevista no [roadmap](../roadmap.md#múltiplos-provedores-de-llm) permite usar OpenAI por escolha explícita e mantém o fluxo padrão de inferência local sem cobrança por chamada.
+
+## Decisão
+
+- A CLI compõe um único `ChatModel` por execução. A configuração carrega opções e transporte do provedor selecionado. `ClienteMcpFinanciamento` mantém a sessão HTTPS, o Bearer e a descoberta dos schemas. `JornadaSimulacao` interpreta, valida, confirma e coordena a execução pelo MCP.
+- A seleção externa usa `AGENTE_LLM_PROVEDOR=ollama|openai`. A ausência do seletor usa Ollama local, com os parâmetros do ADR 0014. Valor vazio ou desconhecido encerra a inicialização. A seleção de OpenAI exige `AGENTE_LLM_OPENAI_MODELO` e `OPENAI_API_KEY`. A presença da chave por si só é inerte. Falhas encerram a execução com diagnóstico seguro, sem reenvio automático ou troca de provedor.
+- O módulo da CLI usa `spring-ai-openai:2.0.4` e o transporte oficial `openai-java-client-okhttp:4.101.0`, alinhado à versão do SDK já usada pelo Spring AI. O transporte fornece controle explícito sobre redirecionamentos. O corpo de uso único impede reenvios do próprio cliente HTTP, inclusive em 503 com `Retry-After: 0`. O `ChatModel` usa Chat Completions via HTTPS, timeout de 30 s, retries do SDK zerados, `store=false` e 1.024 tokens em `max_completion_tokens`. [Spring AI 2.0.4](https://raw.githubusercontent.com/spring-projects/spring-ai/v2.0.4/models/spring-ai-openai/src/main/java/org/springframework/ai/openai/OpenAiChatModel.java)
+- O piloto OpenAI usa dados fictícios. A CLI informa antes da entrada que o pedido e a definição da ferramenta serão enviados para inferência externa potencialmente faturável. A confirmação posterior autoriza a execução MCP. A chave OpenAI e o Bearer MCP ficam restritos a seus respectivos transportes. Prompts, argumentos, respostas e credenciais ficam fora de logs e traces. A documentação do piloto registra a possibilidade de retenção em logs de monitoramento de abuso do provedor. [Controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data)
+- O `ChatModel` recebe uma ferramenta somente descritiva. A jornada exige uma única proposta com nome e argumentos válidos, apresenta as premissas e executa até um `tools/call` com os mesmos argumentos após `SIM`. A CLI valida e apresenta o resultado estruturado em Java. O Banco DUP aplica autorização e cálculo determinístico. A Signatária revalida o Opt-in. [ADR 0012](0012-simulacao-de-desconto-de-duplicatas.md) · [ADR 0013](0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
+
+## Alternativas e trade-offs
+
+A composição explícita reaproveita o contrato existente e permite testar qual cliente é construído em cada execução. Starters com autoconfiguração reduziriam o código de montagem e ampliariam a configuração efetiva a verificar, inclusive os retries do SDK. Uma interface própria ou um roteador duplicaria a abstração do Spring AI para uma escolha feita na inicialização. O custo da opção escolhida é manter o mapeamento de opções por provedor e verificar seus contratos HTTP. OpenAI acrescenta latência, dependência externa e custo por uso.
+
+## Incrementos e aceite
+
+| Incremento | Escopo e verificação |
+| --- | --- |
+| 1. Isolar a construção do Ollama | Compor o Ollama na CLI e manter a injeção de `ChatModel` na jornada. Reusar o contrato HTTP simulado e ajustar a fixture optativa para a nova composição. |
+| 2. Selecionar o provedor | Verificar padrão Ollama, chave isolada inerte, rejeição antecipada de configuração inválida e seleção explícita de OpenAI. Usar HTTP simulado e chave fictícia para verificar schema, opções, credenciais isoladas e uma única tentativa em falhas, sem fallback. |
+| 3. Revalidar a jornada comum | Exercitar confirmação, propostas inválidas, resultado estruturado, segurança e limites com modelo e RDE simulados. Verificar o orçamento compartilhado de 30 s entre descoberta MCP e interpretação, conforme o ADR 0014. O tempo de descoberta deve reduzir o prazo disponível ao modelo. Esgotar o orçamento deve encerrar a etapa sem confirmação nem `tools/call`. Manter a espera pela confirmação fora dos 70 s de processamento ativo e o limite de 23 s para a chamada MCP. |
+
+A implementação anterior concedia até 30 s à interpretação após a descoberta. O incremento 3 usa o mesmo início monotônico para computar os 30 s desde a descoberta e os 70 s de processamento ativo. O modelo recebe o tempo que restou da descoberta. Se a etapa inicial esgotar o prazo, a jornada retorna `TEMPO_MODELO_ESGOTADO` antes da confirmação. A espera por confirmação continua fora do prazo ativo.
+
+## Evidências do incremento 1
+
+O Gradle Wrapper em modo offline compilou o agente e gerou o bootJAR. Passaram 2 testes em `OllamaContratoTests`, 19 em `ConfiguracaoMcpTests` e 29 em `TransporteMcpHttpTests`. A demonstração optativa com Ollama real ficou desabilitada. A verificação abrangeu o contrato HTTP simulado do Ollama e a regressão de configuração e transporte MCP.
+
+## Evidências do incremento 2
+
+O Gradle Wrapper em modo offline gerou o bootJAR e aprovou 65 testes focados. A suíte do agente aprovou 8 testes de seleção, 7 de contrato OpenAI e 2 de contrato Ollama. A regressão MCP aprovou 19 testes de configuração e 29 de transporte, com a demonstração de Ollama real desabilitada.
+
+Os contratos usam credenciais fictícias e HTTP simulado. A seleção e os testes de transporte verificam o padrão Ollama, a habilitação explícita de OpenAI, o isolamento das credenciais, o schema, o limite de tokens, a proteção do prompt em DEBUG e uma única tentativa em 429, 503 com `Retry-After: 0` e timeout. Redirecionamentos HTTP 302 e 307 são recusados. A validação operacional com modelos reais tem evidência separada.
+
+## Evidências do incremento 3
+
+O Gradle Wrapper em modo offline gerou o bootJAR do agente e aprovou 12 casos focados. Os seis casos de `JornadaSimulacaoTests` verificaram esgotamento na descoberta, uso do tempo restante, cancelamento sem reenvio, rejeição de proposta no limite de 30 s, espera de confirmação e propostas ausentes ou múltiplas. O teste anterior de expiração de 30 s por HTTPS foi substituído pela regressão focada com relógio controlado.
+
+Seis casos de `TransporteMcpHttpTests` revalidaram confirmação, rejeição de proposta inválida, resultado estruturado, schemas e logs, TLS e autorização com modelo e RDE simulados. A revisão reutiliza a evidência dos contratos dos provedores registrada no incremento 2. A validação operacional com modelos reais permanece separada.
+
+O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção de provedores. A atualização da Wiki está planejada para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** após a integração, com publicação sujeita a autorização própria.

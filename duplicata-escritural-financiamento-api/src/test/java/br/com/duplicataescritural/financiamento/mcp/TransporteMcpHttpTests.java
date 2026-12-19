@@ -15,14 +15,12 @@ import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
 import br.com.duplicataescritural.agente.ClienteMcpFinanciamento;
+import br.com.duplicataescritural.agente.ConfiguracaoOllama;
 import br.com.duplicataescritural.agente.JornadaSimulacao;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
@@ -196,7 +194,7 @@ class TransporteMcpHttpTests {
         var pedido = "Quero simular o desconto da duplicata de IUD " + IUD
                 + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é "
                 + (tarifaConhecida ? "de R$ 10,00." : "desconhecida.");
-        var resultado = json.readTree(JornadaSimulacao.comOllamaLocal()
+        var resultado = json.readTree(new JornadaSimulacao(ConfiguracaoOllama.modeloLocal())
                 .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
                     verifyNoInteractions(rde);
                     var proposta = json.readTree(premissas);
@@ -235,25 +233,6 @@ class TransporteMcpHttpTests {
         var dados = json.readTree(resultado);
         assertThat(dados.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
         assertThat(dados.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
-        verifyNoInteractions(rde);
-    }
-
-    @Test
-    void encerraInterpretacaoVencidaSemConfirmacaoOuReenvio() throws Exception {
-        var interrompido = new CompletableFuture<Boolean>();
-        var jornada = new JornadaSimulacao(pedido -> {
-            try {
-                new CountDownLatch(1).await();
-                throw new AssertionError();
-            } catch (InterruptedException falha) {
-                interrompido.complete(true);
-                return null;
-            }
-        });
-        assertThatThrownBy(() -> jornada.executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
-            throw new AssertionError("Não deve confirmar uma proposta vencida.");
-        })).hasMessage("TEMPO_MODELO_ESGOTADO");
-        assertThat(interrompido.get(2, TimeUnit.SECONDS)).isTrue();
         verifyNoInteractions(rde);
     }
 

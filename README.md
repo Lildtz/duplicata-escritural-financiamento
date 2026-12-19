@@ -70,6 +70,8 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Agente de Financiamento.** A CLI com Ollama local interpreta o pedido, confirma as premissas com o operador e chama a ferramenta MCP do Banco DUP. A implementação foi integrada à `main` pelo PR #54, com CI pós-merge aprovada. O aceite operacional com LLM real aguarda RAM suficiente. O workflow de publicação das imagens da plataforma para esse merge terminou com falha. [ADR 0014 e evidências](docs/adr/0014-agente-local-de-financiamento.md#integração-e-publicação) · [Execução local](docs/agente-financiamento.md)
 
+A seleção externa de LLM foi aprovada em Code Review na branch de implementação. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. [ADR 0015](docs/adr/0015-provedores-llm-agente-financiamento.md) · [Seleção do provedor](docs/agente-financiamento.md#seleção-do-provedor)
+
 A inteligência artificial não executará regras financeiras críticas. O agente atuará na interpretação, no planejamento, na orquestração de ferramentas e na explicação dos resultados. Autorização, elegibilidade, cálculos financeiros, limites, validações e alterações de estado permanecerão sob responsabilidade de código determinístico.
 
 **Limites atuais.** A análise é experimental, o IUD tem unicidade local e o valor nominal da Duplicata é distinto do saldo disponível para financiamento. Os contratos públicos da B3 orientam o subconjunto simulado. Os schemas oficiais restritos seguem sem verificação e a plataforma opera sem integração real ou homologação com B3 ou Núclea. [Referências e lacunas do contrato](docs/opt-in-rde.md#lacunas-contratuais-remanescentes)

@@ -1,6 +1,6 @@
 # ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento
 
-**Status** — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Incrementos 2 e 3 planejados.
+**Status** — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review. Incremento 3 planejado.
 
 ## Contexto
 
@@ -9,8 +9,8 @@ O agente local do [ADR 0014](0014-agente-local-de-financiamento.md) usa Ollama e
 ## Decisão
 
 - A CLI compõe um único `ChatModel` por execução. A configuração carrega opções e transporte do provedor selecionado. `ClienteMcpFinanciamento` mantém a sessão HTTPS, o Bearer e a descoberta dos schemas. `JornadaSimulacao` interpreta, valida, confirma e coordena a execução pelo MCP.
-- A seleção externa planejada usa `AGENTE_LLM_PROVEDOR=ollama|openai`. A ausência do seletor usa Ollama local, com os parâmetros do ADR 0014. Valor vazio ou desconhecido encerra a inicialização. A seleção de OpenAI exige `AGENTE_LLM_OPENAI_MODELO` e `OPENAI_API_KEY`. A presença da chave por si só é inerte. Falhas encerram a execução com diagnóstico seguro, sem reenvio automático ou troca de provedor.
-- O incremento 2 acrescentará `spring-ai-openai:2.0.4` ao módulo da CLI. A integração usará Chat Completions via HTTPS, com timeout explícito, retries do SDK zerados, `store=false` e limite de 1.024 tokens em `max_completion_tokens`. As opções específicas ficam na configuração do provedor. [Spring AI 2.0.4](https://raw.githubusercontent.com/spring-projects/spring-ai/v2.0.4/models/spring-ai-openai/src/main/java/org/springframework/ai/openai/OpenAiChatModel.java)
+- A seleção externa usa `AGENTE_LLM_PROVEDOR=ollama|openai`. A ausência do seletor usa Ollama local, com os parâmetros do ADR 0014. Valor vazio ou desconhecido encerra a inicialização. A seleção de OpenAI exige `AGENTE_LLM_OPENAI_MODELO` e `OPENAI_API_KEY`. A presença da chave por si só é inerte. Falhas encerram a execução com diagnóstico seguro, sem reenvio automático ou troca de provedor.
+- O módulo da CLI usa `spring-ai-openai:2.0.4` e o transporte oficial `openai-java-client-okhttp:4.101.0`, alinhado à versão do SDK já usada pelo Spring AI. O transporte fornece controle explícito sobre redirecionamentos. O corpo de uso único impede reenvios do próprio cliente HTTP, inclusive em 503 com `Retry-After: 0`. O `ChatModel` usa Chat Completions via HTTPS, timeout de 30 s, retries do SDK zerados, `store=false` e 1.024 tokens em `max_completion_tokens`. [Spring AI 2.0.4](https://raw.githubusercontent.com/spring-projects/spring-ai/v2.0.4/models/spring-ai-openai/src/main/java/org/springframework/ai/openai/OpenAiChatModel.java)
 - O piloto OpenAI usa dados fictícios. A CLI informa antes da entrada que o pedido e a definição da ferramenta serão enviados para inferência externa potencialmente faturável. A confirmação posterior autoriza a execução MCP. A chave OpenAI e o Bearer MCP ficam restritos a seus respectivos transportes. Prompts, argumentos, respostas e credenciais ficam fora de logs e traces. A documentação do piloto registra a possibilidade de retenção em logs de monitoramento de abuso do provedor. [Controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data)
 - O `ChatModel` recebe uma ferramenta somente descritiva. A jornada exige uma única proposta com nome e argumentos válidos, apresenta as premissas e executa até um `tools/call` com os mesmos argumentos após `SIM`. A CLI valida e apresenta o resultado estruturado em Java. O Banco DUP aplica autorização e cálculo determinístico. A Signatária revalida o Opt-in. [ADR 0012](0012-simulacao-de-desconto-de-duplicatas.md) · [ADR 0013](0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 
@@ -32,4 +32,10 @@ A implementação anterior aplica 30 s à interpretação, limitados pelo restan
 
 O Gradle Wrapper em modo offline compilou o agente e gerou o bootJAR. Passaram 2 testes em `OllamaContratoTests`, 19 em `ConfiguracaoMcpTests` e 29 em `TransporteMcpHttpTests`. A demonstração optativa com Ollama real ficou desabilitada. A verificação abrangeu o contrato HTTP simulado do Ollama e a regressão de configuração e transporte MCP.
 
-O aceite técnico usa testes focados sem credenciais nem serviços reais. O aceite operacional com modelos reais tem evidência separada. O [guia da CLI](../agente-financiamento.md), o README e os diagramas de arquitetura passam a refletir a seleção quando ela for implementada. A atualização da Wiki acompanha o estado da entrega em **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**, com publicação sujeita a autorização própria.
+## Evidências do incremento 2
+
+O Gradle Wrapper em modo offline gerou o bootJAR e aprovou 65 testes focados. A suíte do agente aprovou 8 testes de seleção, 7 de contrato OpenAI e 2 de contrato Ollama. A regressão MCP aprovou 19 testes de configuração e 29 de transporte, com a demonstração de Ollama real desabilitada.
+
+Os contratos usam credenciais fictícias e HTTP simulado. A seleção e os testes de transporte verificam o padrão Ollama, a habilitação explícita de OpenAI, o isolamento das credenciais, o schema, o limite de tokens, a proteção do prompt em DEBUG e uma única tentativa em 429, 503 com `Retry-After: 0` e timeout. Redirecionamentos HTTP 302 e 307 são recusados. A validação operacional com modelos reais tem evidência separada.
+
+O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção em revisão. A atualização da Wiki está planejada para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** após a integração, com publicação sujeita a autorização própria.

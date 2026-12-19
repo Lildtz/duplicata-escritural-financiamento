@@ -22,6 +22,7 @@ flowchart TB
     banco -->|"REST RDE local · operações individuais"| sig
     agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
     agente -->|"inferência local"| ollama["Ollama"]
+    agente -.->|"inferência HTTPS opcional · incremento 2 aprovado"| openai["OpenAI"]
     agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
     mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
 ```
@@ -59,6 +60,7 @@ flowchart TB
         worker -.->|"publicação e consumo de disparos"| piloto
     end
     cli -->|"inferência local"| ollama["Ollama"]
+    cli -.->|"inferência HTTPS opcional · incremento 2 aprovado"| openai["OpenAI"]
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -111,6 +113,8 @@ flowchart TB
         agente["E · Agente de Financiamento · CLI local"]
         ollama["E · Ollama local"]
         agente -->|"inferência local"| ollama
+        openai["OpenAI · incremento 2 aprovado"]
+        agente -.->|"inferência HTTPS opcional"| openai
         regulacao["P · Regulation MCP Server"]
         agente -.->|"MCP"| regulacao
     end
@@ -139,6 +143,7 @@ de RAM. O workflow de publicação das imagens da plataforma para esse merge
 terminou com falha. [ADR 0014 e evidências](adr/0014-agente-local-de-financiamento.md#integração-e-publicação)
 [Condicionantes do MCP](roadmap.md#mcp-server) ·
 [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) ·
+[ADR 0015](adr/0015-provedores-llm-agente-financiamento.md) ·
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·
 [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)

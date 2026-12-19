@@ -1,6 +1,6 @@
 # ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento
 
-**Status** — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review. Incremento 3 planejado.
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review na branch de implementação.
 
 ## Contexto
 
@@ -26,7 +26,7 @@ A composição explícita reaproveita o contrato existente e permite testar qual
 | 2. Selecionar o provedor | Verificar padrão Ollama, chave isolada inerte, rejeição antecipada de configuração inválida e seleção explícita de OpenAI. Usar HTTP simulado e chave fictícia para verificar schema, opções, credenciais isoladas e uma única tentativa em falhas, sem fallback. |
 | 3. Revalidar a jornada comum | Exercitar confirmação, propostas inválidas, resultado estruturado, segurança e limites com modelo e RDE simulados. Verificar o orçamento compartilhado de 30 s entre descoberta MCP e interpretação, conforme o ADR 0014. O tempo de descoberta deve reduzir o prazo disponível ao modelo. Esgotar o orçamento deve encerrar a etapa sem confirmação nem `tools/call`. Manter a espera pela confirmação fora dos 70 s de processamento ativo e o limite de 23 s para a chamada MCP. |
 
-A implementação anterior aplica 30 s à interpretação, limitados pelo restante do orçamento ativo, após a descoberta. O alinhamento ao orçamento compartilhado fica no incremento 3. O incremento 1 preserva o comportamento vigente.
+A implementação anterior concedia até 30 s à interpretação após a descoberta. O incremento 3 usa o mesmo início monotônico para computar os 30 s desde a descoberta e os 70 s de processamento ativo. O modelo recebe o tempo que restou da descoberta. Se a etapa inicial esgotar o prazo, a jornada retorna `TEMPO_MODELO_ESGOTADO` antes da confirmação. A espera por confirmação continua fora do prazo ativo.
 
 ## Evidências do incremento 1
 
@@ -38,4 +38,10 @@ O Gradle Wrapper em modo offline gerou o bootJAR e aprovou 65 testes focados. A 
 
 Os contratos usam credenciais fictícias e HTTP simulado. A seleção e os testes de transporte verificam o padrão Ollama, a habilitação explícita de OpenAI, o isolamento das credenciais, o schema, o limite de tokens, a proteção do prompt em DEBUG e uma única tentativa em 429, 503 com `Retry-After: 0` e timeout. Redirecionamentos HTTP 302 e 307 são recusados. A validação operacional com modelos reais tem evidência separada.
 
-O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção em revisão. A atualização da Wiki está planejada para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** após a integração, com publicação sujeita a autorização própria.
+## Evidências do incremento 3
+
+O Gradle Wrapper em modo offline gerou o bootJAR do agente e aprovou 12 casos focados. Os seis casos de `JornadaSimulacaoTests` verificaram esgotamento na descoberta, uso do tempo restante, cancelamento sem reenvio, rejeição de proposta no limite de 30 s, espera de confirmação e propostas ausentes ou múltiplas. O teste anterior de expiração de 30 s por HTTPS foi substituído pela regressão focada com relógio controlado.
+
+Seis casos de `TransporteMcpHttpTests` revalidaram confirmação, rejeição de proposta inválida, resultado estruturado, schemas e logs, TLS e autorização com modelo e RDE simulados. A revisão reutiliza a evidência dos contratos dos provedores registrada no incremento 2. A validação operacional com modelos reais permanece separada.
+
+O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção de provedores. A atualização da Wiki está planejada para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** após a integração, com publicação sujeita a autorização própria.

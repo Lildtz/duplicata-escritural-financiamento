@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import javax.net.ssl.SSLContext;
 
@@ -27,7 +28,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 public final class JornadaSimulacao {
     static final int MAX_PEDIDO_BYTES = 4096;
     static final int MAX_TOKENS = 1024;
-    private static final Duration LIMITE_MODELO = Duration.ofSeconds(30);
+    private static final Duration LIMITE_DESCOBERTA_INTERPRETACAO = Duration.ofSeconds(30);
     private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
     private static final Duration LIMITE_ATIVO = Duration.ofSeconds(70);
     private static final TypeRef<Map<String, Object>> OBJETO = new TypeRef<>() { };
@@ -40,9 +41,15 @@ public final class JornadaSimulacao {
             """;
 
     private final ChatModel modelo;
+    private final LongSupplier nanoTempo;
 
     public JornadaSimulacao(ChatModel modelo) {
+        this(modelo, System::nanoTime);
+    }
+
+    JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo) {
         this.modelo = modelo;
+        this.nanoTempo = nanoTempo;
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
@@ -53,19 +60,20 @@ public final class JornadaSimulacao {
 
     String executar(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
         validarPedido(pedido);
-        long inicio = System.nanoTime();
+        long inicio = nanoTempo.getAsLong();
         var contrato = sessao.descobrir();
-        var argumentos = interpretar(pedido, contrato.entrada(), restante(inicio, LIMITE_MODELO));
+        var argumentos = interpretar(pedido, contrato.entrada(), inicio);
         if (!McpJsonDefaults.getSchemaValidator().validate(objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
             throw new Falha("ARGUMENTOS_INVALIDOS");
         }
 
         var premissas = json(argumentos);
-        long antesDaConfirmacao = System.nanoTime();
+        long antesDaConfirmacao = nanoTempo.getAsLong();
+        exigirPrazoInterpretacao(inicio, antesDaConfirmacao);
         if (!confirmar.test(premissas)) {
             throw new Falha("CANCELADA");
         }
-        inicio += System.nanoTime() - antesDaConfirmacao;
+        inicio += nanoTempo.getAsLong() - antesDaConfirmacao;
         var prazo = restante(inicio, LIMITE_MCP);
 
         CallToolResult resposta;
@@ -87,7 +95,7 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Map<String, Object> interpretar(String pedido, ToolDefinition definicao, Duration prazo) {
+    private Map<String, Object> interpretar(String pedido, ToolDefinition definicao, long inicio) {
         ToolCallback somenteDescricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
@@ -102,9 +110,10 @@ public final class JornadaSimulacao {
         var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS).build();
         var prompt = new Prompt(List.of(new SystemMessage(INSTRUCOES), new UserMessage(pedido)), opcoes);
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
-        Thread.startVirtualThread(tarefa);
+        exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         try {
-            var resposta = tarefa.get(prazo.toNanos(), TimeUnit.NANOSECONDS);
+            Thread.startVirtualThread(tarefa);
+            var resposta = tarefa.get(exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong()), TimeUnit.NANOSECONDS);
             if (resposta == null || resposta.getResults().size() != 1) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
@@ -173,8 +182,16 @@ public final class JornadaSimulacao {
         }
     }
 
-    private static Duration restante(long inicio, Duration limiteDaEtapa) {
-        long restante = LIMITE_ATIVO.toNanos() - (System.nanoTime() - inicio);
+    private static long exigirPrazoInterpretacao(long inicio, long agora) {
+        long restante = LIMITE_DESCOBERTA_INTERPRETACAO.toNanos() - (agora - inicio);
+        if (restante <= 0) {
+            throw new Falha("TEMPO_MODELO_ESGOTADO");
+        }
+        return restante;
+    }
+
+    private Duration restante(long inicio, Duration limiteDaEtapa) {
+        long restante = LIMITE_ATIVO.toNanos() - (nanoTempo.getAsLong() - inicio);
         if (restante <= 0) {
             throw new Falha("TEMPO_TOTAL_ESGOTADO");
         }

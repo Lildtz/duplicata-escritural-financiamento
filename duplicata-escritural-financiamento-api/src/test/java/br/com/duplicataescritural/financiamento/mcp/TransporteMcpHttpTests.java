@@ -15,9 +15,6 @@ import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -236,25 +233,6 @@ class TransporteMcpHttpTests {
         var dados = json.readTree(resultado);
         assertThat(dados.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
         assertThat(dados.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
-        verifyNoInteractions(rde);
-    }
-
-    @Test
-    void encerraInterpretacaoVencidaSemConfirmacaoOuReenvio() throws Exception {
-        var interrompido = new CompletableFuture<Boolean>();
-        var jornada = new JornadaSimulacao(pedido -> {
-            try {
-                new CountDownLatch(1).await();
-                throw new AssertionError();
-            } catch (InterruptedException falha) {
-                interrompido.complete(true);
-                return null;
-            }
-        });
-        assertThatThrownBy(() -> jornada.executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
-            throw new AssertionError("Não deve confirmar uma proposta vencida.");
-        })).hasMessage("TEMPO_MODELO_ESGOTADO");
-        assertThat(interrompido.get(2, TimeUnit.SECONDS)).isTrue();
         verifyNoInteractions(rde);
     }
 

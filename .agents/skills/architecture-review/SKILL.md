@@ -2,7 +2,7 @@
 
 name: architecture-review
 description: Revise decisões arquiteturais relevantes antes de implementá-las. Use ao introduzir novos serviços, módulos, dependências, bancos, filas, Kafka, caches, integrações externas, padrões distribuídos, MCP, Agents, novas fronteiras ou mudanças significativas na arquitetura. Questione necessidade, alternativas, trade-offs, consistência com o domínio e risco de overengineering.
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+---
 
 # Architecture Review
 

@@ -2,7 +2,7 @@
 
 name: code-change-verification
 description: Verifique mudanças de código antes de considerar uma tarefa concluída. Use após implementar features, correções, refatorações, alterações de persistência, integrações, dependências ou mudanças relevantes de configuração. Valide build, testes, diff, escopo, arquivos indevidos, dependências, segurança e aderência ao AGENTS.md.
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+---
 
 # Code Change Verification
 

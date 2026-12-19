@@ -2,6 +2,8 @@
 
 A CLI descobre os schemas de `simular_desconto_duplicatas` por HTTPS, entrega o pedido e a definição ao `OllamaChatModel` local e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md)
 
+A implementação foi integrada à `main` pelo PR #54, com CI pós-merge aprovada. O aceite operacional com LLM real aguarda RAM suficiente para o modelo e a fixture. Execute a CLI pelo bootJAR do módulo. O workflow de publicação das imagens da plataforma para esse merge terminou com falha. [Evidências da integração e publicação](adr/0014-agente-local-de-financiamento.md#integração-e-publicação)
+
 ## Execução
 
 1. Habilite o MCP do Banco DUP no perfil `local` conforme a [configuração do ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#configuração-local).

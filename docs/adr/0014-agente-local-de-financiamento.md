@@ -1,6 +1,6 @@
 # ADR 0014 — Agente local para simulação de desconto de duplicatas
 
-**Status** — Aceito em Architecture Review. Os incrementos 1 e 2 foram aprovados em Code Review. O incremento 3 foi aprovado em Code Review, com aceite operacional com LLM real pendente por limitação de RAM.
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review e integrados à `main`, com CI pós-merge aprovada. O aceite operacional com LLM real permanece pendente por limitação de RAM. [Evidências da integração](#integração-e-publicação)
 
 ## Contexto
 
@@ -42,5 +42,11 @@ passaram. A regressão também confirmou a aceitação de resultados válidos
 com custos indisponíveis ou sem líquido estimado.
 
 A verificação do incremento 3 registrou o bootJAR compilado, 48 testes MCP focados aprovados com GatewayRde simulado e dois testes do contrato HTTP do adapter Ollama aprovados. A demonstração optativa com LLM real ficou pendente por limitação de RAM (1.397 MiB livres ante 1.119 MiB observados para o modelo isolado).
+
+## Integração e publicação
+
+O [PR #54](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/54) integrou os três incrementos à `main` no merge `089252c21c0c7403ea7d0c0fd1d299af02c4175d`. A execução da CI pós-merge foi concluída com sucesso. [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50418460891)
+
+O workflow de publicação para essa revisão terminou com falha. Os digests da API do Banco DUP e do par API/Worker da Signatária para o merge seguem sem confirmação. A CLI é distribuída como bootJAR para execução local e está fora da matriz de imagens do GHCR. [Publicar imagens](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50419290486)
 
 [Transporte MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Execução local](../agente-financiamento.md)

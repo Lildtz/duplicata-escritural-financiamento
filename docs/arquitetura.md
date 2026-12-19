@@ -20,7 +20,8 @@ flowchart TB
     fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
     banco -->|"REST RDE local · operações individuais"| sig
-    agente["CLI do agente · descoberta MCP"] -->|"MCP HTTPS local"| banco
+    agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
+    agente -->|"inferência local"| ollama["Ollama"]
     agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
     mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
 ```
@@ -36,7 +37,7 @@ estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
 
 ## Containers atuais
 
-Nível C4 Containers · **As-Is** · A plataforma tem três executáveis Spring Boot.
+Nível C4 Containers · **As-Is** · A plataforma tem três executáveis Spring Boot de serviço e uma CLI local de financiamento.
 Na Signatária, API e Worker dependem da mesma biblioteca interna de processamento
 e acessam o mesmo primário PostgreSQL. Os agendadores ficam no Worker.
 
@@ -45,6 +46,8 @@ flowchart TB
     accTitle: Containers atuais do Banco DUP e da Signatária
     subgraph banco["Banco DUP"]
         dup["Financiamento API<br/>Spring Boot · JAR"]
+        cli["Agente de Financiamento<br/>CLI local · bootJAR"]
+        cli -->|"MCP HTTPS local"| dup
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
@@ -55,6 +58,7 @@ flowchart TB
         piloto[("Kafka interno<br/>piloto local optativo")]
         worker -.->|"publicação e consumo de disparos"| piloto
     end
+    cli -->|"inferência local"| ollama["Ollama"]
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -103,19 +107,21 @@ flowchart TB
         sw -->|"publicação Kafka"| sk
         sk -->|"consumo Kafka"| sw
     end
-    subgraph ia["Capacidades futuras"]
-        agente["CLI do agente · incremento 1 aprovado em Code Review"]
+    subgraph ia["Agente e capacidades de IA"]
+        agente["E · Agente de Financiamento · CLI local"]
+        ollama["E · Ollama local"]
+        agente -->|"inferência local"| ollama
         regulacao["P · Regulation MCP Server"]
         agente -.->|"MCP"| regulacao
     end
-    agente -->|"MCP HTTPS · descoberta"| ba
+    agente -->|"MCP HTTPS · simulação"| ba
     regulacao -.->|"consulta a fontes oficiais"| fontes["Documentação pública"]
     br -->|"REST/HTTPS RDE"| sa
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sw,sp,sk existente
-    class agente,regulacao planejado
+    class ba,br,sa,sw,sp,sk,agente,ollama existente
+    class regulacao planejado
     class bw,bp,bk condicionado
 ```
 
@@ -127,6 +133,10 @@ mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
+A CLI com Ollama local foi integrada à `main` pelo PR #54, com CI pós-merge
+aprovada. O aceite operacional com LLM real permanece pendente por limitação
+de RAM. O workflow de publicação das imagens da plataforma para esse merge
+terminou com falha. [ADR 0014 e evidências](adr/0014-agente-local-de-financiamento.md#integração-e-publicação)
 [Condicionantes do MCP](roadmap.md#mcp-server) ·
 [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) ·
 [ADR 0005](adr/0005-independencia-institucional-e-mensageria-interna.md) ·

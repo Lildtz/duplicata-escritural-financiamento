@@ -5,12 +5,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import javax.net.ssl.SSLContext;
 
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -25,10 +21,7 @@ public class AgenteFinanciamento {
             var ambiente = contexto.getEnvironment();
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
-            var proposta = ambiente.getRequiredProperty("AGENTE_MODELO_SIMULADO_PROPOSTA");
-            var jornada = new JornadaSimulacao(prompt -> new ChatResponse(List.of(new Generation(
-                    AssistantMessage.builder().toolCalls(List.of(new AssistantMessage.ToolCall(
-                            "simulada", "function", "simular_desconto_duplicatas", proposta))).build()))));
+            var jornada = JornadaSimulacao.comOllamaLocal();
             var entrada = new BufferedInputStream(System.in);
             System.err.println("Digite o pedido de simulação em uma linha.");
             var pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
@@ -43,7 +36,7 @@ public class AgenteFinanciamento {
             System.err.println("Jornada encerrada com " + falha.getMessage());
             System.exit(1);
         } catch (Exception falha) {
-            System.err.println("Jornada indisponível. Confira a configuração local do modelo simulado e do MCP.");
+            System.err.println("Jornada indisponível. Confira a configuração local do Ollama e do MCP.");
             System.exit(1);
         }
     }

@@ -188,6 +188,46 @@ class TransporteMcpHttpTests {
         verifyNoInteractions(rde);
     }
 
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void executaDemonstracaoComOllamaLocal(boolean tarifaConhecida) {
+        fotografiaAutorizada();
+        var pedido = "Quero simular o desconto da duplicata de IUD " + IUD
+                + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é "
+                + (tarifaConhecida ? "de R$ 10,00." : "desconhecida.");
+        var resultado = json.readTree(JornadaSimulacao.comOllamaLocal()
+                .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
+                    verifyNoInteractions(rde);
+                    var proposta = json.readTree(premissas);
+                    assertThat(proposta.path("referenciaAgenda").asString()).isEqualTo("agenda-fixture");
+                    assertThat(proposta.path("iuds").size()).isEqualTo(1);
+                    assertThat(proposta.path("iuds").path(0).asString()).isEqualTo(IUD);
+                    assertThat(new java.math.BigDecimal(proposta.path("taxaDescontoMensal").asString()))
+                            .isEqualByComparingTo("0.02");
+                    assertThat(proposta.path("enquadramentoIof").asString()).isEqualTo("REGIME_GERAL_PJ");
+                    if (tarifaConhecida) {
+                        assertThat(new java.math.BigDecimal(proposta.path("tarifa").asString()))
+                                .isEqualByComparingTo("10.00");
+                    } else {
+                        assertThat(proposta.path("tarifa").isNull()).isTrue();
+                    }
+                    return true;
+                }));
+        assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
+        assertThat(resultado.path("fotografia").path("referenciaEm").asString()).isEqualTo(REFERENCIA.toString());
+        var custos = resultado.path("custos");
+        assertThat(custos.path("valorAposIofAntesDeTarifa").asString()).isEqualTo("9627.35");
+        if (tarifaConhecida) {
+            assertThat(custos.path("valorLiquidoEstimado").asString()).isEqualTo("9617.35");
+        } else {
+            assertThat(custos.has("valorLiquidoEstimado")).isFalse();
+            assertThat(custos.path("motivosSemLiquido").path(0).asString()).isEqualTo("TARIFA_DESCONHECIDA");
+        }
+        verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
+        verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+    }
+
     @Test
     void preservaFalhaDoBancoSemLinhasFinanceiras() {
         var resultado = jornadaComProposta("simular_desconto_duplicatas", argumentos("agenda-alheia").toString())

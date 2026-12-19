@@ -2,6 +2,7 @@ package br.com.duplicataescritural.agente;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -21,12 +22,22 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.ollama.OllamaChatModel;
+import org.springframework.ai.ollama.api.OllamaApi;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
 
 public final class JornadaSimulacao {
     static final int MAX_PEDIDO_BYTES = 4096;
     private static final int MAX_TOKENS = 1024;
+    private static final Duration LIMITE_MODELO = Duration.ofSeconds(30);
+    private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
+    private static final Duration LIMITE_ATIVO = Duration.ofSeconds(70);
     private static final TypeRef<Map<String, Object>> OBJETO = new TypeRef<>() { };
     private static final Set<String> CAMPOS_FALHA = Set.of("estado", "codigo", "mensagem");
     private static final String INSTRUCOES = """
@@ -42,6 +53,30 @@ public final class JornadaSimulacao {
         this.modelo = modelo;
     }
 
+    public static JornadaSimulacao comOllamaLocal() {
+        var http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        var requisicoes = new JdkClientHttpRequestFactory(http);
+        requisicoes.setReadTimeout(LIMITE_MODELO);
+        return new JornadaSimulacao(modeloOllama(RestClient.builder().requestFactory(requisicoes)));
+    }
+
+    static ChatModel modeloOllama(RestClient.Builder cliente) {
+        var api = OllamaApi.builder().baseUrl("http://127.0.0.1:11434")
+                .restClientBuilder(cliente).build();
+        var modelo = OllamaChatModel.builder().ollamaApi(api)
+                .retryTemplate(new RetryTemplate(RetryPolicy.builder().maxRetries(0).build()))
+                .options(OllamaChatOptions.builder().model("qwen2.5:1.5b")
+                        .temperature(0.0).numGPU(0).numCtx(4096).numPredict(MAX_TOKENS)
+                        .truncate(false).keepAlive("0").build())
+                .build();
+        return prompt -> {
+            var ferramentas = (ToolCallingChatOptions) prompt.getOptions();
+            var opcoes = modelo.getOptions().mutate().toolCallbacks(ferramentas.getToolCallbacks()).build();
+            return modelo.call(prompt.mutate().chatOptions(opcoes).build());
+        };
+    }
+
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
             return executar(pedido, sessao, confirmar);
@@ -52,7 +87,7 @@ public final class JornadaSimulacao {
         validarPedido(pedido);
         long inicio = System.nanoTime();
         var contrato = sessao.descobrir();
-        var argumentos = interpretar(pedido, contrato.entrada(), restante(inicio, Duration.ofSeconds(8)));
+        var argumentos = interpretar(pedido, contrato.entrada(), restante(inicio, LIMITE_MODELO));
         if (!McpJsonDefaults.getSchemaValidator().validate(objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
             throw new Falha("ARGUMENTOS_INVALIDOS");
         }
@@ -63,7 +98,7 @@ public final class JornadaSimulacao {
             throw new Falha("CANCELADA");
         }
         inicio += System.nanoTime() - antesDaConfirmacao;
-        var prazo = restante(inicio, Duration.ofSeconds(23));
+        var prazo = restante(inicio, LIMITE_MCP);
 
         CallToolResult resposta;
         try {
@@ -74,7 +109,7 @@ public final class JornadaSimulacao {
                     ? "TEMPO_MCP_ESGOTADO" : "FALHA_MCP");
         }
         var resultado = apresentar(resposta, contrato.saida());
-        restante(inicio, Duration.ofSeconds(40));
+        restante(inicio, LIMITE_ATIVO);
         return resultado;
     }
 
@@ -171,7 +206,7 @@ public final class JornadaSimulacao {
     }
 
     private static Duration restante(long inicio, Duration limiteDaEtapa) {
-        long restante = Duration.ofSeconds(40).toNanos() - (System.nanoTime() - inicio);
+        long restante = LIMITE_ATIVO.toNanos() - (System.nanoTime() - inicio);
         if (restante <= 0) {
             throw new Falha("TEMPO_TOTAL_ESGOTADO");
         }

@@ -6,6 +6,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntFunction;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -124,6 +126,33 @@ class OpenAiContratoTests {
     }
 
     @Test
+    void enviaSomentePremissasPermitidasNaRetomadaEAplicaLimiteReportado(CapturedOutput console) {
+        responder(200, numero -> """
+                {"id":"chatcmpl-fixture","object":"chat.completion","created":1,"model":"modelo-fixture",
+                 "usage":{"prompt_tokens":%d,"completion_tokens":10,"total_tokens":%d},
+                 "choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,
+                  "tool_calls":[{"id":"call_1","type":"function","function":{"name":"%s","arguments":%s}}]}}]}
+                """.formatted(numero == 1 ? 28 : 3073, numero == 1 ? 38 : 3083, TOOL,
+                JSON.writeValueAsString(RetomadaContratoFixture.ARGUMENTOS)));
+        try (var contexto = new SpringApplicationBuilder(AgenteFinanciamento.class).web(WebApplicationType.NONE)
+                .properties("spring.config.name=agente-financiamento")
+                .run("--logging.level.org.springframework.ai.openai=DEBUG")) {
+            RetomadaContratoFixture.executar(selecionar(Duration.ofSeconds(5)));
+        }
+        assertThat(requisicoes).hasSize(2).allSatisfy(requisicao -> {
+            assertThat(requisicao.headers().get("Authorization")).containsExactly("Bearer " + CHAVE);
+            assertThat(requisicao.corpo()).doesNotContain(TOKEN_MCP, CHAVE);
+            var corpo = JSON.readTree(requisicao.corpo());
+            assertThat(corpo.path("store").asBoolean()).isFalse();
+            assertThat(corpo.path("max_completion_tokens").asInt()).isEqualTo(1024);
+        });
+        var corpos = requisicoes.stream().map(requisicao -> JSON.readTree(requisicao.corpo())).toList();
+        RetomadaContratoFixture.verificarContexto(corpos.getFirst(), corpos.getLast());
+        assertThat(console.getAll()).doesNotContain(CHAVE, TOKEN_MCP, RetomadaContratoFixture.INICIAL,
+                "agenda-isolada", "00000000000000000001", "nota-descartada", "fotografia-descartada");
+    }
+
+    @Test
     void encerraNoTimeoutSemReenviarOuUsarOllama() {
         servidor.createContext("/", troca -> {
             try (troca) {
@@ -156,7 +185,11 @@ class OpenAiContratoTests {
     }
 
     private void responder(int status, String resposta) {
-        var corpo = resposta.getBytes(StandardCharsets.UTF_8);
+        responder(status, numero -> resposta);
+    }
+
+    private void responder(int status, IntFunction<String> resposta) {
+        var numero = new AtomicInteger();
         servidor.createContext("/", troca -> {
             try (troca) {
                 requisicoes.add(new Requisicao(troca.getRequestMethod(), troca.getRequestURI().getPath(),
@@ -165,6 +198,7 @@ class OpenAiContratoTests {
                 troca.getResponseHeaders().set("Content-Type", "application/json");
                 troca.getResponseHeaders().set("Retry-After", "0");
                 troca.getResponseHeaders().set("Location", "/outro-recurso");
+                var corpo = resposta.apply(numero.incrementAndGet()).getBytes(StandardCharsets.UTF_8);
                 troca.sendResponseHeaders(status, corpo.length);
                 troca.getResponseBody().write(corpo);
             }

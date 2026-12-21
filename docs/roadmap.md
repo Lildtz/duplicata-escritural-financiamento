@@ -1493,7 +1493,7 @@ financeira é optativa, limitada à CLI e isolada da consulta regulatória.
 |---|---|
 | 1. Modo interativo e ciclo de vida | Aprovado em Code Review. Build offline do bootJAR, 32 testes do agente e 3 regressões HTTPS aprovados com modelos simulados. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#aceite-do-incremento-1) |
 | 2. Retomada explícita | Aprovado em Code Review. BootJAR gerado offline, com 40 testes do agente, 31 testes HTTPS e 1 teste vertical aprovados com modelos simulados. A validação cobriu expiração do token, perda de vínculo, Opt-out e releitura da fotografia. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-2) |
-| 3. Verificação de isolamento e custo | Planejado. Verifica os contratos dos provedores e o isolamento regulatório, com medição operacional autorizada de RAM, latência e contexto. |
+| 3. Verificação de isolamento e custo | Aprovado em Code Review. Implementação técnica da memória conversacional concluída localmente. BootJAR gerado offline, 42 testes do agente aprovados e consulta regulatória independente verificada. O aceite operacional ainda exige medições de RAM, latência, tamanho do prompt e comportamento no limite da janela com modelos reais. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-3) |
 
 ---
 

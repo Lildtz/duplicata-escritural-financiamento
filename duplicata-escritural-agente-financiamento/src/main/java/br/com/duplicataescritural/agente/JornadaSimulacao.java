@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -117,9 +118,15 @@ public final class JornadaSimulacao {
         if (Boolean.TRUE.equals(resposta.isError())) {
             return new Turno(resultado, null, !"PARAMETROS_INVALIDOS".equals(dados.get("codigo")));
         }
-        var premissasRetidas = premissas.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES
-                ? premissas : null;
-        return new Turno(resultado, premissasRetidas, true);
+        var retidas = new LinkedHashMap<String, Object>();
+        for (var campo : CAMPOS_PREMISSAS) {
+            if (argumentos.containsKey(campo)) {
+                retidas.put(campo, argumentos.get(campo));
+            }
+        }
+        var memoria = json(retidas);
+        return new Turno(resultado,
+                memoria.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES ? memoria : null, true);
     }
 
     static void validarPedido(String pedido) {

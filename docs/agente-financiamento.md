@@ -39,7 +39,8 @@ Pedidos sem o comando de retomada são interpretados sem as premissas retidas.
 
 Cada turno valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
 revalida o acesso e relê a fotografia autorizada pelo contrato. O limite do
-registro local é 2 KiB UTF-8. O JSON de pedido e premissas na retomada tem até
+registro local é 2 KiB UTF-8 e abrange somente Agenda, IUDs, taxa mensal,
+enquadramento de IOF e tarifa. O JSON de pedido e premissas na retomada tem até
 4 KiB UTF-8. O contexto reserva 1.024 dos 4.096 tokens para a saída.
 
 Use `:limpar` entre pedidos para descartar as premissas ou `:sair` e EOF para

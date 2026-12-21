@@ -18,7 +18,7 @@
 
 - [ADR 0016 — Consulta regulatória local com evidências rastreáveis](0016-consulta-regulatoria-local.md) — Três incrementos aprovados em Code Review e integrados à `main` pelo PR #60. Aceite operacional com modelos reais pendente. [Encerramento](0016-consulta-regulatoria-local.md#encerramento-da-entrega)
 
-- [ADR 0017 — Memória conversacional de sessão no Agente de Financiamento](0017-memoria-conversacional-do-agente-financiamento.md) — Aceito em Architecture Review. Incrementos 1 e 2 aprovados em Code Review.
+- [ADR 0017 — Memória conversacional de sessão no Agente de Financiamento](0017-memoria-conversacional-do-agente-financiamento.md) — Implementação técnica concluída localmente e três incrementos aprovados em Code Review. Aceite operacional pendente para RAM, latência, tamanho do prompt e comportamento no limite da janela com modelos reais.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

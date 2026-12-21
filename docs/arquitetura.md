@@ -22,7 +22,7 @@ flowchart TB
     banco -->|"REST RDE local · operações individuais"| sig
     agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
     agente -->|"inferência local"| ollama["Ollama"]
-    agente -.->|"inferência HTTPS opcional · incremento 2 aprovado"| openai["OpenAI"]
+    agente -->|"inferência HTTPS opcional"| openai["OpenAI"]
     agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
     mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
 ```
@@ -60,7 +60,7 @@ flowchart TB
         worker -.->|"publicação e consumo de disparos"| piloto
     end
     cli -->|"inferência local"| ollama["Ollama"]
-    cli -.->|"inferência HTTPS opcional · incremento 2 aprovado"| openai["OpenAI"]
+    cli -->|"inferência HTTPS opcional"| openai["OpenAI"]
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -113,8 +113,8 @@ flowchart TB
         agente["E · Agente de Financiamento · CLI local"]
         ollama["E · Ollama local"]
         agente -->|"inferência local"| ollama
-        openai["OpenAI · incremento 2 aprovado"]
-        agente -.->|"inferência HTTPS opcional"| openai
+        openai["E · OpenAI"]
+        agente -->|"inferência HTTPS opcional"| openai
         regulacao["P · Regulation MCP Server"]
         agente -.->|"MCP"| regulacao
     end
@@ -124,7 +124,7 @@ flowchart TB
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sw,sp,sk,agente,ollama existente
+    class ba,br,sa,sw,sp,sk,agente,ollama,openai existente
     class regulacao planejado
     class bw,bp,bk condicionado
 ```
@@ -137,10 +137,11 @@ mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
-A CLI com Ollama local foi integrada à `main` pelo PR #54, com CI pós-merge
-aprovada. O aceite operacional com LLM real permanece pendente por limitação
-de RAM. O workflow de publicação das imagens da plataforma para esse merge
-terminou com falha. [ADR 0014 e evidências](adr/0014-agente-local-de-financiamento.md#integração-e-publicação)
+A CLI seleciona Ollama local por padrão e OpenAI por habilitação explícita.
+A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada.
+A publicação no GHCR das imagens da plataforma para esse merge permanece sem
+confirmação. O aceite operacional com LLMs reais está pendente.
+[ADR 0015 e evidências](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
 [Condicionantes do MCP](roadmap.md#mcp-server) ·
 [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) ·
 [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md) ·

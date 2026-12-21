@@ -1364,6 +1364,17 @@ Na revisão `16df3a5cd4e8ec4475b1f8f9182334f0ccd6668e` do [PR #60](https://githu
 
 Fonte da evidência de CI e publicação para essa revisão: confirmação do mantenedor.
 
+### Entrega da memória conversacional
+
+O [PR #62](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/62)
+integrou o ADR 0017 à `main` no merge `9d718361a2c1a889f3a8297dc290529746d2d7c4`.
+O check **Build e testes** da CI pós-merge foi aprovado. A publicação no GHCR
+foi concluída para Banco DUP API, Signatária API e Signatária Worker. A CLI
+financeira é executada localmente pelo bootJAR. O deployment remoto segue
+postergado. [Aceite operacional do ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md#integração-e-aceite-operacional)
+
+Fonte da evidência de CI e publicação no GHCR para essa revisão: confirmação do mantenedor.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

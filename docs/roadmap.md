@@ -1485,15 +1485,20 @@ avaliação da síntese e medições de RAM, paginação e latência em CPU.
 
 ### Memória conversacional de sessão
 
-Evolução do Agente de Financiamento aprovada em Architecture Review. A sessão
-financeira é optativa, limitada à CLI e isolada da consulta regulatória.
-[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+Os três incrementos foram integrados à `main` pelo [PR #62](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/62).
+A CI pós-merge foi aprovada e a publicação da plataforma no GHCR foi concluída
+para `9d718361a2c1a889f3a8297dc290529746d2d7c4`. A sessão financeira é optativa,
+limitada à CLI e isolada da consulta regulatória.
+[Entrega do ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md#integração-e-aceite-operacional)
 
 | Incremento | Estado |
 |---|---|
 | 1. Modo interativo e ciclo de vida | Aprovado em Code Review. Build offline do bootJAR, 32 testes do agente e 3 regressões HTTPS aprovados com modelos simulados. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#aceite-do-incremento-1) |
 | 2. Retomada explícita | Aprovado em Code Review. BootJAR gerado offline, com 40 testes do agente, 31 testes HTTPS e 1 teste vertical aprovados com modelos simulados. A validação cobriu expiração do token, perda de vínculo, Opt-out e releitura da fotografia. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-2) |
-| 3. Verificação de isolamento e custo | Aprovado em Code Review. Implementação técnica da memória conversacional concluída localmente. BootJAR gerado offline, 42 testes do agente aprovados e consulta regulatória independente verificada. O aceite operacional ainda exige medições de RAM, latência, tamanho do prompt e comportamento no limite da janela com modelos reais. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-3) |
+| 3. Verificação de isolamento e custo | Aprovado em Code Review. BootJAR gerado offline, 42 testes do agente aprovados e consulta regulatória independente verificada. O aceite operacional ainda exige medições de RAM, latência, tamanho do prompt e comportamento no limite da janela com modelos reais. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-3) |
+
+A proposta para as páginas **Home**, **Arquitetura**, **Capacidades e contratos**,
+**Consulta regulatória** e **Estado e roadmap** da Wiki aguarda autorização de publicação.
 
 ---
 

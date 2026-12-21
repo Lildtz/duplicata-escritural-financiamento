@@ -10,7 +10,7 @@ O RAG (geração aumentada por recuperação) usa as fichas selecionadas como co
 flowchart TD
     accTitle: Consulta regulatória e caminhos optativos do RAG
     cli["CLI regulatória"] --> lexical["Busca lexical e verificação da cobertura temporal"]
-    agente["Agente · modo --regulacao"] -->|"MCP stdio · subprocesso sob demanda"| lexical
+    agente["Agente · invocação --regulacao"] -->|"MCP stdio · subprocesso com ambiente mínimo"| lexical
     catalogo["Catálogo local revisado"] --> lexical
     lexical -->|"fichas com cobertura aplicável"| fichas["Fichas rastreáveis"]
     lexical -->|"sem correspondência lexical e com índice configurado"| semantica["Recuperação semântica · data e limiar"]
@@ -26,7 +26,10 @@ flowchart TD
     abstencao -->|"estado e revisão do catálogo"| resultado
 ```
 
-O modo financeiro usa MCP HTTPS para chamar `simular_desconto_duplicatas` no Banco DUP. O resultado regulatório é apresentado na jornada regulatória. [Transportes e fronteiras](arquitetura.md#containers-atuais)
+A invocação `--regulacao` recebe apenas os argumentos da consulta. O resultado
+fica na jornada regulatória. A CLI inicia o subprocesso com ambiente mínimo, e
+a memória da sessão financeira pertence ao modo `--sessao`.
+[Transportes e fronteiras](arquitetura.md#containers-atuais) · [Sessão financeira](agente-financiamento.md#sessão-financeira-interativa)
 
 ## Execução
 

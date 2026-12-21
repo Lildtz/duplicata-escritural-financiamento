@@ -19,10 +19,10 @@ flowchart TB
     fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
     banco -->|"REST RDE local · operações individuais"| sig
-    agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
+    agente["Agente de Financiamento · CLI local<br/>Sessão financeira optativa"] -->|"MCP HTTPS · simulação confirmada"| banco
     agente -->|"inferência financeira local"| ollama["Ollama local"]
     agente -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
-    agente -->|"MCP stdio · consulta explícita"| regulacao["Consulta regulatória local"]
+    agente -->|"MCP stdio · modo regulatório independente"| regulacao["Consulta regulatória local"]
     regulacao -->|"RAG optativo · embeddings e síntese"| ollama
     fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
     regulacao -->|"fichas e busca lexical offline"| catalogo
@@ -48,8 +48,8 @@ flowchart TB
     accTitle: Containers atuais do Banco DUP e da Signatária
     subgraph banco["Banco DUP"]
         dup["Financiamento API<br/>Spring Boot · JAR"]
-        cli["Agente de Financiamento<br/>CLI local · bootJAR"]
-        cli -->|"MCP HTTPS local · simular_desconto_duplicatas"| dup
+        cli["Agente de Financiamento<br/>CLI local · bootJAR<br/>Premissas em memória no modo financeiro"]
+        cli -->|"MCP HTTPS local · simulação após validação e confirmação"| dup
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
@@ -62,7 +62,7 @@ flowchart TB
     end
     cli -->|"inferência financeira local"| ollama["Ollama local"]
     cli -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
-    cli -->|"MCP stdio · consultar_regulacao"| regulacao["Consulta regulatória · Java 21<br/>CLI ou subprocesso sob demanda"]
+    cli -->|"MCP stdio · modo regulatório com ambiente mínimo"| regulacao["Consulta regulatória · Java 21<br/>CLI ou subprocesso sob demanda"]
     regulacao -->|"busca lexical e evidências"| catalogo["Catálogo local de fichas"]
     regulacao -->|"recuperação semântica optativa"| indice["Índice vetorial local reconstruível"]
     regulacao -->|"HTTP local · embeddings e síntese optativos"| ollama
@@ -115,17 +115,17 @@ flowchart TB
         sk -->|"consumo Kafka"| sw
     end
     subgraph ia["Agente e capacidades de IA"]
-        agente["E · Agente de Financiamento · CLI local"]
+        agente["E · Agente de Financiamento · CLI local<br/>Premissas em memória no modo financeiro"]
         ollama["E · Ollama local"]
         agente -->|"inferência financeira local"| ollama
         openai["E · OpenAI"]
         agente -->|"inferência financeira HTTPS opcional"| openai
         regulacao["E · Consulta regulatória · subprocesso sob demanda"]
-        agente -->|"MCP stdio · consulta explícita"| regulacao
+        agente -->|"MCP stdio · modo regulatório com ambiente mínimo"| regulacao
         regulacao -->|"RAG optativo · embeddings e síntese"| ollama
         regulacao -->|"recuperação semântica optativa"| indice["E · Índice vetorial local"]
     end
-    agente -->|"MCP HTTPS · simulação"| ba
+    agente -->|"MCP HTTPS · simulação após validação e confirmação"| ba
     fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]
     regulacao -->|"busca lexical offline"| catalogo
     br -->|"REST/HTTPS RDE"| sa
@@ -146,10 +146,11 @@ Regras financeiras e decisões efetivas ficam no código determinístico do Banc
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
 independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente
 mínimo no subprocesso. As fichas e sínteses ficam na jornada regulatória.
-Na revisão candidata do ADR 0017, a CLI financeira mantém somente as últimas
+Na sessão do ADR 0017, a CLI financeira mantém somente as últimas
 premissas em memória por sessão. A retomada tem comando explícito, preserva
 Agenda e IUDs e passa novamente pela confirmação e pelas fronteiras financeiras.
-[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md) ·
+[Sequência da retomada](agente-financiamento.md#sequência-da-retomada-financeira)
 Os caminhos optativos do RAG estão tecnicamente aprovados, com aceite operacional
 pendente para os modelos reais. [ADR 0016](adr/0016-consulta-regulatoria-local.md) ·
 [Fluxo de consulta e RAG](consulta-regulatoria.md#fluxo-de-consulta-e-rag)

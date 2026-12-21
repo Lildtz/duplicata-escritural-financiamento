@@ -68,9 +68,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **MCP de Financiamento.** Transporte local protegido, ferramenta `simular_desconto_duplicatas` e autorização por Financiador, Sacador e Agenda integrados à `main`. [ADR 0013](docs/adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 
-**Agente de Financiamento.** A CLI com Ollama local interpreta o pedido, confirma as premissas com o operador e chama a ferramenta MCP do Banco DUP. A implementação foi integrada à `main` pelo PR #54, com CI pós-merge aprovada. O aceite operacional com LLM real aguarda RAM suficiente. O workflow de publicação das imagens da plataforma para esse merge terminou com falha. [ADR 0014 e evidências](docs/adr/0014-agente-local-de-financiamento.md#integração-e-publicação) · [Execução local](docs/agente-financiamento.md)
-
-A seleção externa de LLM foi aprovada em Code Review na branch de implementação. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. [ADR 0015](docs/adr/0015-provedores-llm-agente-financiamento.md) · [Seleção do provedor](docs/agente-financiamento.md#seleção-do-provedor)
+**Agente de Financiamento.** A CLI interpreta o pedido, confirma as premissas com o operador e chama a ferramenta MCP do Banco DUP. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. A publicação das imagens da plataforma nesse merge permanece sem confirmação no GHCR, e o aceite operacional com LLMs reais está pendente. [ADR 0015 e evidências](docs/adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Execução local](docs/agente-financiamento.md)
 
 A inteligência artificial não executará regras financeiras críticas. O agente atuará na interpretação, no planejamento, na orquestração de ferramentas e na explicação dos resultados. Autorização, elegibilidade, cálculos financeiros, limites, validações e alterações de estado permanecerão sob responsabilidade de código determinístico.
 

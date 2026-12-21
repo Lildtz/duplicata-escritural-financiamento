@@ -66,7 +66,8 @@ e publicação das duas imagens no GHCR concluída.
 | Manutenção | Security — guarda de inventário Java | Integrada pelo PR #51 em `6b0f2ef`. CI pós-merge aprovada e publicação no GHCR bloqueada por inventário incompleto. [Evidências](continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server) |
 | Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
-| Após 5.4 | Múltiplos provedores de LLM | Os três incrementos foram aprovados em Code Review na branch de implementação. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
+| Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite operacional com LLMs reais pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
+| Próxima prioridade | Recuperação da publicação no GHCR | Prioridade registrada. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 
 ---
 
@@ -1422,6 +1423,22 @@ sem reenvio ou fallback. O incremento 3 revalida a jornada comum com modelos
 simulados e aplica 30 s compartilhados entre descoberta MCP e interpretação.
 O incremento foi aprovado em Code Review, com
 [12 casos focados aprovados](adr/0015-provedores-llm-agente-financiamento.md#evidências-do-incremento-3).
+
+O [PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/56)
+integrou os três commits à `main` no merge `97c1c407e459bdea737032f34c4986b582283a3e`.
+O check **Build e testes** da revisão candidata e a CI pós-merge foram aprovados. O aceite operacional com Ollama e OpenAI reais
+está pendente. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50523446974) ·
+[ADR 0015](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
+
+### Recuperação da publicação no GHCR
+
+A recuperação da publicação das imagens da plataforma é a próxima prioridade.
+A última falha registrada para a entrega do agente corresponde ao merge do
+PR #54. A publicação para o merge do PR #56 permanece sem confirmação.
+O aceite da recuperação requer os digests da API do Banco DUP e do par
+API/Worker da Signatária, com revisão, execução e tentativa correspondentes.
+A CLI é distribuída como bootJAR. [Evidência histórica](adr/0014-agente-local-de-financiamento.md#integração-e-publicação) ·
+[Continuous Delivery](continuous-delivery.md)
 
 ### Consulta regulatória com RAG
 

@@ -1,6 +1,6 @@
 # ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento
 
-**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review na branch de implementação.
+**Status** — Aceito em Architecture Review. Os três incrementos foram aprovados em Code Review e integrados à `main` pelo PR #56. O aceite operacional com LLMs reais permanece pendente.
 
 ## Contexto
 
@@ -44,4 +44,12 @@ O Gradle Wrapper em modo offline gerou o bootJAR do agente e aprovou 12 casos fo
 
 Seis casos de `TransporteMcpHttpTests` revalidaram confirmação, rejeição de proposta inválida, resultado estruturado, schemas e logs, TLS e autorização com modelo e RDE simulados. A revisão reutiliza a evidência dos contratos dos provedores registrada no incremento 2. A validação operacional com modelos reais permanece separada.
 
-O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção de provedores. A atualização da Wiki está planejada para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** após a integração, com publicação sujeita a autorização própria.
+## Integração, publicação e aceite operacional
+
+O [PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/56) integrou os três commits à `main` no merge `97c1c407e459bdea737032f34c4986b582283a3e`. O check **Build e testes** foi aprovado na revisão candidata `2900f91db4b0986cd2f363758c79d8936f35a767`, com build completo e testes PromQL. A CI pós-merge foi aprovada para o SHA do merge. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50523446974)
+
+A publicação das imagens do merge do PR #56 no GHCR permanece sem confirmação. A última falha de publicação registrada para a entrega do agente corresponde ao merge do PR #54. A CLI é executada pelo bootJAR e fica fora da matriz de imagens. A próxima prioridade é recuperar a publicação das imagens da plataforma e confirmar os digests do Banco DUP e do par API/Worker da Signatária na revisão de publicação. [Evidência histórica](0014-agente-local-de-financiamento.md#integração-e-publicação)
+
+O aceite operacional permanece pendente para Ollama e OpenAI reais. A demonstração optativa com Ollama ficou pendente por limitação de RAM. A integração OpenAI foi validada com HTTP simulado e credenciais fictícias.
+
+O [guia da CLI](../agente-financiamento.md), o README e os diagramas registram a seleção de provedores. A proposta de atualização da Wiki para **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** usa o merge do PR #56 como base e está preparada para publicação após a integração da consolidação documental. A publicação exige autorização própria.

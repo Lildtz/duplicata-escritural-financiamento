@@ -1274,8 +1274,60 @@ inspecionada. As duas publicações foram interrompidas antes do push.
 Na execução do PR #52, o job do Banco DUP registrou divergência de identidade
 ou versão para `nimbus-jose-jwt-10.9.1.jar`. Os jobs da API e do Worker da
 Signatária registraram inventário Java incompleto. A causa da divergência
-permanece indeterminada. A investigação da divergência e das omissões foi
-postergada. [Log do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50367471455/job/155385394207)
+ficou pendente naquele encerramento. [Log do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50367471455/job/155385394207)
+
+### Recuperação parcial da publicação no GHCR
+
+As publicações dos PRs #54, #55 e #56 bloquearam cada executável da Signatária
+por 51 omissões e o Banco DUP por divergência no caminho de
+`nimbus-jose-jwt-10.9.1.jar`. No PR #57, os relatórios recuperaram os 51
+caminhos ausentes de cada executável da Signatária em relação ao PR #56.
+Os 103 caminhos de JAR no bootJAR do Banco DUP constam no relatório do PR #57.
+A recuperação coincidiu com o snapshot do índice Java de 21/12/2026
+(`UpdatedAt` `2026-12-21T01:02:40.439660035Z`, digest OCI
+`sha256:5db1342f07d9a1bc3bb3b0904f9a33a5cde3c88200a2df9891a95b498fd094e1`).
+A causa das omissões anteriores no catálogo do Trivy permanece indeterminada.
+[Publicação do PR #54](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50419290486) ·
+[Publicação do PR #55](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50506667447) ·
+[Relatórios do PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50532058158#artifacts) ·
+[Relatórios do PR #57](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50806734982#artifacts)
+
+O Trivy reportou `com.nimbusds:nimbus-jose-jwt:10.9.1`,
+`com.github.stephenc.jcip:jcip-annotations:1.0-1` e `com.google.code.gson:gson:2.13.1`
+no mesmo caminho. As três coordenadas constam nos metadados Maven do JAR.
+A F01 rejeitou o primeiro componente embutido ao compará-lo com o nome do
+arquivo físico. Os relatórios do PR #57 registraram zero `CRITICAL` e dois
+achados `HIGH` por imagem para a mesma vulnerabilidade de SO em `login` e
+`passwd`. [BootJAR do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50805931910/artifacts/17440405919) ·
+[Relatório do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50806734982/artifacts/17440106757) ·
+[CVE-2026-150246](https://ubuntu.com/security/CVE-2026-150246)
+
+**Correção aprovada em Code Review.** A F01 exige um pacote principal por JAR de terceiros.
+Entradas adicionais no mesmo caminho exigem coordenadas Maven comprovadas
+pelos metadados embutidos e PURL coerente quando presente. Uma repetição da
+mesma coordenada no mesmo caminho continua bloqueada. A guarda F02, a exceção
+exata da biblioteca interna da Signatária e o bloqueio `CRITICAL` sobre todo
+o relatório seguem aplicáveis. O fluxo de origem, empacotamento e publicação
+segue o [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md).
+A reaplicação local da F01 aos três pares de bootJAR e relatório do PR #57
+reproduziu o bloqueio do Nimbus na versão anterior e aceitou os três pares
+com a correção, a partir dos relatórios arquivados. Os 37 testes Python das
+guardas de publicação passaram, incluindo os casos de pacote principal
+ausente, componente divergente, duplicata e bloqueio `CRITICAL`.
+
+**Publicação e aceite.** Para a revisão `e4b34d42267ee5b691841ec0496fede909ed588d`,
+a tentativa 1 da publicação `50806734982` publicou o par da Signatária a partir
+da tentativa 1 da CI `50805931910`. Os manifestos e os digests de configuração
+conferiram com os registros de publicação e análise. O GHCR retornou
+`404 MANIFEST_UNKNOWN` para a tag do Banco DUP. O aceite operacional continua
+pendente e exige os três digests da mesma revisão e tentativa de CI autorizada.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50805931910) ·
+[Registros de publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50806734982#artifacts)
+
+| Imagem da Signatária | Digest OCI confirmado no GHCR |
+| --- | --- |
+| API | `sha256:7ff6019075d1b98856d32f1253870a54d259015a2ecc0ae15429211ed2971f9f` |
+| Worker | `sha256:36f5efc0d31f7fc7c425583949bd3279fef7781d46c2d1b99640a43f9cc48959` |
 
 ## 4.5.3 — Deployment remoto postergado
 

@@ -344,6 +344,38 @@ class PublicacaoTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Identidade ou versão divergente"):
             p.avaliar_vulnerabilidades(relatorio_java(), inventario, p.APLICACOES[0])
 
+    def test_reconcilia_pacote_principal_e_componentes_embutidos_no_mesmo_jar(self):
+        jcip = {**PACOTE_EXEMPLO, "Name": "br.test:jcip", "Version": "1.0-1",
+                "Identifier": {"PURL": "pkg:maven/br.test/jcip@1.0-1"}}
+        gson = {**PACOTE_EXEMPLO, "Name": "br.test:gson", "Version": "2.13.1",
+                "Identifier": {"PURL": "pkg:maven/br.test/gson@2.13.1"}}
+        inventario = {**INVENTARIO_EXEMPLO, "bibliotecas": {CAMINHO_EXEMPLO: [
+            ("br.test", "exemplo", "1.0"), ("br.test", "jcip", "1.0-1"), ("br.test", "gson", "2.13.1"),
+        ]}}
+        pacotes = [jcip, gson, PACOTE_EXEMPLO]
+        p.avaliar_vulnerabilidades(relatorio_java(pacotes), inventario, p.APLICACOES[0])
+        for descricao, entradas, erro in (
+            ("sem principal", [jcip, gson], "Inventário Java incompleto"),
+            ("duplicata embutida", [*pacotes, jcip], "pacote duplicado"),
+            ("versão embutida sem prova", [*pacotes, {**jcip, "Version": "2.0", "Identifier": {}}], "Identidade ou versão divergente"),
+            ("PURL embutido divergente", [{**jcip, "Identifier": gson["Identifier"]}, gson, PACOTE_EXEMPLO], "Identidade ou versão divergente"),
+        ):
+            with self.subTest(descricao=descricao), self.assertRaisesRegex(ValueError, erro):
+                p.avaliar_vulnerabilidades(relatorio_java(entradas), inventario, p.APLICACOES[0])
+        relatorio = relatorio_java(pacotes)
+        relatorio["Results"][1]["Vulnerabilities"] = [{"Severity": "CRITICAL", "PkgName": jcip["Name"]}]
+        with self.assertRaisesRegex(ValueError, "CRITICAL"):
+            p.avaliar_vulnerabilidades(relatorio, inventario, p.APLICACOES[0])
+
+    def test_rejeita_dois_pacotes_principais_para_o_mesmo_jar(self):
+        caminho = p.PREFIXO_BIBLIOTECAS + "exemplo-extra-1.0.jar"
+        pacotes = [
+            {"FilePath": caminho, "Name": "br.test:exemplo-extra", "Version": "1.0"},
+            {"FilePath": caminho, "Name": "br.test:exemplo", "Version": "extra-1.0"},
+        ]
+        with self.assertRaisesRegex(ValueError, "mais de um pacote principal"):
+            p.reconciliar_bibliotecas({caminho: []}, pacotes, p.APLICACOES[0])
+
     def test_excecao_exata_da_biblioteca_interna_e_exclusiva_da_signataria(self):
         internos = {**INVENTARIO_EXEMPLO, "bibliotecas": {CAMINHO_EXEMPLO: [], p.BIBLIOTECA_INTERNA: []}}
         for app in p.APLICACOES_SIGNATARIA:

@@ -67,7 +67,7 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
 | Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite operacional com LLMs reais pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
-| Próxima prioridade | Recuperação da publicação no GHCR | Prioridade registrada. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
+| Próxima prioridade | Recuperação da publicação no GHCR | Recuperação parcial no PR #57. Par da Signatária publicado, correção da F01 aprovada em Code Review e aceite operacional pendente. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 
 ---
 
@@ -1432,13 +1432,17 @@ está pendente. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financ
 
 ### Recuperação da publicação no GHCR
 
-A recuperação da publicação das imagens da plataforma é a próxima prioridade.
-A última falha registrada para a entrega do agente corresponde ao merge do
-PR #54. A publicação para o merge do PR #56 permanece sem confirmação.
-O aceite da recuperação requer os digests da API do Banco DUP e do par
-API/Worker da Signatária, com revisão, execução e tentativa correspondentes.
-A CLI é distribuída como bootJAR. [Evidência histórica](adr/0014-agente-local-de-financiamento.md#integração-e-publicação) ·
-[Continuous Delivery](continuous-delivery.md)
+O PR #57 (`e4b34d42267ee5b691841ec0496fede909ed588d`) recuperou a cobertura
+Java e publicou o par API/Worker da Signatária. Nas publicações anteriores
+dos PRs #54 a #56, a F01 bloqueou as três imagens. O Banco DUP permaneceu
+bloqueado no PR #57 pela reconciliação dos componentes do JAR Nimbus. A
+correção da F01 foi aprovada em Code Review após 37 testes das guardas e
+validação com os três relatórios arquivados do PR #57.
+
+O **aceite operacional está pendente** e exige os digests da API do Banco DUP
+e do par API/Worker da Signatária, com a mesma revisão, execução e tentativa
+de CI autorizada. A CLI é distribuída como bootJAR.
+[Diagnóstico, digests e proveniência](continuous-delivery.md#recuperação-parcial-da-publicação-no-ghcr)
 
 ### Consulta regulatória com RAG
 

@@ -39,6 +39,14 @@ O limiar é obrigatório para a busca semântica, entre zero exclusivo e um incl
 | Paráfrases | Quem permite que participantes vejam a carteira de recebíveis? (Resolução BCB nº 339, art. 26.) Como retirar a permissão de acesso à carteira? (Convenção ou Manual de Operações da B3, Opt-out.) Onde vejo o retorno quando a solicitação de dados da carteira terminar? (Manual de Operações da B3, Agenda Online.) Em que ambiente se cria a duplicata digital? (Lei nº 13.775, art. 3º.) |
 | Abstenção | Pergunta sobre alíquota do imposto de importação e `resolucao art. 26 --em 2020-01-01`. |
 
+## Síntese contextualizada optativa
+
+Acrescente `--sintetizar` à consulta lexical ou semântica. Por exemplo, `& $cli 'opt-in pelo financiador' --sintetizar`. A CLI envia a pergunta e até três fichas já recuperadas, dentro de um limite de 3.000 bytes para os dados do contexto. Cada ficha inclui a vigência documentada e a cobertura temporal verificada em campos distintos. Datas vazias indicam informação desconhecida. O modelo recebe instrução para se abster quando a pergunta exigir uma afirmação de vigência sem cobertura verificada. A CLI valida os tipos JSON do texto e dos IDs antes de convertê-los e resolve as referências pelos registros do catálogo.
+
+A execução usa `qwen2.5:1.5b` em CPU no mesmo Ollama local, com a nuvem desabilitada no servidor e modelo previamente instalado. Recuperação e síntese compartilham 30 s desde o início da consulta. Antes da síntese, a CLI verifica que nenhum outro modelo permanece residente. O chat recebe uma única chamada, sem ferramentas, credenciais, proxy ou redirecionamento. Uma resposta inválida, uma falha ou o fim do prazo preservam a exibição das fichas. Quando a busca se abstém, a CLI dispensa a síntese. [Chat local e respostas estruturadas](https://docs.ollama.com/api/chat) · [Modo exclusivamente local](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+A validação confirma que cada ID pertence às fichas enviadas ao modelo. O suporte de cada afirmação pelo texto da ficha ainda precisa ser avaliado na demonstração com o modelo real, junto com RAM, latência e comportamento de abstenção em português. Para esse ensaio, os limites iniciais propostos são 2.048 MiB disponíveis antes de cada etapa e 512 MiB de margem durante a execução.
+
 ## Fontes e redistribuição
 
 | Fonte | Edição e localizadores |

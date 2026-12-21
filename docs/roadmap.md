@@ -1458,10 +1458,14 @@ cobertura temporal verificada. [Evidências](adr/0016-consulta-regulatoria-local
 A primeira etapa do incremento 2 foi aprovada em Code Review. A recuperação
 semântica optativa com índice local reconstruível passou no build offline e
 em 23 testes, incluindo o contrato HTTP simulado de embeddings. A calibração e
-o aceite operacional com modelo real estão pendentes. A síntese local continua
-planejada. [Evidências](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-2)
-O incremento 3
-prevê integração opcional com o Agente de Financiamento por MCP `stdio`.
+o aceite operacional com modelo real estão pendentes. A segunda etapa, com
+síntese local optativa e validação das referências pelo catálogo, foi aprovada
+em Code Review. Passaram 24 testes focados após as correções de contexto
+temporal e validação de tipos JSON. O aceite operacional inclui qualidade, abstenção e execução
+sequencial da recuperação e da síntese dentro do prazo compartilhado de 30 s.
+[ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-2)
+
+O incremento 3 prevê integração opcional com o Agente de Financiamento por MCP `stdio`.
 
 ---
 

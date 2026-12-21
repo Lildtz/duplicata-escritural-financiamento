@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 import tools.jackson.core.JacksonException;
 
@@ -22,10 +24,15 @@ public final class ConsultaRegulatoria {
     }
 
     static int executar(String[] argumentos, PrintStream saida, PrintStream erros) {
-        return executar(argumentos, saida, erros, OllamaEmbeddings.LOCAL);
+        return executar(argumentos, saida, erros, OllamaLocal.ENDERECO);
     }
 
     static int executar(String[] argumentos, PrintStream saida, PrintStream erros, URI ollama) {
+        return executar(argumentos, saida, erros, ollama, System::nanoTime);
+    }
+
+    static int executar(String[] argumentos, PrintStream saida, PrintStream erros, URI ollama, LongSupplier nanoTempo) {
+        long inicio = nanoTempo.getAsLong();
         if (argumentos.length == 1 && argumentos[0].equals("--ajuda")) {
             uso(saida);
             return 0;
@@ -41,6 +48,7 @@ public final class ConsultaRegulatoria {
         Path diretorio = null;
         Path indice = null;
         Double limiar = null;
+        boolean sintetizar = false;
         try {
             if (indexar) {
                 if (argumentos[1].isBlank() || argumentos[1].startsWith("--")) {
@@ -48,7 +56,12 @@ public final class ConsultaRegulatoria {
                 }
                 indice = Path.of(argumentos[1]);
             }
-            for (int i = indexar ? 2 : 1; i < argumentos.length; i += 2) {
+            for (int i = indexar ? 2 : 1; i < argumentos.length;) {
+                if (argumentos[i].equals("--sintetizar") && !indexar && !sintetizar) {
+                    sintetizar = true;
+                    i++;
+                    continue;
+                }
                 if (i + 1 == argumentos.length) {
                     throw new IllegalArgumentException();
                 }
@@ -67,6 +80,7 @@ public final class ConsultaRegulatoria {
                 } else {
                     throw new IllegalArgumentException();
                 }
+                i += 2;
             }
             if (!indexar && (indice == null) != (limiar == null)) {
                 throw new IllegalArgumentException();
@@ -85,8 +99,8 @@ public final class ConsultaRegulatoria {
         }
 
         if (indexar) {
-            try {
-                IndiceSemantico.indexar(indice, catalogo, new OllamaEmbeddings(ollama));
+            try (var local = new OllamaLocal(ollama, nanoTempo, inicio)) {
+                IndiceSemantico.indexar(indice, catalogo, new OllamaEmbeddings(local));
                 saida.println("Índice semântico reconstruído para o catálogo " + catalogo.revisao());
                 return 0;
             } catch (IOException | JacksonException falha) {
@@ -95,7 +109,7 @@ public final class ConsultaRegulatoria {
             }
         }
 
-        try {
+        try (var local = indice != null || sintetizar ? new OllamaLocal(ollama, nanoTempo, inicio) : null) {
             var correspondencias = catalogo.buscar(argumentos[0]);
             LocalDate referencia = data;
             var evidencias = correspondencias.stream().filter(e -> referencia == null || e.cobre(referencia)).toList();
@@ -106,7 +120,7 @@ public final class ConsultaRegulatoria {
                 if (!elegiveis.isEmpty()) {
                     try {
                         evidencias = IndiceSemantico.carregar(indice, catalogo)
-                                .buscar(argumentos[0], elegiveis, limiar, new OllamaEmbeddings(ollama));
+                                .buscar(argumentos[0], elegiveis, limiar, new OllamaEmbeddings(local));
                         if (!evidencias.isEmpty()) {
                             saida.println("Evidências por similaridade semântica.");
                         }
@@ -118,6 +132,22 @@ public final class ConsultaRegulatoria {
             if (evidencias.isEmpty()) {
                 saida.println(correspondencias.isEmpty() ? "Nenhuma evidência para os termos no catálogo."
                         : "Evidência sem cobertura temporal verificada para a data solicitada.");
+            } else if (sintetizar) {
+                try {
+                    var afirmacoes = new SinteseRegulatoria(local).gerar(argumentos[0], referencia, evidencias);
+                    if (afirmacoes.isEmpty()) {
+                        saida.println("Evidências insuficientes para a síntese.");
+                    } else {
+                        saida.println("Síntese informativa");
+                        for (var afirmacao : afirmacoes) {
+                            String ids = afirmacao.referencias().stream().map(e -> "[" + e.id() + "]")
+                                    .collect(Collectors.joining(" "));
+                            saida.printf("- %s %s%n", afirmacao.texto(), ids);
+                        }
+                    }
+                } catch (IOException | JacksonException falha) {
+                    erros.println("Síntese indisponível ou inválida. Consulte as fichas recuperadas.");
+                }
             }
             for (var e : evidencias.stream().limit(5).toList()) {
                 saida.printf("%n[%s] %s · %s · %s%n", e.id(), e.tipo(), e.orgao(), e.documento());
@@ -151,6 +181,7 @@ public final class ConsultaRegulatoria {
     private static void uso(PrintStream destino) {
         destino.println("Uso: consulta-regulatoria \"termos\" [--em AAAA-MM-DD] [--catalogo DIRETÓRIO]");
         destino.println("Busca complementar: acrescente --indice DIRETÓRIO --limiar N.");
+        destino.println("Síntese local optativa: acrescente --sintetizar.");
         destino.println("Indexação: consulta-regulatoria --indexar DIRETÓRIO [--catalogo DIRETÓRIO]");
     }
 }

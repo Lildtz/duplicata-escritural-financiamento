@@ -37,4 +37,14 @@ O build e a instalação do módulo passaram em modo offline. A CLI instalada fo
 
 A estratégia de recuperação complementar foi aprovada. A CLI mantém o lexical como caminho padrão e oferece busca vetorial local quando os termos não encontram fichas. O índice reconstruível vincula seus vetores ao catálogo e ao digest de `embeddinggemma:300m-qat-q4_0`. A seleção preserva a cobertura temporal e exige um limiar explícito para decidir entre apresentar fichas e abster-se.
 
-A etapa foi aprovada em Code Review. O build e a instalação offline passaram com 23 testes aprovados, incluindo o contrato HTTP simulado de embeddings, a rejeição de índice incompatível e a preservação do índice anterior após falha de reconstrução. O aceite operacional depende da calibração do limiar, da comparação em português e das medições de RAM e latência com o modelo real. A síntese permanece planejada. [Execução e critérios](../consulta-regulatoria.md#recuperação-semântica-optativa)
+A etapa foi aprovada em Code Review. O build e a instalação offline passaram com 23 testes aprovados, incluindo o contrato HTTP simulado de embeddings, a rejeição de índice incompatível e a preservação do índice anterior após falha de reconstrução. O aceite operacional depende da calibração do limiar, da comparação em português e das medições de RAM e latência com o modelo real. [Execução e critérios](../consulta-regulatoria.md#recuperação-semântica-optativa)
+
+## Segunda etapa do incremento 2
+
+A síntese optativa foi aprovada em Code Review. A CLI usa `qwen2.5:1.5b` no Ollama local em CPU e compartilha o prazo de 30 s com a recuperação. A síntese recebe apenas as fichas selecionadas e valida os IDs das afirmações contra esse contexto. O catálogo fornece as referências exibidas. A CLI preserva as fichas quando a síntese se abstém, falha ou é rejeitada.
+
+O contexto limitado distingue vigência documentada de cobertura temporal verificada e orienta a abstenção quando a data não tem cobertura. A validação estrutural exige afirmações em objetos JSON, textos e IDs em strings e referências às fichas enviadas. A avaliação do suporte factual permanece parte do aceite operacional.
+
+O build e a instalação offline do módulo passaram com 40 testes. A suíte usou HTTP simulado para verificar conteúdo instrucional em ficha, referências inválidas, falhas sem reenvio e o prazo compartilhado até a leitura do corpo da resposta. O aceite operacional está pendente. Deve verificar o suporte das afirmações em português, a abstenção, a execução sequencial e os limites de RAM, paginação e latência com modelos reais. [Execução local](../consulta-regulatoria.md#síntese-contextualizada-optativa)
+
+Após as correções de Code Review, passaram 24 testes focados da síntese com HTTP simulado. As regressões verificaram o envio separado de vigência e cobertura, a rejeição de tipos JSON incompatíveis e a preservação das fichas quando o contexto excede o limite.

@@ -1,39 +1,22 @@
 package br.com.duplicataescritural.regulacao;
 
 import java.io.IOException;
-import java.net.HttpURLConnection;
-import java.net.Proxy;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-final class OllamaEmbeddings {
-    static final URI LOCAL = URI.create("http://127.0.0.1:11434");
+record OllamaEmbeddings(OllamaLocal ollama) {
     static final String MODELO = "embeddinggemma:300m-qat-q4_0";
     private static final int DIMENSOES = 768;
-    private static final int LIMITE_BYTES = 16 * 1024 * 1024;
-    private static final JsonMapper JSON = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
-    private final URI servidor;
-
-    OllamaEmbeddings(URI servidor) {
-        if (!"http".equals(servidor.getScheme()) || !"127.0.0.1".equals(servidor.getHost())
-                || servidor.getRawUserInfo() != null) {
-            throw new IllegalArgumentException("O serviço de embeddings deve estar no loopback.");
-        }
-        this.servidor = servidor;
-    }
 
     Lote gerar(List<String> entradas, String digestEsperado) throws IOException {
         String digest = digestLocal();
         if (digestEsperado != null && !digest.equals(digestEsperado)) {
             throw new IOException("O modelo mudou desde a indexação.");
         }
-        JsonNode resposta = chamar("/api/embed", JSON.writeValueAsBytes(Map.of(
+        JsonNode resposta = ollama.chamar("/api/embed", OllamaLocal.JSON.writeValueAsBytes(Map.of(
                 "model", MODELO, "input", entradas, "truncate", false, "keep_alive", 0,
                 "options", Map.of("num_gpu", 0))));
         JsonNode embeddings = resposta.path("embeddings");
@@ -52,7 +35,7 @@ final class OllamaEmbeddings {
     }
 
     private String digestLocal() throws IOException {
-        JsonNode modelos = chamar("/api/tags", null).path("models");
+        JsonNode modelos = ollama.chamar("/api/tags", null).path("models");
         if (!modelos.isArray()) {
             throw new IOException("Lista de modelos incompatível.");
         }
@@ -65,36 +48,6 @@ final class OllamaEmbeddings {
             }
         }
         throw new IOException("Modelo de embeddings local indisponível.");
-    }
-
-    private JsonNode chamar(String rota, byte[] corpo) throws IOException {
-        var conexao = (HttpURLConnection) servidor.resolve(rota).toURL().openConnection(Proxy.NO_PROXY);
-        conexao.setInstanceFollowRedirects(false);
-        conexao.setConnectTimeout(2000);
-        conexao.setReadTimeout(8000);
-        try {
-            if (corpo != null) {
-                conexao.setRequestMethod("POST");
-                conexao.setDoOutput(true);
-                conexao.setFixedLengthStreamingMode(corpo.length);
-                conexao.setRequestProperty("Content-Type", "application/json");
-                try (var saida = conexao.getOutputStream()) {
-                    saida.write(corpo);
-                }
-            }
-            if (conexao.getResponseCode() != 200) {
-                throw new IOException("Falha HTTP na consulta ao Ollama local.");
-            }
-            try (var resposta = conexao.getInputStream()) {
-                byte[] bytes = resposta.readNBytes(LIMITE_BYTES + 1);
-                if (bytes.length > LIMITE_BYTES) {
-                    throw new IOException("Resposta do Ollama excede o limite.");
-                }
-                return JSON.readTree(bytes);
-            }
-        } finally {
-            conexao.disconnect();
-        }
     }
 
     static float[] vetor(JsonNode valores) throws IOException {

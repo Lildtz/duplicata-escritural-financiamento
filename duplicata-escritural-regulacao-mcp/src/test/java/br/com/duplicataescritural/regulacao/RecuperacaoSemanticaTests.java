@@ -12,6 +12,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -33,9 +35,11 @@ class RecuperacaoSemanticaTests {
     private static final String DIGEST = "a".repeat(64);
     private static final String ARQUIVO = "indice-regulatorio.json";
     private final List<Chamada> chamadas = new CopyOnWriteArrayList<>();
+    private final AtomicLong nanoTempo = new AtomicLong();
     private HttpServer servidor;
     private volatile String digest = DIGEST;
     private volatile String falhaEmbeddings;
+    private volatile boolean consumirPrazo;
     @TempDir
     Path diretorio;
 
@@ -60,6 +64,9 @@ class RecuperacaoSemanticaTests {
                     return;
                 }
                 var entradas = pedido.path("input");
+                if (consumirPrazo && entradas.get(0).asString().startsWith("task:")) {
+                    nanoTempo.set(TimeUnit.SECONDS.toNanos(29));
+                }
                 var vetores = new float[entradas.size()][768];
                 for (int i = 0; i < entradas.size(); i++) {
                     String entrada = entradas.get(i).asString();
@@ -72,6 +79,21 @@ class RecuperacaoSemanticaTests {
                         : falhaEmbeddings.getBytes(StandardCharsets.UTF_8);
                 troca.sendResponseHeaders(200, corpo.length);
                 troca.getResponseBody().write(corpo);
+            }
+        });
+        servidor.createContext("/api/ps", troca -> {
+            try (troca) {
+                chamadas.add(new Chamada(troca.getRequestMethod(), troca.getRequestURI().getPath(), null));
+                nanoTempo.set(TimeUnit.SECONDS.toNanos(30));
+                byte[] corpo = "{\"models\":[]}".getBytes(StandardCharsets.UTF_8);
+                troca.sendResponseHeaders(200, corpo.length);
+                troca.getResponseBody().write(corpo);
+            }
+        });
+        servidor.createContext("/api/chat", troca -> {
+            try (troca) {
+                chamadas.add(new Chamada(troca.getRequestMethod(), troca.getRequestURI().getPath(), null));
+                troca.sendResponseHeaders(503, -1);
             }
         });
         servidor.start();
@@ -155,6 +177,19 @@ class RecuperacaoSemanticaTests {
         assertEquals(List.of("/api/tags"), chamadas.stream().map(Chamada::rota).toList());
     }
 
+    @Test
+    void prazoConsumidoEntreRecuperacaoESintesePreservaFichas() {
+        indexar();
+        consumirPrazo = true;
+        chamadas.clear();
+        var resultado = consultar("Pedi os dados da carteira", "--sintetizar");
+        assertEquals(0, resultado.codigo());
+        assertTrue(resultado.saida().contains("[b3-mo-agenda-online]"));
+        assertTrue(resultado.erros().contains("Síntese indisponível ou inválida"));
+        assertEquals(List.of("/api/tags", "/api/embed", "/api/tags", "/api/ps"),
+                chamadas.stream().map(Chamada::rota).toList());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"http", "{", "{\"model\":\"embeddinggemma:300m-qat-q4_0\",\"embeddings\":[[1,0]]}"})
     void falhaDeEmbeddingsAbstemEPreservaIndiceAnterior(String falha) throws IOException {
@@ -186,7 +221,7 @@ class RecuperacaoSemanticaTests {
         var erros = new ByteArrayOutputStream();
         URI endereco = URI.create("http://127.0.0.1:" + servidor.getAddress().getPort());
         int codigo = ConsultaRegulatoria.executar(argumentos, new PrintStream(saida, false, StandardCharsets.UTF_8),
-                new PrintStream(erros, false, StandardCharsets.UTF_8), endereco);
+                new PrintStream(erros, false, StandardCharsets.UTF_8), endereco, nanoTempo::get);
         return new Resultado(codigo, saida.toString(StandardCharsets.UTF_8), erros.toString(StandardCharsets.UTF_8));
     }
 

@@ -377,27 +377,33 @@ def reconciliar_bibliotecas(bibliotecas, pacotes, app):
         caminho = pacote.get("FilePath", "")
         if not caminho.startswith(PREFIXO_BIBLIOTECAS):
             continue
-        if caminho not in bibliotecas or caminho in observados:
-            raise ValueError("Relatório Java contém caminho inexistente ou duplicado em BOOT-INF/lib")
-        observados.add(caminho)
-        if caminho == interna:
-            continue
         grupo, _, artefato = pacote.get("Name", "").partition(":")
         versao = pacote.get("Version", "")
+        coordenada = (grupo, artefato, versao)
+        chave = (caminho, None if caminho == interna else coordenada)
+        if caminho not in bibliotecas or chave in observados:
+            raise ValueError("Relatório Java contém caminho inexistente ou pacote duplicado em BOOT-INF/lib")
+        observados.add(chave)
+        if caminho == interna:
+            continue
         coordenadas = [tuple(gav) for gav in bibliotecas[caminho] if gav[1] == artefato]
         purl = (pacote.get("Identifier") or {}).get("PURL", "")
         identidade_purl, _, parametros = purl.partition("?")
         classificadores = parse_qs(parametros).get("classifier", [])
         sufixo = f"-{classificadores[0]}" if classificadores else ""
+        principal = caminho == f"{PREFIXO_BIBLIOTECAS}{artefato}-{versao}{sufixo}.jar"
         if (
             not grupo or not artefato or not versao
-            or caminho != f"{PREFIXO_BIBLIOTECAS}{artefato}-{versao}{sufixo}.jar"
             or len(classificadores) > 1
             or (purl and unquote(identidade_purl) != f"pkg:maven/{grupo}/{artefato}@{versao}")
-            or (coordenadas and coordenadas != [(grupo, artefato, versao)])
+            or (principal and coordenadas and coordenadas != [coordenada])
+            or (not principal and (classificadores or coordenada not in coordenadas))
         ):
             raise ValueError(f"Identidade ou versão divergente no inventário Java: {caminho.removeprefix(PREFIXO_BIBLIOTECAS)}")
-        pendentes.remove(caminho)
+        if principal:
+            if caminho not in pendentes:
+                raise ValueError("Relatório Java contém mais de um pacote principal para o mesmo caminho em BOOT-INF/lib")
+            pendentes.remove(caminho)
     if pendentes:
         nomes = ", ".join(caminho.removeprefix(PREFIXO_BIBLIOTECAS) for caminho in sorted(pendentes))
         raise ValueError(f"Inventário Java incompleto: {nomes}")

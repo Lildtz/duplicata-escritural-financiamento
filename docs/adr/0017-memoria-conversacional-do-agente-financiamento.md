@@ -1,6 +1,6 @@
 # ADR 0017 — Memória conversacional de sessão no Agente de Financiamento
 
-**Status** — Implementação técnica concluída localmente, com os três incrementos aprovados em Code Review. Aceite operacional com modelos reais pendente.
+**Status** — Implementação técnica concluída e integrada à `main` pelo PR #62. CI pós-merge aprovada e publicação da plataforma no GHCR concluída. Aceite operacional com modelos reais pendente.
 
 ## Contexto
 
@@ -67,6 +67,25 @@ Os incrementos anteriores fornecem as evidências de limite em bytes, prazos,
 revalidação de acesso e releitura da fotografia. Medições comparativas de RAM,
 latência e tamanho do prompt com modelos reais seguem pendentes.
 
+## Integração e aceite operacional
+
+O [PR #62](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/62)
+integrou os três incrementos por Merge Commit. A revisão candidata foi
+`257ebea02dbfa94729570fa7c3fdaee46980636f`. O merge
+`9d718361a2c1a889f3a8297dc290529746d2d7c4` teve CI pós-merge aprovada e
+publicação da plataforma no GHCR concluída. A CLI é distribuída como bootJAR
+para execução local. O deployment remoto segue postergado.
+[Registro de entrega contínua](../continuous-delivery.md#entrega-da-memória-conversacional)
+
+O aceite operacional requer comparar pedido completo e retomada na mesma
+estação, medindo RAM, latência e tamanho do prompt com modelos reais. A
+verificação do Ollama inclui o comportamento no limite da janela.
+
 ## Impacto documental
 
-O índice e o roadmap registram a decisão e o estado dos incrementos. O guia da CLI descreve a sessão e o comando de retomada. A arquitetura registra onde a memória reside e o README aponta para o modo em revisão. As páginas **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** poderão refletir a versão integrada mediante autorização própria de publicação.
+O índice e o roadmap registram a entrega. O guia da CLI descreve a retomada
+e mostra a sequência de validação e confirmação. As visões de arquitetura
+localizam a memória na CLI e mostram a separação da consulta regulatória. A
+proposta para **Home**, **Arquitetura**, **Capacidades e contratos**,
+**Consulta regulatória** e **Estado e roadmap** está preparada. A publicação exige
+autorização própria.

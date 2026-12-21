@@ -30,7 +30,7 @@ A descoberta usa apenas o Bearer MCP. A configuração desabilita os logs do SDK
 ## Sessão financeira interativa
 
 Execute `java -jar JAR_DO_AGENTE --sessao` para enviar um pedido por linha na
-mesma execução. Na revisão candidata do incremento 2, digite
+mesma execução. Digite
 `:retomar use taxa de 2,1% ao mês` para reaproveitar as premissas da última
 simulação concluída na sessão. Confira o conjunto efetivo, incluindo os campos
 reaproveitados, e digite um novo `SIM` para executar. A CLI exige a mesma Agenda
@@ -48,6 +48,47 @@ encerrar. Recusa de acesso ou falha que possa representar uma recusa também
 descarta o registro. Respostas estruturadas seguem em stdout e a interação usa
 stderr. A invocação sem `--sessao` executa um único pedido.
 [ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+
+### Sequência da retomada financeira
+
+```mermaid
+sequenceDiagram
+    actor Operador
+    participant CLI as CLI financeira
+    participant LLM as Provedor de LLM
+    participant DUP as Banco DUP
+    participant SIG as Signatária
+
+    Note over CLI: Sessão guarda as últimas premissas permitidas em memória
+    Operador->>CLI: :retomar com as novas premissas
+    CLI->>DUP: Redescobrir schema por MCP HTTPS autenticado
+    DUP-->>CLI: Schema da ferramenta
+    CLI->>LLM: Pedido atual e premissas retidas
+    LLM-->>CLI: Proposta de argumentos
+    CLI->>CLI: Validar schema, Agenda e lista ordenada de IUDs
+    CLI-->>Operador: Exibir premissas efetivas e campos reaproveitados
+    alt Operador confirma com SIM
+        Operador->>CLI: SIM
+        CLI->>DUP: Simular com os argumentos confirmados
+        DUP->>DUP: Revalidar credencial e vínculo
+        opt Acesso autorizado pelo Banco DUP
+            DUP->>SIG: Ler a fotografia autorizada via RDE
+            SIG->>SIG: Revalidar Opt-in nas leituras protegidas
+            SIG-->>DUP: Dados da fotografia ou recusa
+        end
+        DUP-->>CLI: Resultado estruturado ou falha
+        CLI->>CLI: Atualizar premissas em sucesso ou limpar em recusa
+        CLI-->>Operador: Resultado estruturado
+    else Operador cancela
+        CLI-->>Operador: Turno cancelado
+    end
+```
+
+Propostas que excedem o orçamento ou falham na validação encerram o turno
+antes de pedir confirmação. Falhas cuja origem pode representar recusa também
+limpam a memória. A consulta regulatória usa `--regulacao` em uma execução
+própria, com MCP stdio e ambiente mínimo.
+[Isolamento regulatório](consulta-regulatoria.md#fluxo-de-consulta-e-rag)
 
 ## Seleção do provedor
 

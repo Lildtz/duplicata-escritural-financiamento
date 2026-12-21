@@ -70,7 +70,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Agente de Financiamento.** A CLI interpreta o pedido, confirma as premissas com o operador e chama a ferramenta MCP do Banco DUP. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. O aceite operacional com LLMs reais está pendente. [ADR 0015 e evidências](docs/adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Execução local](docs/agente-financiamento.md)
 
-**Consulta regulatória.** A CLI local encontra fichas com referências oficiais sobre Opt-in, Opt-out e Agenda Online. [Execução e fontes](docs/consulta-regulatoria.md) · [ADR 0016](docs/adr/0016-consulta-regulatoria-local.md)
+**Consulta regulatória.** Busca lexical offline em fichas sobre Opt-in, Opt-out e Agenda Online, com recuperação semântica e síntese locais optativas. A CLI do agente oferece consulta explícita por MCP stdio. Os três incrementos estão na `main` pelo PR #60, com aceite operacional dos modelos reais pendente. [Execução e fontes](docs/consulta-regulatoria.md) · [Encerramento do ADR 0016](docs/adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega)
 
 **Publicação no GHCR.** O PR #58 recuperou a publicação das três imagens da plataforma. O aceite operacional confirmou os digests da API do Banco DUP e do par API/Worker da Signatária para a mesma revisão e tentativa de CI. [Evidências de Continuous Delivery](docs/continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 

@@ -1358,6 +1358,12 @@ relatório registrou zero `CRITICAL`, com dois `HIGH`, 90 `MEDIUM` e 17 `LOW`.
 O índice Java por digest foi o snapshot de 21/12/2026 já identificado na
 publicação parcial. A verificação reutilizou os artefatos arquivados.
 
+### Entrega da consulta regulatória
+
+Na revisão `16df3a5cd4e8ec4475b1f8f9182334f0ccd6668e` do [PR #60](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/60), a CI pós-merge aprovou **Build e testes** e a publicação no GHCR foi concluída para Banco DUP API, Signatária API e Signatária Worker. O agente e o servidor regulatório são executáveis distribuídos para uso local. A avaliação de recuperação e síntese com modelos reais permanece pendente. [Encerramento do ADR 0016](adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega)
+
+Fonte da evidência de CI e publicação para essa revisão: confirmação do mantenedor.
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

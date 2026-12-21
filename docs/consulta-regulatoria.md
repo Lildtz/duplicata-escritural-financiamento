@@ -1,6 +1,32 @@
 # Consulta regulatória local
 
-O incremento 1 do [ADR 0016](adr/0016-consulta-regulatoria-local.md) oferece busca lexical offline em fichas sobre Opt-in, Opt-out e Agenda Online. A CLI retorna notas de referência autorais com links para os dispositivos e páginas oficiais. Consulte a fonte citada para ler o texto integral.
+Os três incrementos do [ADR 0016](adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega) estão integrados à `main`. A busca lexical offline retorna notas autorais sobre Opt-in, Opt-out e Agenda Online com referências às fontes oficiais. A recuperação semântica e a síntese são optativas e têm aceite operacional com modelos reais pendente.
+
+## Fluxo de consulta e RAG
+
+O RAG (geração aumentada por recuperação) usa as fichas selecionadas como contexto para a síntese. A consulta começa pela busca lexical, com recuperação semântica optativa quando os termos não encontram correspondência.
+
+```mermaid
+flowchart TD
+    accTitle: Consulta regulatória e caminhos optativos do RAG
+    cli["CLI regulatória"] --> lexical["Busca lexical e verificação da cobertura temporal"]
+    agente["Agente · modo --regulacao"] -->|"MCP stdio · subprocesso sob demanda"| lexical
+    catalogo["Catálogo local revisado"] --> lexical
+    lexical -->|"fichas com cobertura aplicável"| fichas["Fichas rastreáveis"]
+    lexical -->|"sem correspondência lexical e com índice configurado"| semantica["Recuperação semântica · data e limiar"]
+    indice["Índice local vinculado ao catálogo e ao modelo"] --> semantica
+    semantica -->|"embedding da pergunta"| ollama["Ollama local"]
+    semantica -->|"fichas com similaridade igual ou superior ao limiar"| fichas
+    lexical -->|"sem cobertura ou sem evidência no caminho lexical"| abstencao["Abstenção estruturada"]
+    semantica -->|"evidência insuficiente ou recuperação indisponível"| abstencao
+    fichas -->|"síntese solicitada"| sintese["Síntese contextualizada e validação de IDs"]
+    sintese -->|"pergunta e até três fichas"| ollama
+    fichas --> resultado["Resultado estruturado<br/>estado, revisão, fichas e síntese"]
+    sintese -->|"afirmações referenciadas ou estado de abstenção ou falha"| resultado
+    abstencao -->|"estado e revisão do catálogo"| resultado
+```
+
+O modo financeiro usa MCP HTTPS para chamar `simular_desconto_duplicatas` no Banco DUP. O resultado regulatório é apresentado na jornada regulatória. [Transportes e fronteiras](arquitetura.md#containers-atuais)
 
 ## Execução
 

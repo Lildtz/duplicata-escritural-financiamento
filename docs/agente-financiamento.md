@@ -46,3 +46,10 @@ A CLI avisa sobre o envio externo e a possibilidade de cobrança antes de recebe
 - A demonstração com LLM real reutiliza essa integração HTTPS com `GatewayRde` simulado, para tarifa conhecida e desconhecida. O aceite está pendente por limitação de RAM. Quando houver memória disponível para o modelo e a fixture, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal'`.
 
 A validação vertical completa inclui a Signatária real da fixture e a fronteira RDE. As evidências desse fluxo constam no [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical).
+## Consulta regulatória
+
+Gere o JAR do agente com `:duplicata-escritural-agente-financiamento:bootJar` e instale o servidor com `:duplicata-escritural-regulacao-mcp:installDist`. Execute `java -jar JAR_DO_AGENTE --regulacao DIRETÓRIO_DA_DISTRIBUIÇÃO`, indicando o diretório instalado que contém `lib`. Em stdin, envie uma linha JSON, por exemplo `{"pergunta":"lei art. 3","dataReferencia":"2019-04-20"}`. As opções de inicialização documentadas no servidor podem seguir o diretório.
+
+O modo explícito negocia MCP stdio, valida a entrada e a saída pelos schemas publicados e imprime o resultado estruturado em stdout. O ambiente do subprocesso contém apenas variáveis de sistema necessárias no Windows e diretórios temporários. A consulta lexical é o padrão. A síntese pode ser solicitada com `"sintetizar":true` e usa o Ollama local do servidor. O modo financeiro usa sua própria configuração, modelo e sessão MCP.
+
+O agente aceita até 4 KiB na linha de entrada e 64 KiB por mensagem de resposta. O intercâmbio tem prazo total de 40 s. Se a troca terminar dentro desse prazo, o agente fecha stdin e força o encerramento caso o servidor continue ativo. Se a troca travar, o agente força o encerramento quando o prazo expirar. Falhas de protocolo ou indisponibilidade encerram o comando com código diferente de zero. Abstenções e falhas da síntese preservam a representação estruturada do servidor. [Contrato e execução do servidor](consulta-regulatoria.md#servidor-mcp-stdio)

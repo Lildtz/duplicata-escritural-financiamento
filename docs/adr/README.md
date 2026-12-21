@@ -16,6 +16,8 @@
 - [ADR 0014 — Agente local para simulação de desconto de duplicatas](0014-agente-local-de-financiamento.md) — Aceito em Architecture Review. Implementação integrada à `main` pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Integração e publicação](0014-agente-local-de-financiamento.md#integração-e-publicação)
 - [ADR 0015 — Seleção do provedor de LLM do Agente de Financiamento](0015-provedores-llm-agente-financiamento.md) — Integrado à `main` pelo PR #56, com CI pós-merge aprovada e publicação bloqueada naquela revisão. A publicação da plataforma foi recuperada pelo PR #58. Aceite operacional com LLMs reais pendente. [Evidências](0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Aceite da recuperação](../continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
+- [ADR 0016 — Consulta regulatória local com evidências rastreáveis](0016-consulta-regulatoria-local.md) — Aceito em Architecture Review. Catálogo e busca lexical do incremento 1 aprovados em Code Review. RAG e MCP aguardam seus incrementos.
+
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 
 Os ADRs 0004 a 0007 foram formalizados no commit local `eb4153d` da branch `feat/consultas-carteira-rde` e aprovados em revisão. Seus registros preservam o contexto original. [Visões de arquitetura](../arquitetura.md)

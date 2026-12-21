@@ -31,4 +31,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    dependsOn(":duplicata-escritural-regulacao-mcp:installDist")
+    systemProperty("regulacao.distribuicao", rootProject.layout.projectDirectory.dir(
+        "duplicata-escritural-regulacao-mcp/build/install/duplicata-escritural-regulacao-mcp").asFile)
 }

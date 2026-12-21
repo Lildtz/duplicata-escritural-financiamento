@@ -1447,11 +1447,36 @@ CI `50824243602`. A CLI é distribuída como bootJAR.
 
 ### Consulta regulatória com RAG
 
-**Componente futuro:** `duplicata-escritural-regulacao-mcp`
+O [ADR 0016](adr/0016-consulta-regulatoria-local.md) aprova a capacidade
+`duplicata-escritural-regulacao-mcp`. O incremento 1 foi aprovado em
+Code Review. A [CLI local](consulta-regulatoria.md) consulta um catálogo
+revisado com notas e referências sobre Opt-in, Opt-out e Agenda Online.
+As oito fichas tiveram seus hashes de origem conferidos. A suíte focada
+aprovou 15 testes após a correção que separa vigência documentada de
+cobertura temporal verificada. [Evidências](adr/0016-consulta-regulatoria-local.md#evidências-do-incremento-1)
 
-- Recuperação de documentação regulatória pública.
-- Consultas contextualizadas.
-- Referências às fontes utilizadas nas respostas.
+A primeira etapa do incremento 2 foi aprovada em Code Review. A recuperação
+semântica optativa com índice local reconstruível passou no build offline e
+em 23 testes, incluindo o contrato HTTP simulado de embeddings. A calibração e
+o aceite operacional com modelo real estão pendentes. A segunda etapa, com
+síntese local optativa e validação das referências pelo catálogo, foi aprovada
+em Code Review. Passaram 24 testes focados após as correções de contexto
+temporal e validação de tipos JSON. O aceite operacional inclui qualidade, abstenção e execução
+sequencial da recuperação e da síntese dentro do prazo compartilhado de 30 s.
+[ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-2)
+
+A primeira etapa do incremento 3 foi aprovada em Code Review. O subprocesso MCP
+`stdio` expõe `consultar_regulacao` com resultado estruturado. O build e a
+instalação offline passaram com 50 testes, incluindo o transporte stdio real
+com Ollama simulado. [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-3)
+
+A segunda etapa foi aprovada em Code Review e conclui tecnicamente a capacidade
+de consulta regulatória. Os builds offline passaram com 26 testes no agente e
+50 no servidor, incluindo stdio real, encerramento por prazo e regressões
+financeiras com modelos simulados. O aceite operacional com modelos reais
+permanece pendente, incluindo calibração e comparação da recuperação em português,
+avaliação da síntese e medições de RAM, paginação e latência em CPU.
+[Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-3)
 
 ---
 

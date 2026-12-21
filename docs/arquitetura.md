@@ -23,8 +23,9 @@ flowchart TB
     agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
     agente -->|"inferência local"| ollama["Ollama"]
     agente -->|"inferência HTTPS opcional"| openai["OpenAI"]
-    agente -.->|"MCP"| mcp["Planejado · servidor de regulação"]
-    mcp -.->|"consulta pública"| fontes["Fontes regulatórias oficiais"]
+    agente -.->|"MCP stdio planejado"| regulacao["Consulta regulatória · CLI local"]
+    fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
+    regulacao -->|"busca lexical offline"| catalogo
 ```
 
 O participante identificado como Financiador no fluxo RDE usa as rotas
@@ -38,7 +39,7 @@ estado e mensageria. [Jornada de negócio](../README.md#negócio-e-produto) ·
 
 ## Containers atuais
 
-Nível C4 Containers · **As-Is** · A plataforma tem três executáveis Spring Boot de serviço e uma CLI local de financiamento.
+Nível C4 Containers · **As-Is** · A plataforma tem três executáveis Spring Boot de serviço e CLIs locais de financiamento e de consulta regulatória.
 Na Signatária, API e Worker dependem da mesma biblioteca interna de processamento
 e acessam o mesmo primário PostgreSQL. Os agendadores ficam no Worker.
 
@@ -61,6 +62,7 @@ flowchart TB
     end
     cli -->|"inferência local"| ollama["Ollama"]
     cli -->|"inferência HTTPS opcional"| openai["OpenAI"]
+    regulacao["Consulta regulatória · Java 21"] -->|"busca lexical offline"| catalogo["Catálogo local de fichas"]
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -115,17 +117,16 @@ flowchart TB
         agente -->|"inferência local"| ollama
         openai["E · OpenAI"]
         agente -->|"inferência HTTPS opcional"| openai
-        regulacao["P · Regulation MCP Server"]
-        agente -.->|"MCP"| regulacao
+        regulacao["E · Consulta regulatória · CLI local"]
+        agente -.->|"MCP stdio planejado"| regulacao
     end
     agente -->|"MCP HTTPS · simulação"| ba
-    regulacao -.->|"consulta a fontes oficiais"| fontes["Documentação pública"]
+    fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]
+    regulacao -->|"busca lexical offline"| catalogo
     br -->|"REST/HTTPS RDE"| sa
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
-    classDef planejado fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sw,sp,sk,agente,ollama,openai existente
-    class regulacao planejado
+    class ba,br,sa,sw,sp,sk,agente,ollama,openai,regulacao,catalogo existente
     class bw,bp,bk condicionado
 ```
 
@@ -137,6 +138,8 @@ mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
+A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
+independente. [ADR 0016](adr/0016-consulta-regulatoria-local.md) · [Consulta regulatória](consulta-regulatoria.md)
 A CLI seleciona Ollama local por padrão e OpenAI por habilitação explícita.
 A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada.
 A publicação do merge do PR #56 falhou. O PR #58 recuperou a publicação das

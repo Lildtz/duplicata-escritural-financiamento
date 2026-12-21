@@ -1447,11 +1447,17 @@ CI `50824243602`. A CLI é distribuída como bootJAR.
 
 ### Consulta regulatória com RAG
 
-**Componente futuro:** `duplicata-escritural-regulacao-mcp`
+O [ADR 0016](adr/0016-consulta-regulatoria-local.md) aprova a capacidade
+`duplicata-escritural-regulacao-mcp`. O incremento 1 foi aprovado em
+Code Review. A [CLI local](consulta-regulatoria.md) consulta um catálogo
+revisado com notas e referências sobre Opt-in, Opt-out e Agenda Online.
+As oito fichas tiveram seus hashes de origem conferidos. A suíte focada
+aprovou 15 testes após a correção que separa vigência documentada de
+cobertura temporal verificada. [Evidências](adr/0016-consulta-regulatoria-local.md#evidências-do-incremento-1)
 
-- Recuperação de documentação regulatória pública.
-- Consultas contextualizadas.
-- Referências às fontes utilizadas nas respostas.
+O incremento 2 prevê embeddings e síntese locais, condicionados à qualidade
+da recuperação e à capacidade da estação. O incremento 3 prevê integração
+opcional com o Agente de Financiamento por MCP `stdio`.
 
 ---
 

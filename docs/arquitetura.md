@@ -146,6 +146,10 @@ Regras financeiras e decisões efetivas ficam no código determinístico do Banc
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
 independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente
 mínimo no subprocesso. As fichas e sínteses ficam na jornada regulatória.
+Na revisão candidata do ADR 0017, a CLI financeira mantém somente as últimas
+premissas em memória por sessão. A retomada tem comando explícito, preserva
+Agenda e IUDs e passa novamente pela confirmação e pelas fronteiras financeiras.
+[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
 Os caminhos optativos do RAG estão tecnicamente aprovados, com aceite operacional
 pendente para os modelos reais. [ADR 0016](adr/0016-consulta-regulatoria-local.md) ·
 [Fluxo de consulta e RAG](consulta-regulatoria.md#fluxo-de-consulta-e-rag)

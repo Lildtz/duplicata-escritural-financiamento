@@ -1483,6 +1483,18 @@ permanece pendente, incluindo calibração e comparação da recuperação em po
 avaliação da síntese e medições de RAM, paginação e latência em CPU.
 [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-3)
 
+### Memória conversacional de sessão
+
+Evolução do Agente de Financiamento aprovada em Architecture Review. A sessão
+financeira é optativa, limitada à CLI e isolada da consulta regulatória.
+[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+
+| Incremento | Estado |
+|---|---|
+| 1. Modo interativo e ciclo de vida | Aprovado em Code Review. Build offline do bootJAR, 32 testes do agente e 3 regressões HTTPS aprovados com modelos simulados. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#aceite-do-incremento-1) |
+| 2. Retomada explícita | Aprovado em Code Review. BootJAR gerado offline, com 40 testes do agente, 31 testes HTTPS e 1 teste vertical aprovados com modelos simulados. A validação cobriu expiração do token, perda de vínculo, Opt-out e releitura da fotografia. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-2) |
+| 3. Verificação de isolamento e custo | Aprovado em Code Review. Implementação técnica da memória conversacional concluída localmente. BootJAR gerado offline, 42 testes do agente aprovados e consulta regulatória independente verificada. O aceite operacional ainda exige medições de RAM, latência, tamanho do prompt e comportamento no limite da janela com modelos reais. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-3) |
+
 ---
 
 ## Critérios de conclusão

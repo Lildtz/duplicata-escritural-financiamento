@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -53,10 +54,13 @@ class ConsultaRegulatoriaTests {
         assertThrows(TimeoutException.class,
                 () -> ClienteMcpRegulacao.consultar(comando, Map.of("pergunta", "agenda"), 3));
         assertFalse(ProcessHandle.of(Long.parseLong(Files.readString(pid))).map(ProcessHandle::isAlive).orElse(false));
+        assertTrue(Files.readAllLines(local.resolve("ambiente")).stream().map(nome -> nome.toUpperCase(Locale.ROOT))
+                .allMatch(List.of("SYSTEMROOT", "WINDIR", "TEMP", "TMP")::contains));
     }
 
     public static class ServidorBloqueado {
         public static void main(String[] args) throws Exception {
+            Files.write(Path.of(args[0]).resolveSibling("ambiente"), System.getenv().keySet());
             Files.writeString(Path.of(args[0]), Long.toString(ProcessHandle.current().pid()));
             Thread.sleep(60_000);
         }

@@ -19,7 +19,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import br.com.duplicataescritural.agente.SessaoAgenteFixture;
 import br.com.duplicataescritural.financiamento.mcp.IdentidadeMcpFixture;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -176,13 +178,28 @@ class FluxoJornadaRdeVerticalTests {
 
                     verificarLimitesDuranteLeitura(mcp, leituras, iuds, listaAgendas, detalheAgenda, resumoCarteira, primeiraLeitura);
 
-                    leituras.revogarAntesDaSegunda(() -> {
+                    Runnable revogarOptIn = () -> {
                         var reciboOptOut = jornada.solicitarOptOut(idOptIn);
                         var optOut = jornada.acompanharOptOut(reciboOptOut, idOptIn, LIMITES);
                         assertThat(optOut.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
                         assertThat(optOut.processamento().estado()).isEqualTo(EstadoComandoOptIn.CONCLUIDO);
-                    });
-                    verificarFalhaSemResultado(mcp.resultado(mcp.simular(iuds)), "AGENDA_INACESSIVEL");
+                    };
+                    var primeiraResposta = new AtomicBoolean(true);
+                    var argumentos = mcp.json.valueToTree(mcp.argumentosSimulacao(iuds)).toString();
+                    var sessao = SessaoAgenteFixture.executar(
+                            "Simule a agenda vertical\nSIM\n:retomar repita\nSIM\n:retomar repita\n",
+                            URI.create(mcp.identidade.recurso), mcp.token, mcp.identidade.tls,
+                            prompt -> SessaoAgenteFixture.proposta(argumentos), simulacao -> {
+                                if (primeiraResposta.getAndSet(false)) {
+                                    leituras.revogarAntesDaSegunda(revogarOptIn);
+                                }
+                            });
+                    assertThat(sessao.resultados()).hasSize(2);
+                    verificarSimulacaoCompleta(mcp.json.readTree(sessao.resultados().getFirst()), carteira, iuds, vencimento);
+                    var revogada = mcp.json.readTree(sessao.resultados().getLast());
+                    assertThat(revogada.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+                    assertThat(revogada.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+                    assertThat(sessao.mensagens()).contains("RETOMADA_SEM_CONTEXTO");
                     assertThat(leituras.encerrarCaptura()).containsExactly(listaAgendas, detalheAgenda, resumoCarteira,
                             primeiraLeitura, get(rotaIud, iudTerceira, 404));
                 }
@@ -530,9 +547,13 @@ class FluxoJornadaRdeVerticalTests {
             return http.send(pedido(metodo, parametros), HttpResponse.BodyHandlers.ofString());
         }
 
+        private Map<String, Object> argumentosSimulacao(List<String> iuds) {
+            return Map.of("referenciaAgenda", "agenda-vertical", "iuds", iuds, "taxaDescontoMensal", "0.03",
+                    "enquadramentoIof", "REGIME_GERAL_PJ", "tarifa", "10.00");
+        }
+
         private java.net.http.HttpRequest pedidoSimulacao(List<String> iuds) {
-            return pedido("tools/call", Map.of("name", TOOL, "arguments", Map.of("referenciaAgenda", "agenda-vertical",
-                    "iuds", iuds, "taxaDescontoMensal", "0.03", "enquadramentoIof", "REGIME_GERAL_PJ", "tarifa", "10.00")));
+            return pedido("tools/call", Map.of("name", TOOL, "arguments", argumentosSimulacao(iuds)));
         }
 
         private HttpResponse<String> simular(List<String> iuds) throws Exception {

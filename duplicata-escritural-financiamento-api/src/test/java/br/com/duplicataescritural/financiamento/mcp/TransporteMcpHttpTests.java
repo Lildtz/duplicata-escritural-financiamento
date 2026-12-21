@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -22,6 +23,7 @@ import javax.net.ssl.SSLSocket;
 import br.com.duplicataescritural.agente.ClienteMcpFinanciamento;
 import br.com.duplicataescritural.agente.ConfiguracaoOllama;
 import br.com.duplicataescritural.agente.JornadaSimulacao;
+import br.com.duplicataescritural.agente.SessaoAgenteFixture;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
@@ -115,6 +117,11 @@ class TransporteMcpHttpTests {
         recurso = identidade.recurso;
         http = HttpClient.newBuilder().sslContext(identidade.tls).version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5)).build();
+        iniciarBanco("agenda-fixture");
+        token = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO);
+    }
+
+    private void iniciarBanco(String agendaVinculada) {
         var vinculo = "financiamento.mcp.financiadores[0]";
         var outroVinculo = "financiamento.mcp.financiadores[1]";
         contexto = new SpringApplicationBuilder(FinanciamentoApplication.class, FixtureRde.class)
@@ -126,7 +133,7 @@ class TransporteMcpHttpTests {
                                 Map.entry("financiamento.signataria.cnpj-financiador", CNPJ_FINANCIADOR),
                                 Map.entry(vinculo + ".sujeito", SUJEITO),
                                 Map.entry(vinculo + ".cnpj-financiador", CNPJ_FINANCIADOR),
-                                Map.entry(vinculo + ".agendas[0].referencia", "agenda-fixture"),
+                                Map.entry(vinculo + ".agendas[0].referencia", agendaVinculada),
                                 Map.entry(vinculo + ".agendas[0].cnpj-sacador", CNPJ_SACADOR),
                                 Map.entry(vinculo + ".agendas[0].id-processamento", RECIBO),
                                 Map.entry(outroVinculo + ".sujeito", "outro-financiador-fixture"),
@@ -141,7 +148,6 @@ class TransporteMcpHttpTests {
                 .run("--spring.config.import=classpath:agente-financiamento.yml",
                         "--logging.level.io.modelcontextprotocol.spec=DEBUG");
         rde = contexto.getBean("gatewayRdeFixture", GatewayRde.class);
-        token = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO);
     }
 
     @BeforeEach
@@ -184,6 +190,87 @@ class TransporteMcpHttpTests {
                     throw new AssertionError("Não deve pedir confirmação com premissas ausentes.");
                 })).hasMessage("ARGUMENTOS_INVALIDOS");
         verifyNoInteractions(rde);
+    }
+
+    @Test
+    void retomadaReleRdeEAplicaTaxaEValoresDoNovoTurno() {
+        fotografiaAutorizada();
+        var chamadas = new AtomicInteger();
+        var saida = SessaoAgenteFixture.executar("Simule a agenda e IUD\nSIM\n:retomar use taxa de 3%\nSIM\n",
+                URI.create(recurso), token, identidade.tls, prompt -> {
+                    if (chamadas.incrementAndGet() == 1) {
+                        return SessaoAgenteFixture.proposta(argumentos("agenda-fixture").toString());
+                    }
+                    assertThat(prompt.getUserMessage().getText()).contains("premissasAnteriores");
+                    return SessaoAgenteFixture.proposta(argumentos("agenda-fixture")
+                            .put("taxaDescontoMensal", "0.03").toString());
+                }, resultado -> {
+                    if (chamadas.get() == 1) {
+                        fotografiaAutorizada(new BigDecimal("8000.00"), REFERENCIA.plusSeconds(60));
+                    }
+                });
+
+        assertThat(saida.resultados()).hasSize(2);
+        var primeiro = json.readTree(saida.resultados().getFirst()).path("desconto");
+        var segundo = json.readTree(saida.resultados().getLast()).path("desconto");
+        assertThat(primeiro.path("saldoRemanescenteTotal").asString()).isEqualTo("10000.00");
+        assertThat(segundo.path("saldoRemanescenteTotal").asString()).isEqualTo("8000.00");
+        assertThat(segundo.path("taxaDescontoMensal").asString()).isEqualTo("0.03");
+        assertThat(json.readTree(saida.resultados().getLast()).path("fotografia").path("referenciaEm").asString())
+                .isEqualTo(REFERENCIA.plusSeconds(60).toString());
+        verify(rde, times(2)).listarAgendas(PRIMEIRA_PAGINA);
+        verify(rde, times(2)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+    }
+
+    @Test
+    void retomadaComTokenExpiradoEntreDescobertaEChamadaLimpaMemoria() throws Exception {
+        fotografiaAutorizada();
+        var expira = Instant.now().minusSeconds(45);
+        var tokenDaSessao = assinar(EMISSOR, recurso, expira, ESCOPO);
+        var chamadas = new AtomicInteger();
+        var saida = SessaoAgenteFixture.executar("Simule a agenda e IUD\nSIM\n:retomar use taxa de 3%\nSIM\n:retomar repita\n",
+                URI.create(recurso), tokenDaSessao, identidade.tls, prompt -> {
+                    if (chamadas.incrementAndGet() == 2) {
+                        // A fixture atravessa os 60 s de tolerância do validador JWT do servidor.
+                        await().atMost(Duration.ofSeconds(20))
+                                .until(() -> Instant.now().isAfter(expira.plusSeconds(60)));
+                    }
+                    return SessaoAgenteFixture.proposta(argumentos("agenda-fixture").toString());
+                }, resultado -> { });
+
+        assertThat(chamadas.get()).isEqualTo(2);
+        assertThat(saida.resultados()).hasSize(1);
+        assertThat(saida.mensagens()).containsSubsequence("FALHA_MCP", "RETOMADA_SEM_CONTEXTO");
+        verify(rde).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+    }
+
+    @Test
+    void retomadaSemVinculoAposReinicioLimpaMemoriaAntesDeLerRde() {
+        fotografiaAutorizada();
+        var chamadas = new AtomicInteger();
+        try {
+            var saida = SessaoAgenteFixture.executar("Simule a agenda e IUD\nSIM\n:retomar use taxa de 3%\nSIM\n:retomar repita\n",
+                    URI.create(recurso), token, identidade.tls, prompt -> {
+                        chamadas.incrementAndGet();
+                        return SessaoAgenteFixture.proposta(argumentos("agenda-fixture").toString());
+                    }, resultado -> {
+                        if (chamadas.get() == 1) {
+                            contexto.close();
+                            iniciarBanco("agenda-nova");
+                        }
+                    });
+
+            assertThat(chamadas.get()).isEqualTo(2);
+            assertThat(saida.resultados()).hasSize(2);
+            var recusada = json.readTree(saida.resultados().getLast());
+            assertThat(recusada.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+            assertThat(recusada.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+            assertThat(saida.mensagens()).contains("RETOMADA_SEM_CONTEXTO");
+            verifyNoInteractions(rde);
+        } finally {
+            contexto.close();
+            iniciarBanco("agenda-fixture");
+        }
     }
 
     @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
@@ -713,12 +800,15 @@ class TransporteMcpHttpTests {
     }
 
     private Fotografia fotografiaAutorizada() {
-        var fotografia = new Fotografia(REFERENCIA, REFERENCIA, VersaoFotografia.VERSIONADA);
-        var saldo = new BigDecimal("10000.00");
+        return fotografiaAutorizada(new BigDecimal("10000.00"), REFERENCIA);
+    }
+
+    private Fotografia fotografiaAutorizada(BigDecimal saldo, Instant referenciaFotografia) {
+        var fotografia = new Fotografia(referenciaFotografia, referenciaFotografia, VersaoFotografia.VERSIONADA);
         var zero = new Medida(EstadoMedida.COMPROVADO, BigDecimal.ZERO);
         var medidas = new MedidasFinanceiras(new Medida(EstadoMedida.COMPROVADO, saldo), zero, zero, zero);
         when(rde.listarAgendas(PRIMEIRA_PAGINA))
-                .thenReturn(pagina(List.of(new Agenda("agenda", RECIBO, "Fixture", EstadoAgenda.DISPONIVEL, REFERENCIA))));
+                .thenReturn(pagina(List.of(new Agenda("agenda", RECIBO, "Fixture", EstadoAgenda.DISPONIVEL, referenciaFotografia))));
         when(rde.consultarAgenda("agenda", PRIMEIRA_PAGINA)).thenReturn(new DetalheAgenda("agenda", RECIBO, "Fixture",
                 pagina(List.of(new Carteira("carteira", CNPJ_SACADOR, 1, List.of(CNPJ_SACADO))))));
         when(rde.consultarCarteira("agenda", "carteira")).thenReturn(new ResumoCarteira(

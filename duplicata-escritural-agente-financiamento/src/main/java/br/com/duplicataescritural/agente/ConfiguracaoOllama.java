@@ -30,7 +30,8 @@ public final class ConfiguracaoOllama {
         var modelo = OllamaChatModel.builder().ollamaApi(api)
                 .retryTemplate(new RetryTemplate(RetryPolicy.builder().maxRetries(0).build()))
                 .options(OllamaChatOptions.builder().model("qwen2.5:1.5b")
-                        .temperature(0.0).numGPU(0).numCtx(4096).numPredict(JornadaSimulacao.MAX_TOKENS)
+                        .temperature(0.0).numGPU(0).numCtx(JornadaSimulacao.JANELA_CONTEXTO)
+                        .numPredict(JornadaSimulacao.MAX_TOKENS)
                         .truncate(false).keepAlive("0").build())
                 .build();
         return prompt -> {

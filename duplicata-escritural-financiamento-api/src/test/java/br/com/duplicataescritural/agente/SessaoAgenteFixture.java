@@ -1,0 +1,47 @@
+package br.com.duplicataescritural.agente;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.function.Consumer;
+import javax.net.ssl.SSLContext;
+
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+
+public final class SessaoAgenteFixture {
+    private SessaoAgenteFixture() { }
+
+    public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
+            Consumer<String> aposResultado) {
+        var jornada = new JornadaSimulacao(modelo);
+        var entrada = new BufferedInputStream(new ByteArrayInputStream(pedidos.getBytes(StandardCharsets.UTF_8)));
+        var resultados = new ByteArrayOutputStream();
+        var mensagens = new ByteArrayOutputStream();
+        try (var stdout = new PrintStream(resultados, false, StandardCharsets.UTF_8) {
+            @Override
+            public void println(String resultado) {
+                super.println(resultado);
+                aposResultado.accept(resultado);
+            }
+        }; var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
+            AgenteFinanciamento.executarSessao(entrada, stdout, stderr,
+                    (pedido, confirmar) -> jornada.executarTurno(pedido, recurso, token, tls, confirmar));
+        }
+        return new Saida(resultados.toString(StandardCharsets.UTF_8).lines().toList(),
+                mensagens.toString(StandardCharsets.UTF_8));
+    }
+
+    public static ChatResponse proposta(String argumentos) {
+        var chamada = new AssistantMessage.ToolCall("fixture", "function", "simular_desconto_duplicatas", argumentos);
+        return new ChatResponse(List.of(new Generation(AssistantMessage.builder().toolCalls(List.of(chamada)).build())));
+    }
+
+    public record Saida(List<String> resultados, String mensagens) { }
+}

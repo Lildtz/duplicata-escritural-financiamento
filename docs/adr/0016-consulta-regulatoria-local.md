@@ -1,6 +1,6 @@
 # ADR 0016 — Consulta regulatória local com evidências rastreáveis
 
-**Status** — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Os incrementos 2 e 3 têm aceite próprio.
+**Status** — Aceito em Architecture Review. Capacidade de consulta regulatória tecnicamente concluída, com os três incrementos aprovados em Code Review. Aceite operacional com modelos reais pendente.
 
 ## Contexto
 
@@ -54,3 +54,10 @@ Após as correções de Code Review, passaram 24 testes focados da síntese com 
 O subprocesso local expõe `consultar_regulacao` por MCP `stdio` com o SDK Java 2.1.1 já adotado. A CLI e a ferramenta usam a mesma recuperação e síntese. O contrato estruturado conserva a cobertura temporal, a abstenção e as referências verificáveis. O catálogo, o índice e o limiar são escolhidos na inicialização. A ferramenta admite uma consulta por vez com o orçamento compartilhado de 30 s e mantém stdout exclusivo do protocolo.
 
 A etapa foi aprovada em Code Review. O build e a instalação offline do módulo passaram com 50 testes. Os testes de transporte iniciaram um subprocesso stdio real e verificaram a negociação, os schemas, a abstenção temporal, a recuperação e a síntese com Ollama simulado, além do encerramento por EOF e do uso exclusivo de stdout pelo protocolo. A distribuição instalada no Windows também foi verificada com uma consulta lexical por MCP e encerramento por EOF. A integração com o Agente de Financiamento e o aceite operacional com modelos reais permanecem pendentes. [Execução e contrato](../consulta-regulatoria.md#servidor-mcp-stdio)
+## Segunda etapa do incremento 3
+
+O Agente de Financiamento oferece uma invocação explícita por `--regulacao`. A CLI inicia uma JVM com a distribuição regulatória instalada para uma única consulta por MCP stdio. A negociação, a descoberta e a chamada compartilham um prazo do cliente. O processo recebe um ambiente mínimo e a sessão financeira só é configurada no modo de simulação. As fichas, a cobertura temporal e a síntese são devolvidas como resultado estruturado após validação do schema. [Execução pelo agente](../agente-financiamento.md#consulta-regulatória)
+
+A etapa foi aprovada em Code Review e conclui a implementação técnica da capacidade. Os builds offline passaram com 26 testes no agente e 50 no servidor. As suítes cobriram o subprocesso stdio real, rastreabilidade, abstenção temporal, rejeição de argumentos inválidos, encerramento por prazo e regressões financeiras com modelos simulados. A suíte do servidor também verificou recuperação e síntese com Ollama simulado. A execução do JAR do agente contra a distribuição instalada retornou a abstenção temporal mesmo com um provedor financeiro inválido configurado.
+
+O aceite operacional com modelos reais permanece pendente. Inclui calibração da recuperação semântica e comparação em português, avaliação do suporte factual e da abstenção da síntese, além de medições de RAM, paginação e latência em CPU.

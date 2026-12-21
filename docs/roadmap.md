@@ -1468,8 +1468,15 @@ sequencial da recuperação e da síntese dentro do prazo compartilhado de 30 s.
 A primeira etapa do incremento 3 foi aprovada em Code Review. O subprocesso MCP
 `stdio` expõe `consultar_regulacao` com resultado estruturado. O build e a
 instalação offline passaram com 50 testes, incluindo o transporte stdio real
-com Ollama simulado. A integração opcional com o Agente de Financiamento e o
-aceite operacional com modelos reais permanecem pendentes. [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-3)
+com Ollama simulado. [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-3)
+
+A segunda etapa foi aprovada em Code Review e conclui tecnicamente a capacidade
+de consulta regulatória. Os builds offline passaram com 26 testes no agente e
+50 no servidor, incluindo stdio real, encerramento por prazo e regressões
+financeiras com modelos simulados. O aceite operacional com modelos reais
+permanece pendente, incluindo calibração e comparação da recuperação em português,
+avaliação da síntese e medições de RAM, paginação e latência em CPU.
+[Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-3)
 
 ---
 

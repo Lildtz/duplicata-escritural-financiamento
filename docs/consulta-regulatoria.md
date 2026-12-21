@@ -53,7 +53,7 @@ Após `installDist`, configure um cliente MCP local para iniciar o executável i
 
 A ferramenta aceita `pergunta`, `dataReferencia` opcional no formato `AAAA-MM-DD` e `sintetizar` opcional, com padrão `false`. O cliente recebe `structuredContent` com o SHA-256 do catálogo, fichas, estado da recuperação e estado da síntese. As fichas trazem a edição, a URL oficial, o localizador, os hashes e os períodos de vigência e de cobertura. Cada afirmação cita IDs dessas fichas. A ausência de evidência ou cobertura é um resultado estruturado. Uma falha na síntese mantém as fichas. [Resultados estruturados MCP](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)
 
-O operador pode configurar `--catalogo DIRETÓRIO` e `--indice DIRETÓRIO --limiar N` na inicialização. A chamada MCP fica restrita aos argumentos do schema. O catálogo é validado ao iniciar e permanece fixo até o próximo processo. A busca mantém o orçamento compartilhado de 30 s com a síntese e o servidor admite uma consulta por vez. A primeira etapa disponibiliza o subprocesso para clientes MCP locais. A conexão com o Agente de Financiamento permanece planejada.
+O operador pode configurar `--catalogo DIRETÓRIO` e `--indice DIRETÓRIO --limiar N` na inicialização. A chamada MCP fica restrita aos argumentos do schema. O catálogo é validado ao iniciar e permanece fixo até o próximo processo. A busca mantém o orçamento compartilhado de 30 s com a síntese e o servidor admite uma consulta por vez. O [modo regulatório do agente](agente-financiamento.md#consulta-regulatória) inicia esse subprocesso sob demanda.
 
 ## Fontes e redistribuição
 

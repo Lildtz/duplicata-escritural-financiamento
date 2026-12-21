@@ -5,10 +5,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import javax.net.ssl.SSLContext;
 
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.TypeRef;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
@@ -18,6 +23,15 @@ import org.springframework.core.env.PropertyResolver;
 @SpringBootConfiguration
 public class AgenteFinanciamento {
     public static void main(String[] args) {
+        if (args.length > 0 && "--regulacao".equals(args[0])) {
+            try {
+                System.out.println(consultarRegulacao(args, new BufferedInputStream(System.in)));
+            } catch (Exception falha) {
+                System.err.println("Consulta regulatória indisponível ou argumentos inválidos.");
+                System.exit(1);
+            }
+            return;
+        }
         try (var contexto = new SpringApplicationBuilder(AgenteFinanciamento.class)
                 .web(WebApplicationType.NONE)
                 .properties("spring.config.name=agente-financiamento")
@@ -44,6 +58,19 @@ public class AgenteFinanciamento {
             System.err.println("Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.");
             System.exit(1);
         }
+    }
+
+    static String consultarRegulacao(String[] args, BufferedInputStream entrada) throws Exception {
+        if (args.length < 2 || args[1].isBlank()) {
+            throw new IllegalArgumentException("Informe o diretório da distribuição regulatória.");
+        }
+        var linha = lerLinha(entrada, 4096);
+        if (linha == null || linha.isBlank()) {
+            throw new IllegalArgumentException("Informe os argumentos da consulta em uma linha JSON.");
+        }
+        var argumentos = McpJsonDefaults.getMapper().readValue(linha, new TypeRef<Map<String, Object>>() { });
+        return ClienteMcpRegulacao.consultar(Path.of(args[1]), argumentos,
+                Arrays.asList(args).subList(2, args.length));
     }
 
     static ChatModel selecionarModelo(PropertyResolver ambiente, Supplier<ChatModel> ollama,

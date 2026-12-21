@@ -10,9 +10,34 @@ O incremento 1 do [ADR 0016](adr/0016-consulta-regulatoria-local.md) oferece bus
 .\duplicata-escritural-regulacao-mcp\build\install\duplicata-escritural-regulacao-mcp\bin\duplicata-escritural-regulacao-mcp.bat 'lei art. 3' --em 2019-04-20
 ```
 
-No Linux, use `./gradlew` e o script em `bin/duplicata-escritural-regulacao-mcp`. Com a distribuição preparada e Java 21 disponível, a consulta lê apenas o catálogo local. Use palavras-chave ou um localizador como `resolucao art. 26`. A busca ignora acentos, caixa, pontuação e palavras comuns, exige todos os termos restantes e prioriza coincidências no localizador. Exibe até cinco fichas. Paráfrases podem exigir uma nova consulta com os termos da fonte.
+No Linux, use `./gradlew` e o script em `bin/duplicata-escritural-regulacao-mcp`. Com a distribuição preparada e Java 21 disponível, a busca lexical padrão lê apenas o catálogo local. Use palavras-chave ou um localizador como `resolucao art. 26`. A busca ignora acentos, caixa, pontuação e palavras comuns, exige todos os termos restantes e prioriza coincidências no localizador. Exibe até cinco fichas.
 
 Sem data de referência, a CLI encontra ocorrências no catálogo e exibe separadamente a vigência documentada e a cobertura temporal verificada. Com `--em AAAA-MM-DD`, inclui somente fichas cujo intervalo verificado cubra a data. A consulta da fonte e o início da vigência documentam fatos distintos da continuidade do texto entre essas datas. A ausência de correspondência e a falta de cobertura temporal têm mensagens distintas. Ambas são resultados válidos (código de saída 0). O código 2 indica argumentos inválidos e o código 3 indica catálogo inválido ou indisponível.
+
+## Recuperação semântica optativa
+
+A primeira etapa do incremento 2 complementa a busca lexical quando os termos não encontram fichas. Os resultados lexicais mantêm sua ordem e a falta de cobertura temporal de uma correspondência lexical mantém a abstenção. Na busca semântica, a data também delimita as fichas comparadas. A CLI exibe até três fichas com similaridade de cosseno igual ou superior ao limiar informado, com os mesmos localizadores e notas do catálogo.
+
+O caminho optativo usa o Ollama em `127.0.0.1:11434` com `embeddinggemma:300m-qat-q4_0` já instalado. Antes de um ensaio real, confirme a margem de RAM e execute o Ollama com `OLLAMA_NO_CLOUD=1`. A CLI consulta a identidade do modelo e solicita o descarregamento após cada lote de embeddings em CPU. [Configuração local do Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) · [Modelo](https://ollama.com/library/embeddinggemma:300m-qat-q4_0)
+
+```powershell
+$cli = '.\duplicata-escritural-regulacao-mcp\build\install\duplicata-escritural-regulacao-mcp\bin\duplicata-escritural-regulacao-mcp.bat'
+$indice = '.gradle\consulta-regulatoria'
+New-Item -ItemType Directory -Force $indice | Out-Null
+& $cli --indexar $indice
+$limiar = Read-Host 'Limiar calibrado para este catálogo e modelo (ponto decimal)'
+& $cli 'Pedi os dados da carteira. Onde vejo o retorno?' --indice $indice --limiar $limiar
+```
+
+Ambos os comandos aceitam `--catalogo DIRETÓRIO`. O índice JSON é um arquivo local gerado, com versão de formato, SHA-256 do catálogo, nome e digest do modelo e um vetor por ficha. Reconstrua-o ao mudar o catálogo ou o modelo. Uma reconstrução incompleta preserva o índice anterior. O código 4 indica falha na indexação. Se o índice estiver incompatível ou o serviço falhar, a consulta informa a indisponibilidade da recuperação semântica e preserva a abstenção.
+
+O limiar é obrigatório para a busca semântica, entre zero exclusivo e um inclusivo. A calibração deve usar perguntas pertinentes e fora do recorte para a combinação de catálogo e digest selecionada. Reserve consultas independentes para a avaliação. Similaridade indica proximidade textual e pode trazer fichas irrelevantes. O aceite requer manter os acertos por artigo e termo, recuperar evidência entre as três primeiras fichas em pelo menos três das quatro paráfrases acordadas e abster-se nos controles de assunto e data. A qualidade em português, a calibração e as medições de RAM e latência continuam pendentes com o modelo real.
+
+| Casos de avaliação | Consultas e referências esperadas |
+|---|---|
+| Busca direta | `resolucao art. 26`, `agenda online` e `opt-out financiador` devem preservar as fichas da busca lexical. |
+| Paráfrases | Quem permite que participantes vejam a carteira de recebíveis? (Resolução BCB nº 339, art. 26.) Como retirar a permissão de acesso à carteira? (Convenção ou Manual de Operações da B3, Opt-out.) Onde vejo o retorno quando a solicitação de dados da carteira terminar? (Manual de Operações da B3, Agenda Online.) Em que ambiente se cria a duplicata digital? (Lei nº 13.775, art. 3º.) |
+| Abstenção | Pergunta sobre alíquota do imposto de importação e `resolucao art. 26 --em 2020-01-01`. |
 
 ## Fontes e redistribuição
 

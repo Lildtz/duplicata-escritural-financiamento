@@ -32,3 +32,9 @@ A inferência e os embeddings previstos usam CPU local, sem cobrança por chamad
 ## Evidências do incremento 1
 
 O build e a instalação do módulo passaram em modo offline. A CLI instalada foi exercitada com o catálogo distribuído e os hashes de origem das oito fichas foram conferidos. Após a correção de cobertura temporal, a suíte focada aprovou **15 testes**, incluindo a distinção entre vigência documentada e intervalo verificado, além da rejeição de cobertura incompleta. O aceite de Code Review abrange a correção. CI e integração à `main` permanecem pendentes.
+
+## Primeira etapa do incremento 2
+
+A estratégia de recuperação complementar foi aprovada. A CLI mantém o lexical como caminho padrão e oferece busca vetorial local quando os termos não encontram fichas. O índice reconstruível vincula seus vetores ao catálogo e ao digest de `embeddinggemma:300m-qat-q4_0`. A seleção preserva a cobertura temporal e exige um limiar explícito para decidir entre apresentar fichas e abster-se.
+
+A etapa foi aprovada em Code Review. O build e a instalação offline passaram com 23 testes aprovados, incluindo o contrato HTTP simulado de embeddings, a rejeição de índice incompatível e a preservação do índice anterior após falha de reconstrução. O aceite operacional depende da calibração do limiar, da comparação em português e das medições de RAM e latência com o modelo real. A síntese permanece planejada. [Execução e critérios](../consulta-regulatoria.md#recuperação-semântica-optativa)

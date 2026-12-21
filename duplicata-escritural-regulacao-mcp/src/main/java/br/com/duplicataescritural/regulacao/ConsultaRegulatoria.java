@@ -3,10 +3,13 @@ package br.com.duplicataescritural.regulacao;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+
+import tools.jackson.core.JacksonException;
 
 public final class ConsultaRegulatoria {
     private ConsultaRegulatoria() { }
@@ -19,29 +22,54 @@ public final class ConsultaRegulatoria {
     }
 
     static int executar(String[] argumentos, PrintStream saida, PrintStream erros) {
+        return executar(argumentos, saida, erros, OllamaEmbeddings.LOCAL);
+    }
+
+    static int executar(String[] argumentos, PrintStream saida, PrintStream erros, URI ollama) {
         if (argumentos.length == 1 && argumentos[0].equals("--ajuda")) {
             uso(saida);
             return 0;
         }
-        if (argumentos.length == 0 || argumentos[0].startsWith("--")) {
+        boolean indexar = argumentos.length > 0 && argumentos[0].equals("--indexar");
+        if (argumentos.length == 0 || (indexar && argumentos.length < 2)
+                || (!indexar && argumentos[0].startsWith("--"))) {
             uso(erros);
             return 2;
         }
 
         LocalDate data = null;
         Path diretorio = null;
+        Path indice = null;
+        Double limiar = null;
         try {
-            for (int i = 1; i < argumentos.length; i += 2) {
+            if (indexar) {
+                if (argumentos[1].isBlank() || argumentos[1].startsWith("--")) {
+                    throw new IllegalArgumentException();
+                }
+                indice = Path.of(argumentos[1]);
+            }
+            for (int i = indexar ? 2 : 1; i < argumentos.length; i += 2) {
                 if (i + 1 == argumentos.length) {
                     throw new IllegalArgumentException();
                 }
-                if (argumentos[i].equals("--em") && data == null) {
+                if (argumentos[i].equals("--em") && !indexar && data == null) {
                     data = LocalDate.parse(argumentos[i + 1]);
                 } else if (argumentos[i].equals("--catalogo") && diretorio == null && !argumentos[i + 1].isBlank()) {
                     diretorio = Path.of(argumentos[i + 1]);
+                } else if (argumentos[i].equals("--indice") && !indexar && indice == null
+                        && !argumentos[i + 1].isBlank()) {
+                    indice = Path.of(argumentos[i + 1]);
+                } else if (argumentos[i].equals("--limiar") && !indexar && limiar == null) {
+                    limiar = Double.parseDouble(argumentos[i + 1]);
+                    if (!(limiar > 0 && limiar <= 1)) {
+                        throw new IllegalArgumentException();
+                    }
                 } else {
                     throw new IllegalArgumentException();
                 }
+            }
+            if (!indexar && (indice == null) != (limiar == null)) {
+                throw new IllegalArgumentException();
             }
         } catch (IllegalArgumentException | DateTimeParseException falha) {
             uso(erros);
@@ -56,11 +84,37 @@ public final class ConsultaRegulatoria {
             return 3;
         }
 
+        if (indexar) {
+            try {
+                IndiceSemantico.indexar(indice, catalogo, new OllamaEmbeddings(ollama));
+                saida.println("Índice semântico reconstruído para o catálogo " + catalogo.revisao());
+                return 0;
+            } catch (IOException | JacksonException falha) {
+                erros.println("Não foi possível construir o índice semântico. Verifique o diretório e o Ollama local.");
+                return 4;
+            }
+        }
+
         try {
             var correspondencias = catalogo.buscar(argumentos[0]);
             LocalDate referencia = data;
             var evidencias = correspondencias.stream().filter(e -> referencia == null || e.cobre(referencia)).toList();
             saida.println("Catálogo SHA-256 " + catalogo.revisao());
+            if (indice != null && correspondencias.isEmpty()) {
+                var elegiveis = catalogo.evidencias().stream()
+                        .filter(e -> referencia == null || e.cobre(referencia)).toList();
+                if (!elegiveis.isEmpty()) {
+                    try {
+                        evidencias = IndiceSemantico.carregar(indice, catalogo)
+                                .buscar(argumentos[0], elegiveis, limiar, new OllamaEmbeddings(ollama));
+                        if (!evidencias.isEmpty()) {
+                            saida.println("Evidências por similaridade semântica.");
+                        }
+                    } catch (IOException | JacksonException falha) {
+                        erros.println("Recuperação semântica indisponível. Verifique o índice e o Ollama local.");
+                    }
+                }
+            }
             if (evidencias.isEmpty()) {
                 saida.println(correspondencias.isEmpty() ? "Nenhuma evidência para os termos no catálogo."
                         : "Evidência sem cobertura temporal verificada para a data solicitada.");
@@ -96,5 +150,7 @@ public final class ConsultaRegulatoria {
 
     private static void uso(PrintStream destino) {
         destino.println("Uso: consulta-regulatoria \"termos\" [--em AAAA-MM-DD] [--catalogo DIRETÓRIO]");
+        destino.println("Busca complementar: acrescente --indice DIRETÓRIO --limiar N.");
+        destino.println("Indexação: consulta-regulatoria --indexar DIRETÓRIO [--catalogo DIRETÓRIO]");
     }
 }

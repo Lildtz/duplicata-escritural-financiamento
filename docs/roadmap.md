@@ -1455,9 +1455,13 @@ As oito fichas tiveram seus hashes de origem conferidos. A suíte focada
 aprovou 15 testes após a correção que separa vigência documentada de
 cobertura temporal verificada. [Evidências](adr/0016-consulta-regulatoria-local.md#evidências-do-incremento-1)
 
-O incremento 2 prevê embeddings e síntese locais, condicionados à qualidade
-da recuperação e à capacidade da estação. O incremento 3 prevê integração
-opcional com o Agente de Financiamento por MCP `stdio`.
+A primeira etapa do incremento 2 foi aprovada em Code Review. A recuperação
+semântica optativa com índice local reconstruível passou no build offline e
+em 23 testes, incluindo o contrato HTTP simulado de embeddings. A calibração e
+o aceite operacional com modelo real estão pendentes. A síntese local continua
+planejada. [Evidências](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-2)
+O incremento 3
+prevê integração opcional com o Agente de Financiamento por MCP `stdio`.
 
 ---
 

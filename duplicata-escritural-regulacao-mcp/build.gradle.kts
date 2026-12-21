@@ -19,7 +19,8 @@ repositories {
 }
 
 dependencies {
-    testImplementation(platform(SpringBootPlugin.BOM_COORDINATES))
+    implementation(platform(SpringBootPlugin.BOM_COORDINATES))
+    implementation("tools.jackson.core:jackson-databind")
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

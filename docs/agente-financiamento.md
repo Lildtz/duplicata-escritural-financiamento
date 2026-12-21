@@ -2,7 +2,7 @@
 
 A CLI descobre os schemas de `simular_desconto_duplicatas` por HTTPS, fornece o pedido e a definição de entrada ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md)
 
-A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Execute a CLI pelo bootJAR do módulo. A publicação das imagens da plataforma para esse merge permanece sem confirmação no GHCR. O aceite operacional com Ollama e OpenAI reais está pendente. A demonstração local com Ollama requer RAM suficiente para o modelo e a fixture. [Evidências da integração e publicação](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
+A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Execute a CLI pelo bootJAR do módulo. O PR #58 recuperou a publicação das três imagens da plataforma após a falha do PR #56. O aceite operacional com Ollama e OpenAI reais está pendente. A demonstração local com Ollama requer RAM suficiente para o modelo e a fixture. [Evidências da integração](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Aceite da recuperação](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
 ## Execução
 

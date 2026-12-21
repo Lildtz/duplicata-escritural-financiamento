@@ -1302,7 +1302,7 @@ achados `HIGH` por imagem para a mesma vulnerabilidade de SO em `login` e
 [Relatório do Banco DUP](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50806734982/artifacts/17440106757) ·
 [CVE-2026-150246](https://ubuntu.com/security/CVE-2026-150246)
 
-**Correção aprovada em Code Review.** A F01 exige um pacote principal por JAR de terceiros.
+**Correção integrada pelo PR #58.** A F01 exige um pacote principal por JAR de terceiros.
 Entradas adicionais no mesmo caminho exigem coordenadas Maven comprovadas
 pelos metadados embutidos e PURL coerente quando presente. Uma repetição da
 mesma coordenada no mesmo caminho continua bloqueada. A guarda F02, a exceção
@@ -1319,8 +1319,8 @@ ausente, componente divergente, duplicata e bloqueio `CRITICAL`.
 a tentativa 1 da publicação `50806734982` publicou o par da Signatária a partir
 da tentativa 1 da CI `50805931910`. Os manifestos e os digests de configuração
 conferiram com os registros de publicação e análise. O GHCR retornou
-`404 MANIFEST_UNKNOWN` para a tag do Banco DUP. O aceite operacional continua
-pendente e exige os três digests da mesma revisão e tentativa de CI autorizada.
+`404 MANIFEST_UNKNOWN` para a tag do Banco DUP. O aceite operacional dessa
+recuperação foi obtido na revisão posterior do PR #58.
 [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50805931910) ·
 [Registros de publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50806734982#artifacts)
 
@@ -1328,6 +1328,35 @@ pendente e exige os três digests da mesma revisão e tentativa de CI autorizada
 | --- | --- |
 | API | `sha256:7ff6019075d1b98856d32f1253870a54d259015a2ecc0ae15429211ed2971f9f` |
 | Worker | `sha256:36f5efc0d31f7fc7c425583949bd3279fef7781d46c2d1b99640a43f9cc48959` |
+
+### Aceite operacional da recuperação do GHCR
+
+O [PR #58](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/58)
+integrou a correção da F01 no merge `fdf544f467f16983cbcd23da2bd2eaf4f23442d0`.
+A tentativa 1 da [CI de push na main](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50824243602)
+aprovou **Build e testes**. A tentativa 1 da [publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50825328366)
+autorizou essa mesma revisão e tentativa e publicou os três executáveis.
+
+| Imagem | Digest OCI confirmado no GHCR | BootJAR da CI | Registro e relatório |
+| --- | --- | --- | --- |
+| Banco DUP API | `sha256:8c79dbb5e937073f66586adf4fa9f753b8afc93314492d363d6eb521ee34456e` | [17448571908](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50824243602/artifacts/17448571908) | [17447699969](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50825328366/artifacts/17447699969) |
+| Signatária API | `sha256:adf7e5f609b24d42e3ccf9f6e240a68b53c1694f40ba4f11e7a7d07025089c73` | [17447869068](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50824243602/artifacts/17447869068) | [17447967415](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50825328366/artifacts/17447967415) |
+| Signatária Worker | `sha256:3c5e8e815625fe00c82e8ae2c211df7f19216b0937a8ca93af0825b1d48e9a7a` | [17448357537](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50824243602/artifacts/17448357537) | [17448512272](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50825328366/artifacts/17448512272) |
+
+Os bytes dos manifestos e das configurações no GHCR conferiram com os digests
+registrados. Os rótulos OCI identificam o mesmo SHA Git nas três imagens
+`linux/amd64`. Os digests de configuração conferiram com `Metadata.ImageID`
+dos relatórios Trivy (F02). Os SHA-256 dos ZIPs de evidência e dos bootJARs
+foram conferidos. O manifesto de origem de cada bootJAR e o registro do
+publicador vincularam o hash do JAR empacotado à mesma CI autorizada, incluindo
+o par API/Worker da Signatária. [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
+A reaplicação da F01 aos relatórios arquivados aceitou os três inventários.
+O Banco DUP reconciliou o Nimbus e seus componentes embutidos. A API e o Worker
+da Signatária mantiveram a exceção específica da biblioteca interna. Cada
+relatório registrou zero `CRITICAL`, com dois `HIGH`, 90 `MEDIUM` e 17 `LOW`.
+O índice Java por digest foi o snapshot de 21/12/2026 já identificado na
+publicação parcial. A verificação reutilizou os artefatos arquivados.
 
 ## 4.5.3 — Deployment remoto postergado
 

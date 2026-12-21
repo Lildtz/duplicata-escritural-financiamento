@@ -139,8 +139,9 @@ o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A CLI seleciona Ollama local por padrão e OpenAI por habilitação explícita.
 A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada.
-A publicação no GHCR das imagens da plataforma para esse merge permanece sem
-confirmação. O aceite operacional com LLMs reais está pendente.
+A publicação do merge do PR #56 falhou. O PR #58 recuperou a publicação das
+três imagens da plataforma. O aceite operacional com LLMs reais está pendente.
+[Recuperação do GHCR](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr) ·
 [ADR 0015 e evidências](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
 [Condicionantes do MCP](roadmap.md#mcp-server) ·
 [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md) ·

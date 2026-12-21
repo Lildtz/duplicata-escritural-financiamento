@@ -9,8 +9,7 @@ Os diagramas usam Mermaid em Markdown e complementam os
 
 ## Contexto do sistema
 
-Nível C4 System Context · **As-Is e visão futura** · As setas contínuas
-mostram interações existentes. As tracejadas indicam integrações planejadas.
+Nível C4 System Context · **As-Is** · As setas mostram interações existentes.
 O Sacado é representado nos fatos da duplicata.
 
 ```mermaid
@@ -21,11 +20,12 @@ flowchart TB
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
     banco -->|"REST RDE local · operações individuais"| sig
     agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
-    agente -->|"inferência local"| ollama["Ollama"]
-    agente -->|"inferência HTTPS opcional"| openai["OpenAI"]
-    agente -.->|"Integração planejada"| regulacao["Consulta regulatória · CLI e MCP stdio locais"]
+    agente -->|"inferência financeira local"| ollama["Ollama local"]
+    agente -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
+    agente -->|"MCP stdio · consulta explícita"| regulacao["Consulta regulatória local"]
+    regulacao -->|"RAG optativo · embeddings e síntese"| ollama
     fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
-    regulacao -->|"busca lexical offline"| catalogo
+    regulacao -->|"fichas e busca lexical offline"| catalogo
 ```
 
 O participante identificado como Financiador no fluxo RDE usa as rotas
@@ -49,7 +49,7 @@ flowchart TB
     subgraph banco["Banco DUP"]
         dup["Financiamento API<br/>Spring Boot · JAR"]
         cli["Agente de Financiamento<br/>CLI local · bootJAR"]
-        cli -->|"MCP HTTPS local"| dup
+        cli -->|"MCP HTTPS local · simular_desconto_duplicatas"| dup
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
@@ -60,9 +60,12 @@ flowchart TB
         piloto[("Kafka interno<br/>piloto local optativo")]
         worker -.->|"publicação e consumo de disparos"| piloto
     end
-    cli -->|"inferência local"| ollama["Ollama"]
-    cli -->|"inferência HTTPS opcional"| openai["OpenAI"]
-    regulacao["Consulta regulatória · Java 21 · CLI e MCP stdio"] -->|"busca local"| catalogo["Catálogo local de fichas"]
+    cli -->|"inferência financeira local"| ollama["Ollama local"]
+    cli -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
+    cli -->|"MCP stdio · consultar_regulacao"| regulacao["Consulta regulatória · Java 21<br/>CLI ou subprocesso sob demanda"]
+    regulacao -->|"busca lexical e evidências"| catalogo["Catálogo local de fichas"]
+    regulacao -->|"recuperação semântica optativa"| indice["Índice vetorial local reconstruível"]
+    regulacao -->|"HTTP local · embeddings e síntese optativos"| ollama
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -114,11 +117,13 @@ flowchart TB
     subgraph ia["Agente e capacidades de IA"]
         agente["E · Agente de Financiamento · CLI local"]
         ollama["E · Ollama local"]
-        agente -->|"inferência local"| ollama
+        agente -->|"inferência financeira local"| ollama
         openai["E · OpenAI"]
-        agente -->|"inferência HTTPS opcional"| openai
-        regulacao["E · Consulta regulatória · CLI e MCP stdio locais"]
-        agente -.->|"Integração planejada por MCP stdio"| regulacao
+        agente -->|"inferência financeira HTTPS opcional"| openai
+        regulacao["E · Consulta regulatória · subprocesso sob demanda"]
+        agente -->|"MCP stdio · consulta explícita"| regulacao
+        regulacao -->|"RAG optativo · embeddings e síntese"| ollama
+        regulacao -->|"recuperação semântica optativa"| indice["E · Índice vetorial local"]
     end
     agente -->|"MCP HTTPS · simulação"| ba
     fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]
@@ -126,7 +131,7 @@ flowchart TB
     br -->|"REST/HTTPS RDE"| sa
     classDef existente fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef condicionado fill:#ffedd5,stroke:#c2410c,stroke-dasharray:4 3,color:#431407
-    class ba,br,sa,sw,sp,sk,agente,ollama,openai,regulacao,catalogo existente
+    class ba,br,sa,sw,sp,sk,agente,ollama,openai,regulacao,catalogo,indice existente
     class bw,bp,bk condicionado
 ```
 
@@ -139,7 +144,11 @@ de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
-independente. [ADR 0016](adr/0016-consulta-regulatoria-local.md) · [Consulta regulatória](consulta-regulatoria.md)
+independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente
+mínimo no subprocesso. As fichas e sínteses ficam na jornada regulatória.
+Os caminhos optativos do RAG estão tecnicamente aprovados, com aceite operacional
+pendente para os modelos reais. [ADR 0016](adr/0016-consulta-regulatoria-local.md) ·
+[Fluxo de consulta e RAG](consulta-regulatoria.md#fluxo-de-consulta-e-rag)
 A CLI seleciona Ollama local por padrão e OpenAI por habilitação explícita.
 A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada.
 A publicação do merge do PR #56 falhou. O PR #58 recuperou a publicação das

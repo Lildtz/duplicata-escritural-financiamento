@@ -1447,6 +1447,11 @@ CI `50824243602`. A CLI é distribuída como bootJAR.
 
 ### Consulta regulatória com RAG
 
+Os três incrementos foram integrados à `main` pelo PR #60 no merge
+`16df3a5cd4e8ec4475b1f8f9182334f0ccd6668e`. A CI pós-merge foi
+aprovada e a publicação das imagens da plataforma no GHCR foi concluída.
+[Encerramento do ADR 0016](adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega)
+
 O [ADR 0016](adr/0016-consulta-regulatoria-local.md) aprova a capacidade
 `duplicata-escritural-regulacao-mcp`. O incremento 1 foi aprovado em
 Code Review. A [CLI local](consulta-regulatoria.md) consulta um catálogo

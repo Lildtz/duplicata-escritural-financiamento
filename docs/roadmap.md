@@ -1465,7 +1465,11 @@ temporal e validação de tipos JSON. O aceite operacional inclui qualidade, abs
 sequencial da recuperação e da síntese dentro do prazo compartilhado de 30 s.
 [ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-2)
 
-O incremento 3 prevê integração opcional com o Agente de Financiamento por MCP `stdio`.
+A primeira etapa do incremento 3 foi aprovada em Code Review. O subprocesso MCP
+`stdio` expõe `consultar_regulacao` com resultado estruturado. O build e a
+instalação offline passaram com 50 testes, incluindo o transporte stdio real
+com Ollama simulado. A integração opcional com o Agente de Financiamento e o
+aceite operacional com modelos reais permanecem pendentes. [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#primeira-etapa-do-incremento-3)
 
 ---
 

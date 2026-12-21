@@ -38,8 +38,9 @@ public final class ConsultaRegulatoria {
             return 0;
         }
         boolean indexar = argumentos.length > 0 && argumentos[0].equals("--indexar");
+        boolean mcp = argumentos.length > 0 && argumentos[0].equals("--mcp");
         if (argumentos.length == 0 || (indexar && argumentos.length < 2)
-                || (!indexar && argumentos[0].startsWith("--"))) {
+                || (!indexar && !mcp && argumentos[0].startsWith("--"))) {
             uso(erros);
             return 2;
         }
@@ -57,7 +58,7 @@ public final class ConsultaRegulatoria {
                 indice = Path.of(argumentos[1]);
             }
             for (int i = indexar ? 2 : 1; i < argumentos.length;) {
-                if (argumentos[i].equals("--sintetizar") && !indexar && !sintetizar) {
+                if (argumentos[i].equals("--sintetizar") && !mcp && !indexar && !sintetizar) {
                     sintetizar = true;
                     i++;
                     continue;
@@ -65,7 +66,7 @@ public final class ConsultaRegulatoria {
                 if (i + 1 == argumentos.length) {
                     throw new IllegalArgumentException();
                 }
-                if (argumentos[i].equals("--em") && !indexar && data == null) {
+                if (argumentos[i].equals("--em") && !mcp && !indexar && data == null) {
                     data = LocalDate.parse(argumentos[i + 1]);
                 } else if (argumentos[i].equals("--catalogo") && diretorio == null && !argumentos[i + 1].isBlank()) {
                     diretorio = Path.of(argumentos[i + 1]);
@@ -109,47 +110,40 @@ public final class ConsultaRegulatoria {
             }
         }
 
-        try (var local = indice != null || sintetizar ? new OllamaLocal(ollama, nanoTempo, inicio) : null) {
-            var correspondencias = catalogo.buscar(argumentos[0]);
-            LocalDate referencia = data;
-            var evidencias = correspondencias.stream().filter(e -> referencia == null || e.cobre(referencia)).toList();
+        var consulta = new ConsultaCatalogo(catalogo, indice, limiar, ollama);
+        if (mcp) {
+            ConsultarRegulacaoMcp.iniciar(consulta, System.in, saida, erros);
+            return 0;
+        }
+
+        try {
+            var resultado = consulta.consultar(argumentos[0], data, sintetizar, nanoTempo, inicio);
             saida.println("Catálogo SHA-256 " + catalogo.revisao());
-            if (indice != null && correspondencias.isEmpty()) {
-                var elegiveis = catalogo.evidencias().stream()
-                        .filter(e -> referencia == null || e.cobre(referencia)).toList();
-                if (!elegiveis.isEmpty()) {
-                    try {
-                        evidencias = IndiceSemantico.carregar(indice, catalogo)
-                                .buscar(argumentos[0], elegiveis, limiar, new OllamaEmbeddings(local));
-                        if (!evidencias.isEmpty()) {
-                            saida.println("Evidências por similaridade semântica.");
-                        }
-                    } catch (IOException | JacksonException falha) {
-                        erros.println("Recuperação semântica indisponível. Verifique o índice e o Ollama local.");
+            if (resultado.recuperacao() == ConsultaCatalogo.Recuperacao.SEMANTICA && !resultado.fichas().isEmpty()) {
+                saida.println("Evidências por similaridade semântica.");
+            } else if (resultado.recuperacao() == ConsultaCatalogo.Recuperacao.SEMANTICA_INDISPONIVEL) {
+                erros.println("Recuperação semântica indisponível. Verifique o índice e o Ollama local.");
+            }
+            switch (resultado.estado()) {
+                case SEM_EVIDENCIAS -> saida.println("Nenhuma evidência para os termos no catálogo.");
+                case SEM_COBERTURA_TEMPORAL ->
+                    saida.println("Evidência sem cobertura temporal verificada para a data solicitada.");
+                case ENCONTRADA -> { }
+            }
+            switch (resultado.sintese()) {
+                case SEM_EVIDENCIAS -> saida.println("Evidências insuficientes para a síntese.");
+                case INDISPONIVEL -> erros.println("Síntese indisponível ou inválida. Consulte as fichas recuperadas.");
+                case GERADA -> {
+                    saida.println("Síntese informativa");
+                    for (var afirmacao : resultado.afirmacoes()) {
+                        String ids = afirmacao.referencias().stream().map(e -> "[" + e.id() + "]")
+                                .collect(Collectors.joining(" "));
+                        saida.printf("- %s %s%n", afirmacao.texto(), ids);
                     }
                 }
+                case NAO_SOLICITADA, SEM_FICHAS -> { }
             }
-            if (evidencias.isEmpty()) {
-                saida.println(correspondencias.isEmpty() ? "Nenhuma evidência para os termos no catálogo."
-                        : "Evidência sem cobertura temporal verificada para a data solicitada.");
-            } else if (sintetizar) {
-                try {
-                    var afirmacoes = new SinteseRegulatoria(local).gerar(argumentos[0], referencia, evidencias);
-                    if (afirmacoes.isEmpty()) {
-                        saida.println("Evidências insuficientes para a síntese.");
-                    } else {
-                        saida.println("Síntese informativa");
-                        for (var afirmacao : afirmacoes) {
-                            String ids = afirmacao.referencias().stream().map(e -> "[" + e.id() + "]")
-                                    .collect(Collectors.joining(" "));
-                            saida.printf("- %s %s%n", afirmacao.texto(), ids);
-                        }
-                    }
-                } catch (IOException | JacksonException falha) {
-                    erros.println("Síntese indisponível ou inválida. Consulte as fichas recuperadas.");
-                }
-            }
-            for (var e : evidencias.stream().limit(5).toList()) {
+            for (var e : resultado.fichas()) {
                 saida.printf("%n[%s] %s · %s · %s%n", e.id(), e.tipo(), e.orgao(), e.documento());
                 saida.printf("Edição %s · consulta em %s%n", e.edicao(), e.consultadoEm());
                 saida.printf("Vigência documentada %s · SHA-256 da fonte %s%n",
@@ -183,5 +177,6 @@ public final class ConsultaRegulatoria {
         destino.println("Busca complementar: acrescente --indice DIRETÓRIO --limiar N.");
         destino.println("Síntese local optativa: acrescente --sintetizar.");
         destino.println("Indexação: consulta-regulatoria --indexar DIRETÓRIO [--catalogo DIRETÓRIO]");
+        destino.println("Servidor: consulta-regulatoria --mcp [--catalogo DIRETÓRIO] [--indice DIRETÓRIO --limiar N]");
     }
 }

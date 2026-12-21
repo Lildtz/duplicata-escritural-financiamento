@@ -47,6 +47,14 @@ A execução usa `qwen2.5:1.5b` em CPU no mesmo Ollama local, com a nuvem desabi
 
 A validação confirma que cada ID pertence às fichas enviadas ao modelo. O suporte de cada afirmação pelo texto da ficha ainda precisa ser avaliado na demonstração com o modelo real, junto com RAM, latência e comportamento de abstenção em português. Para esse ensaio, os limites iniciais propostos são 2.048 MiB disponíveis antes de cada etapa e 512 MiB de margem durante a execução.
 
+## Servidor MCP stdio
+
+Após `installDist`, configure um cliente MCP local para iniciar o executável instalado com `--mcp`. Use o script `bin/duplicata-escritural-regulacao-mcp` no Linux ou o `.bat` pela execução de comandos do Windows. O cliente negocia a revisão `2025-11-25` e encontra `consultar_regulacao` em `tools/list`. O subprocesso usa stdin e stdout para mensagens MCP e stderr para diagnósticos. Fechar stdin encerra o processo. [Transporte MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
+
+A ferramenta aceita `pergunta`, `dataReferencia` opcional no formato `AAAA-MM-DD` e `sintetizar` opcional, com padrão `false`. O cliente recebe `structuredContent` com o SHA-256 do catálogo, fichas, estado da recuperação e estado da síntese. As fichas trazem a edição, a URL oficial, o localizador, os hashes e os períodos de vigência e de cobertura. Cada afirmação cita IDs dessas fichas. A ausência de evidência ou cobertura é um resultado estruturado. Uma falha na síntese mantém as fichas. [Resultados estruturados MCP](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)
+
+O operador pode configurar `--catalogo DIRETÓRIO` e `--indice DIRETÓRIO --limiar N` na inicialização. A chamada MCP fica restrita aos argumentos do schema. O catálogo é validado ao iniciar e permanece fixo até o próximo processo. A busca mantém o orçamento compartilhado de 30 s com a síntese e o servidor admite uma consulta por vez. A primeira etapa disponibiliza o subprocesso para clientes MCP locais. A conexão com o Agente de Financiamento permanece planejada.
+
 ## Fontes e redistribuição
 
 | Fonte | Edição e localizadores |

@@ -48,3 +48,9 @@ O contexto limitado distingue vigência documentada de cobertura temporal verifi
 O build e a instalação offline do módulo passaram com 40 testes. A suíte usou HTTP simulado para verificar conteúdo instrucional em ficha, referências inválidas, falhas sem reenvio e o prazo compartilhado até a leitura do corpo da resposta. O aceite operacional está pendente. Deve verificar o suporte das afirmações em português, a abstenção, a execução sequencial e os limites de RAM, paginação e latência com modelos reais. [Execução local](../consulta-regulatoria.md#síntese-contextualizada-optativa)
 
 Após as correções de Code Review, passaram 24 testes focados da síntese com HTTP simulado. As regressões verificaram o envio separado de vigência e cobertura, a rejeição de tipos JSON incompatíveis e a preservação das fichas quando o contexto excede o limite.
+
+## Primeira etapa do incremento 3
+
+O subprocesso local expõe `consultar_regulacao` por MCP `stdio` com o SDK Java 2.1.1 já adotado. A CLI e a ferramenta usam a mesma recuperação e síntese. O contrato estruturado conserva a cobertura temporal, a abstenção e as referências verificáveis. O catálogo, o índice e o limiar são escolhidos na inicialização. A ferramenta admite uma consulta por vez com o orçamento compartilhado de 30 s e mantém stdout exclusivo do protocolo.
+
+A etapa foi aprovada em Code Review. O build e a instalação offline do módulo passaram com 50 testes. Os testes de transporte iniciaram um subprocesso stdio real e verificaram a negociação, os schemas, a abstenção temporal, a recuperação e a síntese com Ollama simulado, além do encerramento por EOF e do uso exclusivo de stdout pelo protocolo. A distribuição instalada no Windows também foi verificada com uma consulta lexical por MCP e encerramento por EOF. A integração com o Agente de Financiamento e o aceite operacional com modelos reais permanecem pendentes. [Execução e contrato](../consulta-regulatoria.md#servidor-mcp-stdio)

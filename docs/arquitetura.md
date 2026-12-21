@@ -23,7 +23,7 @@ flowchart TB
     agente["Agente de Financiamento · CLI local"] -->|"MCP HTTPS · simulação"| banco
     agente -->|"inferência local"| ollama["Ollama"]
     agente -->|"inferência HTTPS opcional"| openai["OpenAI"]
-    agente -.->|"MCP stdio planejado"| regulacao["Consulta regulatória · CLI local"]
+    agente -.->|"Integração planejada"| regulacao["Consulta regulatória · CLI e MCP stdio locais"]
     fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
     regulacao -->|"busca lexical offline"| catalogo
 ```
@@ -62,7 +62,7 @@ flowchart TB
     end
     cli -->|"inferência local"| ollama["Ollama"]
     cli -->|"inferência HTTPS opcional"| openai["OpenAI"]
-    regulacao["Consulta regulatória · Java 21"] -->|"busca lexical offline"| catalogo["Catálogo local de fichas"]
+    regulacao["Consulta regulatória · Java 21 · CLI e MCP stdio"] -->|"busca local"| catalogo["Catálogo local de fichas"]
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
 ```
@@ -117,8 +117,8 @@ flowchart TB
         agente -->|"inferência local"| ollama
         openai["E · OpenAI"]
         agente -->|"inferência HTTPS opcional"| openai
-        regulacao["E · Consulta regulatória · CLI local"]
-        agente -.->|"MCP stdio planejado"| regulacao
+        regulacao["E · Consulta regulatória · CLI e MCP stdio locais"]
+        agente -.->|"Integração planejada por MCP stdio"| regulacao
     end
     agente -->|"MCP HTTPS · simulação"| ba
     fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]

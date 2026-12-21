@@ -67,7 +67,7 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
 | Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite operacional com LLMs reais pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
-| Próxima prioridade | Recuperação da publicação no GHCR | Recuperação parcial no PR #57. Par da Signatária publicado, correção da F01 aprovada em Code Review e aceite operacional pendente. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
+| Manutenção | Recuperação da publicação no GHCR | Correção da F01 integrada no PR #58. Aceite operacional concluído com as três imagens publicadas. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 
 ---
 
@@ -1439,10 +1439,11 @@ bloqueado no PR #57 pela reconciliação dos componentes do JAR Nimbus. A
 correção da F01 foi aprovada em Code Review após 37 testes das guardas e
 validação com os três relatórios arquivados do PR #57.
 
-O **aceite operacional está pendente** e exige os digests da API do Banco DUP
-e do par API/Worker da Signatária, com a mesma revisão, execução e tentativa
-de CI autorizada. A CLI é distribuída como bootJAR.
-[Diagnóstico, digests e proveniência](continuous-delivery.md#recuperação-parcial-da-publicação-no-ghcr)
+O PR #58 integrou a correção em `fdf544f467f16983cbcd23da2bd2eaf4f23442d0`.
+O **aceite operacional foi concluído** com os três digests confirmados no
+GHCR, incluindo o par API/Worker da Signatária, a partir da tentativa 1 da
+CI `50824243602`. A CLI é distribuída como bootJAR.
+[Digests, guardas e proveniência](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
 ### Consulta regulatória com RAG
 

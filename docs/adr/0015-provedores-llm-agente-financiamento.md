@@ -48,7 +48,7 @@ Seis casos de `TransporteMcpHttpTests` revalidaram confirmação, rejeição de 
 
 O [PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/56) integrou os três commits à `main` no merge `97c1c407e459bdea737032f34c4986b582283a3e`. O check **Build e testes** foi aprovado na revisão candidata `2900f91db4b0986cd2f363758c79d8936f35a767`, com build completo e testes PromQL. A CI pós-merge foi aprovada para o SHA do merge. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50523446974)
 
-A publicação das imagens do merge do PR #56 no GHCR permanece sem confirmação. A última falha de publicação registrada para a entrega do agente corresponde ao merge do PR #54. A CLI é executada pelo bootJAR e fica fora da matriz de imagens. A próxima prioridade é recuperar a publicação das imagens da plataforma e confirmar os digests do Banco DUP e do par API/Worker da Signatária na revisão de publicação. [Evidência histórica](0014-agente-local-de-financiamento.md#integração-e-publicação)
+A publicação das imagens do merge do PR #56 no GHCR terminou com falha. A recuperação foi validada na revisão do PR #58, com os três digests da plataforma confirmados. A CLI é executada pelo bootJAR e fica fora da matriz de imagens. [Publicação do PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50532058158) · [Aceite da recuperação](../continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
 O aceite operacional permanece pendente para Ollama e OpenAI reais. A demonstração optativa com Ollama ficou pendente por limitação de RAM. A integração OpenAI foi validada com HTTP simulado e credenciais fictícias.
 

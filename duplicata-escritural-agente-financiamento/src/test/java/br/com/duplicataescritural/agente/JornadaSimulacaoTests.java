@@ -1,5 +1,10 @@
 package br.com.duplicataescritural.agente;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -14,6 +19,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -26,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -43,6 +50,90 @@ class JornadaSimulacaoTests {
     private final ClienteMcpFinanciamento.Sessao sessao = mock(ClienteMcpFinanciamento.Sessao.class);
     private final ChatModel modelo = mock(ChatModel.class);
     private final JornadaSimulacao jornada = new JornadaSimulacao(modelo, nanoTempo::get);
+
+    @Test
+    void sessaoExecutaTurnosIndependentesEPermiteLimparPremissas() {
+        prepararSessao();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+
+        var saida = executarSessao("primeiro\nSIM\n" + "x".repeat(4097) + "\n"
+                + "cancelado\nSIM extra\n:limpar\nsegundo\nSIM\n:limpar\n:limpar\n:sair\nignorado\nSIM\n");
+
+        assertThat(saida.resultados().lines()).hasSize(2);
+        assertThat(saida.mensagens()).containsSubsequence("PEDIDO_INVALIDO", "CANCELADA",
+                "Memória da sessão limpa.", "Memória da sessão limpa.", "Memória da sessão vazia.");
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(modelo, times(3)).call(prompts.capture());
+        assertThat(prompts.getAllValues()).extracting(prompt -> prompt.getUserMessage().getText())
+                .containsExactly("primeiro", "cancelado", "segundo");
+        verify(sessao, times(2)).simular(any(), any());
+        assertThat(executarSessao(":limpar\n").mensagens()).contains("Memória da sessão vazia.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AGENDA_INACESSIVEL", "FALHA_RDE", "PARAMETROS_INVALIDOS"})
+    void sessaoTrataFalhasEstruturadasSemReterPremissasDoTurno(String codigo) {
+        prepararSessao();
+        var falha = CallToolResult.builder(List.of()).isError(true)
+                .structuredContent(Map.of("estado", "FALHA", "codigo", codigo, "mensagem", "Falha fictícia."))
+                .build();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens(), falha);
+
+        var saida = executarSessao("primeiro\nSIM\nsegundo\nSIM\n:limpar\n");
+
+        assertThat(saida.resultados().lines()).hasSize(2);
+        assertThat(saida.mensagens()).contains("PARAMETROS_INVALIDOS".equals(codigo)
+                ? "Memória da sessão limpa." : "Memória da sessão vazia.");
+    }
+
+    @Test
+    void sessaoLimpaMemoriaEmFalhaDeTransporteENaoReenvia() {
+        prepararSessao();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens())
+                .thenThrow(new IllegalStateException("Detalhes remotos"));
+
+        var saida = executarSessao("primeiro\nSIM\nsegundo\nSIM\n:limpar\n");
+
+        assertThat(saida.resultados().lines()).hasSize(1);
+        assertThat(saida.mensagens()).contains("FALHA_MCP", "Memória da sessão vazia.")
+                .doesNotContain("Detalhes remotos");
+        verify(sessao, times(2)).simular(any(), any());
+    }
+
+    @Test
+    void sessaoEncerraPorEofSemConfirmacao() {
+        prepararSessao();
+
+        var saida = executarSessao("primeiro\n");
+
+        assertThat(saida.resultados()).isEmpty();
+        assertThat(saida.mensagens()).contains("CANCELADA");
+        verificarSomenteDescoberta();
+    }
+
+    private void prepararSessao() {
+        descobertaEm(0);
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComPropostas(1));
+    }
+
+    private SaidaSessao executarSessao(String texto) {
+        var entrada = new BufferedInputStream(new ByteArrayInputStream(texto.getBytes(StandardCharsets.UTF_8)));
+        var resultados = new ByteArrayOutputStream();
+        var mensagens = new ByteArrayOutputStream();
+        try (var stdout = new PrintStream(resultados, false, StandardCharsets.UTF_8);
+                var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
+            AgenteFinanciamento.executarSessao(entrada, stdout, stderr,
+                    (pedido, confirmar) -> jornada.executarTurno(pedido, sessao, confirmar));
+        }
+        return new SaidaSessao(resultados.toString(StandardCharsets.UTF_8), mensagens.toString(StandardCharsets.UTF_8));
+    }
+
+    private static CallToolResult respostaSemItens() {
+        return CallToolResult.builder(List.of()).structuredContent(Map.of("estado", "SEM_ITENS",
+                "fotografia", Map.of(), "referenciaAgenda", "agenda-fixture", "exclusoes", List.of())).build();
+    }
+
+    private record SaidaSessao(String resultados, String mensagens) { }
 
     @Test
     void encerraAntesDoModeloQuandoDescobertaEsgotaOrcamento() {

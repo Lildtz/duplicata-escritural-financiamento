@@ -3,12 +3,14 @@ package br.com.duplicataescritural.agente;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.net.ssl.SSLContext;
 
@@ -22,6 +24,9 @@ import org.springframework.core.env.PropertyResolver;
 
 @SpringBootConfiguration
 public class AgenteFinanciamento {
+    private static final String JORNADA_INDISPONIVEL =
+            "Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.";
+
     public static void main(String[] args) {
         if (args.length > 0 && "--regulacao".equals(args[0])) {
             try {
@@ -42,22 +47,62 @@ public class AgenteFinanciamento {
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
             var jornada = new JornadaSimulacao(modelo);
             var entrada = new BufferedInputStream(System.in);
+            if (args.length == 1 && "--sessao".equals(args[0])) {
+                var tls = SSLContext.getDefault();
+                executarSessao(entrada, System.out, System.err, (pedido, confirmar) ->
+                        jornada.executarTurno(pedido, recurso, token, tls, confirmar));
+                return;
+            }
             System.err.println("Digite o pedido de simulação em uma linha.");
             var pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
-            var resultado = jornada.executar(pedido, recurso, token, SSLContext.getDefault(), premissas -> {
-                System.err.println("Premissas propostas (tarifa null significa desconhecida).");
-                System.err.println(premissas);
-                System.err.println("Digite SIM para confirmar exatamente estas premissas.");
-                return "SIM".equals(lerLinha(entrada, 3));
-            });
+            var resultado = jornada.executar(pedido, recurso, token, SSLContext.getDefault(),
+                    premissas -> confirmar(entrada, System.err, premissas, false));
             System.out.println(resultado);
         } catch (JornadaSimulacao.Falha falha) {
             System.err.println("Jornada encerrada com " + falha.getMessage());
             System.exit(1);
         } catch (Exception falha) {
-            System.err.println("Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.");
+            System.err.println(JORNADA_INDISPONIVEL);
             System.exit(1);
         }
+    }
+
+    static void executarSessao(BufferedInputStream entrada, PrintStream saida, PrintStream mensagens,
+            BiFunction<String, Predicate<String>, JornadaSimulacao.Turno> executar) {
+        String premissasRetidas = null;
+        mensagens.println("Digite um pedido por linha. Use :limpar para limpar a memória ou :sair para encerrar.");
+        String pedido;
+        while ((pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES, true)) != null
+                && !":sair".equals(pedido)) {
+            if (":limpar".equals(pedido)) {
+                mensagens.println(premissasRetidas == null ? "Memória da sessão vazia." : "Memória da sessão limpa.");
+                premissasRetidas = null;
+                continue;
+            }
+            try {
+                var turno = executar.apply(pedido, premissas -> confirmar(entrada, mensagens, premissas, true));
+                if (turno.atualizarMemoria()) {
+                    premissasRetidas = turno.premissas();
+                }
+                saida.println(turno.resposta());
+            } catch (JornadaSimulacao.Falha falha) {
+                if (falha.limparMemoria()) {
+                    premissasRetidas = null;
+                }
+                mensagens.println("Turno encerrado com " + falha.getMessage());
+            } catch (RuntimeException falha) {
+                premissasRetidas = null;
+                mensagens.println(JORNADA_INDISPONIVEL);
+            }
+        }
+    }
+
+    private static boolean confirmar(BufferedInputStream entrada, PrintStream mensagens, String premissas,
+            boolean consumirLinhaLonga) {
+        mensagens.println("Premissas propostas (tarifa null significa desconhecida).");
+        mensagens.println(premissas);
+        mensagens.println("Digite SIM para confirmar exatamente estas premissas.");
+        return "SIM".equals(lerLinha(entrada, 3, consumirLinhaLonga));
     }
 
     static String consultarRegulacao(String[] args, BufferedInputStream entrada) throws Exception {
@@ -93,14 +138,23 @@ public class AgenteFinanciamento {
     }
 
     private static String lerLinha(BufferedInputStream entrada, int maximo) {
+        return lerLinha(entrada, maximo, false);
+    }
+
+    private static String lerLinha(BufferedInputStream entrada, int maximo, boolean consumirLinhaLonga) {
         var linha = new ByteArrayOutputStream();
         try {
             int byteLido;
             while ((byteLido = entrada.read()) != -1 && byteLido != '\n') {
-                if (linha.size() == maximo + 1) {
+                if (!consumirLinhaLonga && linha.size() == maximo + 1) {
                     return null;
                 }
-                linha.write(byteLido);
+                if (linha.size() < maximo + 2) {
+                    linha.write(byteLido);
+                }
+            }
+            if (byteLido == -1 && linha.size() == 0) {
+                return null;
             }
         } catch (IOException falha) {
             return null;
@@ -109,6 +163,6 @@ public class AgenteFinanciamento {
         if (texto.endsWith("\r")) {
             texto = texto.substring(0, texto.length() - 1);
         }
-        return texto.getBytes(StandardCharsets.UTF_8).length <= maximo ? texto : null;
+        return texto.getBytes(StandardCharsets.UTF_8).length <= maximo ? texto : "";
     }
 }

@@ -27,6 +27,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 
 public final class JornadaSimulacao {
     static final int MAX_PEDIDO_BYTES = 4096;
+    private static final int MAX_PREMISSAS_SESSAO_BYTES = 2048;
     static final int MAX_TOKENS = 1024;
     private static final Duration LIMITE_DESCOBERTA_INTERPRETACAO = Duration.ofSeconds(30);
     private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
@@ -53,12 +54,20 @@ public final class JornadaSimulacao {
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
+        return executarTurno(pedido, recurso, token, tls, confirmar).resposta();
+    }
+
+    Turno executarTurno(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-            return executar(pedido, sessao, confirmar);
+            return executarTurno(pedido, sessao, confirmar);
         }
     }
 
     String executar(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
+        return executarTurno(pedido, sessao, confirmar).resposta();
+    }
+
+    Turno executarTurno(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
         validarPedido(pedido);
         long inicio = nanoTempo.getAsLong();
         var contrato = sessao.descobrir();
@@ -84,9 +93,15 @@ public final class JornadaSimulacao {
                     || falha.getCause() instanceof TimeoutException
                     ? "TEMPO_MCP_ESGOTADO" : "FALHA_MCP");
         }
-        var resultado = apresentar(resposta, contrato.saida());
+        var dados = validarResposta(resposta, contrato.saida());
+        var resultado = json(dados);
         restante(inicio, LIMITE_ATIVO);
-        return resultado;
+        if (Boolean.TRUE.equals(resposta.isError())) {
+            return new Turno(resultado, null, !"PARAMETROS_INVALIDOS".equals(dados.get("codigo")));
+        }
+        var premissasRetidas = premissas.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES
+                ? premissas : null;
+        return new Turno(resultado, premissasRetidas, true);
     }
 
     static void validarPedido(String pedido) {
@@ -140,7 +155,7 @@ public final class JornadaSimulacao {
         }
     }
 
-    static String apresentar(CallToolResult resposta, Map<String, Object> schema) {
+    private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema) {
         if (resposta == null || !(resposta.structuredContent() instanceof Map<?, ?> dados)
                 || !McpJsonDefaults.getSchemaValidator().validate(schema, dados).valid()
                 || !(dados.get("estado") instanceof String estado)) {
@@ -159,7 +174,7 @@ public final class JornadaSimulacao {
                 || !dados.containsKey("exclusoes") || dados.containsKey("codigo") || dados.containsKey("mensagem")))) {
             throw new Falha("RESPOSTA_MCP_INVALIDA");
         }
-        return json(dados);
+        return dados;
     }
 
     private static Map<String, Object> objeto(String json) {
@@ -198,9 +213,19 @@ public final class JornadaSimulacao {
         return Duration.ofNanos(Math.min(restante, limiteDaEtapa.toNanos()));
     }
 
+    record Turno(String resposta, String premissas, boolean atualizarMemoria) { }
+
     static final class Falha extends RuntimeException {
         Falha(String codigo) {
             super(codigo);
+        }
+
+        boolean limparMemoria() {
+            return switch (getMessage()) {
+                case "PEDIDO_INVALIDO", "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "CANCELADA",
+                        "TEMPO_MODELO_ESGOTADO", "FALHA_MODELO" -> false;
+                default -> true;
+            };
         }
     }
 }

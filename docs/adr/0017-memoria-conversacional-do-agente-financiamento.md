@@ -1,0 +1,37 @@
+# ADR 0017 — Memória conversacional de sessão no Agente de Financiamento
+
+**Status** — Aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. Os incrementos 2 e 3 estão planejados.
+
+## Contexto
+
+A CLI financeira recebe um pedido por execução, valida as premissas, exige confirmação e chama uma ferramenta MCP. Variar a taxa de uma simulação exige redigitar o recorte e as demais premissas. A consulta regulatória tem entrada explícita e usa um subprocesso MCP stdio com ambiente próprio. [ADR 0014](0014-agente-local-de-financiamento.md) · [ADR 0015](0015-provedores-llm-agente-financiamento.md) · [ADR 0016](0016-consulta-regulatoria-local.md)
+
+## Decisão
+
+- Oferecer `--sessao` como modo financeiro optativo e sequencial. A execução normal continua aceitando um pedido. A CLI mantém em memória apenas os argumentos validados e confirmados do último turno concluído com resposta válida sem erro. A memória é descartada por `:limpar`, `:sair`, EOF ou encerramento do processo. Uma mudança de operador, credencial, destino ou provedor exige outra execução.
+- Registrar somente as premissas enviadas à ferramenta. Fotografia, resultados da simulação, mensagens da conversa, credenciais, fichas e sínteses regulatórias ficam fora da memória. O limite inicial do registro é 2 KiB UTF-8. Se um novo resultado válido exceder esse limite de premissas, a sessão fica sem registro. A memória fica fora de arquivos, logs, traces e armazenamento do provedor.
+- Preservar o registro anterior diante de cancelamento ou falha de origem comprovadamente alheia ao acesso, como rejeição local do pedido e erro estruturado `PARAMETROS_INVALIDOS`. Limpar diante de recusa de acesso, falha de origem desconhecida ou situação em que a origem não permita excluir uma recusa. Isso inclui falha de descoberta ou transporte, resposta incompatível e prazo esgotado durante a chamada MCP.
+- No incremento 2, a CLI reconhecerá deterministicamente um comando explícito de retomada. A retomada preservará exatamente a Agenda e a lista de IUDs retidas. A CLI verificará essa igualdade antes de pedir confirmação. Qualquer alteração desse recorte exigirá um pedido completo, interpretado sem memória. Sem premissas disponíveis ou diante de ambiguidade, a CLI pedirá um pedido completo.
+- Cada turno redescobre o contrato MCP, valida a proposta e exige um novo `SIM` para os argumentos efetivamente apresentados. Na retomada, a CLI indicará as premissas reaproveitadas. Mantêm-se os prazos atuais e os limites de uma inferência e um `tools/call` por turno, sem reenvio automático. No incremento 2, o pedido e as premissas retomadas terão orçamento conjunto inicial de 4 KiB UTF-8. Se o contexto exceder a janela do modelo, o turno pedirá reformulação antes de executar a ferramenta.
+- O Banco DUP revalida a identidade, o escopo e o vínculo do Financiador com Sacador e Agenda. A Signatária revalida o Opt-in em cada leitura protegida. Uma nova simulação faz as leituras previstas no contrato e calcula em Java. A releitura pode retornar a mesma fotografia imutável. Uma posição ou cotação atual requer evidência própria. Taxa, tarifa e enquadramento reaproveitados são premissas a confirmar. [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) · [ADR 0012](0012-simulacao-de-desconto-de-duplicatas.md) · [ADR 0013](0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
+- Manter a composição pelo `ChatModel` existente. O uso de OpenAI continua optativo e restrito a dados fictícios. Antes de habilitar a retomada com o provedor externo, a CLI deve informar que as premissas retomadas também poderão ser enviadas. `--regulacao` mantém sua invocação separada e seu ambiente mínimo.
+
+## Alternativas e consequências
+
+Repetir o pedido completo tem custo operacional mínimo, com redigitação de todas as premissas. Guardar um conjunto de premissas na CLI cobre a variação do último cenário com tamanho fixo e continuidade limitada ao processo. Um histórico amplo ou threads hospedadas permitiriam referências a vários turnos, com maior exposição de dados, consumo e custo de retenção. Threads hospedadas também acoplariam o ciclo de vida ao provedor. A memória local dispensa infraestrutura adicional e pode ser revista se surgir necessidade de continuidade entre processos.
+
+## Incrementos e aceite
+
+| Incremento | Critérios |
+|---|---|
+| 1. Modo interativo e ciclo de vida | Executar turnos independentes com modelo simulado, confirmação individual e saída estruturada. Verificar cancelamento, limites de leitura, EOF, limpeza manual, sessão nova e descarte em recusas ou falhas MCP de origem incerta. Revalidar pedido único, provedores simulados e consulta regulatória isolada. |
+| 2. Retomada explícita | Reconhecer a retomada na CLI, preservar Agenda e IUDs, exibir as premissas efetivas e confirmar novamente. Verificar rejeição de alteração de recorte, schema incompatível e falta de confirmação com zero chamadas à ferramenta. Exercitar expiração de token, perda de vínculo, Opt-out e releitura de dados nas fixtures. |
+| 3. Verificação de isolamento e custo | Conferir o contexto enviado nos contratos simulados de ambos os provedores, proteção dos logs e isolamento stdio. Medir RAM, latência e tamanho do prompt em aceite operacional autorizado, com comparação entre pedido completo e retomada na mesma estação. |
+
+## Aceite do incremento 1
+
+O build offline gerou o bootJAR do agente. Passaram 32 testes do módulo com modelos simulados, incluindo a sessão interativa e a consulta regulatória por MCP stdio. Passaram também três regressões HTTPS com modelo e RDE simulados, cobrindo confirmação, rejeição antes da consulta RDE e descoberta do schema. `git diff --check` passou. O aceite é local e abrange somente o incremento 1.
+
+## Impacto documental
+
+O índice e o roadmap registram a decisão e o estado dos incrementos. O guia da CLI descreve o modo disponível. A retomada exigirá atualização do guia e das visões de arquitetura e do README. As páginas **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** poderão refletir a versão integrada mediante autorização própria de publicação.

@@ -27,6 +27,16 @@ sem reenvio automático.
 
 A descoberta usa apenas o Bearer MCP. A configuração desabilita os logs do SDK MCP e fixa `McpSchema` e `McpClientSession` em `OFF`, inclusive quando o pacote `io.modelcontextprotocol.spec` opera em DEBUG. O teste identificou que `McpClientSession` também pode registrar o schema recebido. A CLI usa mensagens fixas para falhas, pois exceções do SDK podem conter conteúdo remoto.
 
+## Sessão financeira interativa
+
+O incremento 1 do [ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+foi aprovado em Code Review. Na revisão candidata, execute `java -jar JAR_DO_AGENTE --sessao`
+para enviar um pedido por linha na mesma execução. Cada pedido é independente e
+exige confirmação própria. Use `:limpar` entre pedidos para descartar as últimas
+premissas retidas e `:sair` ou EOF para encerrar. Respostas estruturadas seguem
+em stdout e a interação usa stderr. A retomada de premissas está planejada para
+o incremento 2. A invocação sem `--sessao` continua executando um único pedido.
+
 ## Seleção do provedor
 
 | Configuração externa | Comportamento |

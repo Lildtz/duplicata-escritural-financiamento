@@ -1483,6 +1483,18 @@ permanece pendente, incluindo calibração e comparação da recuperação em po
 avaliação da síntese e medições de RAM, paginação e latência em CPU.
 [Evidências no ADR 0016](adr/0016-consulta-regulatoria-local.md#segunda-etapa-do-incremento-3)
 
+### Memória conversacional de sessão
+
+Evolução do Agente de Financiamento aprovada em Architecture Review. A sessão
+financeira é optativa, limitada à CLI e isolada da consulta regulatória.
+[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
+
+| Incremento | Estado |
+|---|---|
+| 1. Modo interativo e ciclo de vida | Aprovado em Code Review. Build offline do bootJAR, 32 testes do agente e 3 regressões HTTPS aprovados com modelos simulados. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#aceite-do-incremento-1) |
+| 2. Retomada explícita | Planejado. Retoma premissas mediante comando da CLI, preserva Agenda e IUDs e exige nova confirmação, autorização e leitura financeira. |
+| 3. Verificação de isolamento e custo | Planejado. Verifica os contratos dos provedores e o isolamento regulatório, com medição operacional autorizada de RAM, latência e contexto. |
+
 ---
 
 ## Critérios de conclusão

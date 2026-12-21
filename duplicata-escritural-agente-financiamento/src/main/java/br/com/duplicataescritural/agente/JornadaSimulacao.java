@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -27,6 +28,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 
 public final class JornadaSimulacao {
     static final int MAX_PEDIDO_BYTES = 4096;
+    static final int JANELA_CONTEXTO = 4096;
     private static final int MAX_PREMISSAS_SESSAO_BYTES = 2048;
     static final int MAX_TOKENS = 1024;
     private static final Duration LIMITE_DESCOBERTA_INTERPRETACAO = Duration.ofSeconds(30);
@@ -40,6 +42,15 @@ public final class JornadaSimulacao {
             mensal informada em fração decimal textual. Use tarifa nula somente quando declarada desconhecida.
             Se faltar informação, houver ambiguidade ou a solicitação estiver fora do escopo, não proponha chamada.
             """;
+    private static final String INSTRUCOES_RETOMADA = """
+            Interprete uma retomada de simulação de desconto. Proponha somente uma chamada da ferramenta fornecida.
+            A mensagem contém pedido e premissasAnteriores. Preserve exatamente referenciaAgenda e a lista ordenada iuds.
+            Altere apenas taxaDescontoMensal, enquadramentoIof ou tarifa quando o pedido trouxer a nova premissa explícita.
+            Converta a porcentagem mensal informada em fração decimal textual. Preserve null como tarifa desconhecida.
+            Se o pedido mudar o recorte, for ambíguo ou exigir dados atuais fora do contrato, não proponha chamada.
+            """;
+    private static final List<String> CAMPOS_PREMISSAS =
+            List.of("referenciaAgenda", "iuds", "taxaDescontoMensal", "enquadramentoIof", "tarifa");
 
     private final ChatModel modelo;
     private final LongSupplier nanoTempo;
@@ -54,32 +65,39 @@ public final class JornadaSimulacao {
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
-        return executarTurno(pedido, recurso, token, tls, confirmar).resposta();
+        return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar).resposta();
     }
 
-    Turno executarTurno(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
+    Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
             return executarTurno(pedido, sessao, confirmar);
         }
     }
 
     String executar(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        return executarTurno(pedido, sessao, confirmar).resposta();
+        return executarTurno(new Pedido(pedido, null), sessao, confirmar).resposta();
     }
 
-    Turno executarTurno(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        validarPedido(pedido);
+    Turno executarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
+        validarPedido(pedido.texto());
+        boolean retomada = pedido.premissasAnteriores() != null;
+        var anteriores = retomada ? objeto(pedido.premissasAnteriores()) : Map.<String, Object>of();
+        var entrada = retomada ? json(Map.of("pedido", pedido.texto(), "premissasAnteriores", anteriores)) : pedido.texto();
+        if (retomada && entrada.getBytes(StandardCharsets.UTF_8).length > MAX_PEDIDO_BYTES) {
+            throw new Falha("CONTEXTO_EXCEDIDO");
+        }
         long inicio = nanoTempo.getAsLong();
         var contrato = sessao.descobrir();
-        var argumentos = interpretar(pedido, contrato.entrada(), inicio);
+        var argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio);
         if (!McpJsonDefaults.getSchemaValidator().validate(objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
             throw new Falha("ARGUMENTOS_INVALIDOS");
         }
 
         var premissas = json(argumentos);
+        var apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
         long antesDaConfirmacao = nanoTempo.getAsLong();
         exigirPrazoInterpretacao(inicio, antesDaConfirmacao);
-        if (!confirmar.test(premissas)) {
+        if (!confirmar.test(apresentacao)) {
             throw new Falha("CANCELADA");
         }
         inicio += nanoTempo.getAsLong() - antesDaConfirmacao;
@@ -110,7 +128,7 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Map<String, Object> interpretar(String pedido, ToolDefinition definicao, long inicio) {
+    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio) {
         ToolCallback somenteDescricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
@@ -123,7 +141,8 @@ public final class JornadaSimulacao {
             }
         };
         var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS).build();
-        var prompt = new Prompt(List.of(new SystemMessage(INSTRUCOES), new UserMessage(pedido)), opcoes);
+        var instrucoes = retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
+        var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes);
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
         exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         try {
@@ -134,9 +153,13 @@ public final class JornadaSimulacao {
             }
             var uso = resposta.getMetadata().getUsage();
             var chamadas = resposta.getResult().getOutput().getToolCalls();
+            if (retomada && uso != null && uso.getPromptTokens() != null
+                    && uso.getPromptTokens() > JANELA_CONTEXTO - MAX_TOKENS) {
+                throw new Falha("CONTEXTO_EXCEDIDO");
+            }
             if ((uso != null && uso.getCompletionTokens() != null && uso.getCompletionTokens() > MAX_TOKENS)
                     || chamadas.size() != 1 || !definicao.name().equals(chamadas.getFirst().name())) {
-                throw new Falha("PROPOSTA_INVALIDA");
+                throw new Falha(retomada && chamadas.isEmpty() ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA");
             }
             var argumentos = chamadas.getFirst().arguments();
             if (argumentos == null || argumentos.getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
@@ -149,10 +172,24 @@ public final class JornadaSimulacao {
             Thread.currentThread().interrupt();
             throw new Falha("INTERROMPIDA");
         } catch (java.util.concurrent.ExecutionException falha) {
-            throw new Falha("FALHA_MODELO");
+            throw new Falha(retomada ? "FALHA_MODELO_RETOMADA" : "FALHA_MODELO");
         } finally {
             tarefa.cancel(true);
         }
+    }
+
+    private static String apresentarRetomada(Map<String, Object> anteriores, Map<String, Object> argumentos,
+            String premissas) {
+        if (anteriores.get("referenciaAgenda") == null || anteriores.get("iuds") == null
+                || !Objects.equals(anteriores.get("referenciaAgenda"), argumentos.get("referenciaAgenda"))
+                || !Objects.equals(anteriores.get("iuds"), argumentos.get("iuds"))) {
+            throw new Falha("RECORTE_ALTERADO");
+        }
+        var reaproveitadas = CAMPOS_PREMISSAS.stream()
+                .filter(campo -> anteriores.containsKey(campo) && argumentos.containsKey(campo)
+                        && Objects.equals(anteriores.get(campo), argumentos.get(campo)))
+                .toList();
+        return premissas + "\nPremissas reaproveitadas: " + String.join(", ", reaproveitadas) + ".";
     }
 
     private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema) {
@@ -213,6 +250,8 @@ public final class JornadaSimulacao {
         return Duration.ofNanos(Math.min(restante, limiteDaEtapa.toNanos()));
     }
 
+    record Pedido(String texto, String premissasAnteriores) { }
+
     record Turno(String resposta, String premissas, boolean atualizarMemoria) { }
 
     static final class Falha extends RuntimeException {
@@ -223,7 +262,8 @@ public final class JornadaSimulacao {
         boolean limparMemoria() {
             return switch (getMessage()) {
                 case "PEDIDO_INVALIDO", "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "CANCELADA",
-                        "TEMPO_MODELO_ESGOTADO", "FALHA_MODELO" -> false;
+                        "TEMPO_MODELO_ESGOTADO", "FALHA_MODELO", "FALHA_MODELO_RETOMADA",
+                        "RETOMADA_SEM_CONTEXTO", "RETOMADA_INVALIDA", "RECORTE_ALTERADO", "CONTEXTO_EXCEDIDO" -> false;
                 default -> true;
             };
         }

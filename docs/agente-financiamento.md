@@ -29,13 +29,24 @@ A descoberta usa apenas o Bearer MCP. A configuração desabilita os logs do SDK
 
 ## Sessão financeira interativa
 
-O incremento 1 do [ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
-foi aprovado em Code Review. Na revisão candidata, execute `java -jar JAR_DO_AGENTE --sessao`
-para enviar um pedido por linha na mesma execução. Cada pedido é independente e
-exige confirmação própria. Use `:limpar` entre pedidos para descartar as últimas
-premissas retidas e `:sair` ou EOF para encerrar. Respostas estruturadas seguem
-em stdout e a interação usa stderr. A retomada de premissas está planejada para
-o incremento 2. A invocação sem `--sessao` continua executando um único pedido.
+Execute `java -jar JAR_DO_AGENTE --sessao` para enviar um pedido por linha na
+mesma execução. Na revisão candidata do incremento 2, digite
+`:retomar use taxa de 2,1% ao mês` para reaproveitar as premissas da última
+simulação concluída na sessão. Confira o conjunto efetivo, incluindo os campos
+reaproveitados, e digite um novo `SIM` para executar. A CLI exige a mesma Agenda
+e a mesma lista ordenada de IUDs. Para trocar o recorte, envie um pedido completo.
+Pedidos sem o comando de retomada são interpretados sem as premissas retidas.
+
+Cada turno valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
+revalida o acesso e relê a fotografia autorizada pelo contrato. O limite do
+registro local é 2 KiB UTF-8. O JSON de pedido e premissas na retomada tem até
+4 KiB UTF-8. O contexto reserva 1.024 dos 4.096 tokens para a saída.
+
+Use `:limpar` entre pedidos para descartar as premissas ou `:sair` e EOF para
+encerrar. Recusa de acesso ou falha que possa representar uma recusa também
+descarta o registro. Respostas estruturadas seguem em stdout e a interação usa
+stderr. A invocação sem `--sessao` executa um único pedido.
+[ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
 
 ## Seleção do provedor
 
@@ -46,7 +57,7 @@ o incremento 2. A invocação sem `--sessao` continua executando um único pedid
 
 A chave OpenAI por si só é inerte. Seletor vazio ou desconhecido e configuração incompleta de OpenAI encerram a CLI na inicialização. Falhas do provedor encerram a jornada sem reenvio ou troca automática.
 
-A CLI avisa sobre o envio externo e a possibilidade de cobrança antes de receber o pedido. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. OpenAI recebe apenas o pedido, as instruções de interpretação e a definição de entrada da ferramenta. A chave OpenAI é restrita ao transporte de inferência e o Bearer ao MCP. O adapter solicita `store=false`. A OpenAI pode manter conteúdo em logs de monitoramento de abuso. [Controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data)
+A CLI avisa sobre o envio externo e a possibilidade de cobrança antes de receber o pedido. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. OpenAI recebe o pedido, as instruções e a definição da ferramenta. Em um turno de retomada, recebe também as premissas fictícias retidas, conforme o aviso exibido ao iniciar a sessão. A chave OpenAI é restrita ao transporte de inferência e o Bearer ao MCP. O adapter solicita `store=false`. A OpenAI pode manter conteúdo em logs de monitoramento de abuso. [Controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data)
 
 ## Verificação
 

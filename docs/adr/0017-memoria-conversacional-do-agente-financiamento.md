@@ -1,6 +1,6 @@
 # ADR 0017 — Memória conversacional de sessão no Agente de Financiamento
 
-**Status** — Aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. Os incrementos 2 e 3 estão planejados.
+**Status** — Aceito em Architecture Review. Os incrementos 1 e 2 foram aprovados em Code Review. O incremento 3 está planejado.
 
 ## Contexto
 
@@ -11,8 +11,8 @@ A CLI financeira recebe um pedido por execução, valida as premissas, exige con
 - Oferecer `--sessao` como modo financeiro optativo e sequencial. A execução normal continua aceitando um pedido. A CLI mantém em memória apenas os argumentos validados e confirmados do último turno concluído com resposta válida sem erro. A memória é descartada por `:limpar`, `:sair`, EOF ou encerramento do processo. Uma mudança de operador, credencial, destino ou provedor exige outra execução.
 - Registrar somente as premissas enviadas à ferramenta. Fotografia, resultados da simulação, mensagens da conversa, credenciais, fichas e sínteses regulatórias ficam fora da memória. O limite inicial do registro é 2 KiB UTF-8. Se um novo resultado válido exceder esse limite de premissas, a sessão fica sem registro. A memória fica fora de arquivos, logs, traces e armazenamento do provedor.
 - Preservar o registro anterior diante de cancelamento ou falha de origem comprovadamente alheia ao acesso, como rejeição local do pedido e erro estruturado `PARAMETROS_INVALIDOS`. Limpar diante de recusa de acesso, falha de origem desconhecida ou situação em que a origem não permita excluir uma recusa. Isso inclui falha de descoberta ou transporte, resposta incompatível e prazo esgotado durante a chamada MCP.
-- No incremento 2, a CLI reconhecerá deterministicamente um comando explícito de retomada. A retomada preservará exatamente a Agenda e a lista de IUDs retidas. A CLI verificará essa igualdade antes de pedir confirmação. Qualquer alteração desse recorte exigirá um pedido completo, interpretado sem memória. Sem premissas disponíveis ou diante de ambiguidade, a CLI pedirá um pedido completo.
-- Cada turno redescobre o contrato MCP, valida a proposta e exige um novo `SIM` para os argumentos efetivamente apresentados. Na retomada, a CLI indicará as premissas reaproveitadas. Mantêm-se os prazos atuais e os limites de uma inferência e um `tools/call` por turno, sem reenvio automático. No incremento 2, o pedido e as premissas retomadas terão orçamento conjunto inicial de 4 KiB UTF-8. Se o contexto exceder a janela do modelo, o turno pedirá reformulação antes de executar a ferramenta.
+- A CLI reconhece `:retomar <pedido>` em `--sessao`. A retomada preserva exatamente a Agenda e a lista ordenada de IUDs retidas. A CLI verifica essa igualdade antes de pedir confirmação. Qualquer alteração desse recorte exige um pedido completo, interpretado sem memória. Sem premissas disponíveis ou diante de ambiguidade, a CLI pede um pedido completo.
+- Cada turno redescobre o contrato MCP, valida a proposta e exige um novo `SIM` para os argumentos efetivamente apresentados. Na retomada, a CLI indica os campos reaproveitados. Mantêm-se os prazos atuais e os limites de uma inferência e um `tools/call` por turno, sem reenvio automático. O JSON com pedido e premissas retomadas tem orçamento de 4 KiB UTF-8. O limite de uso reportado é de 3.072 tokens de entrada na retomada, com reserva de 1.024 para a saída na janela de 4.096. O Ollama local opera com truncamento desabilitado. Se o orçamento for excedido, a CLI pede reformulação antes de executar a ferramenta.
 - O Banco DUP revalida a identidade, o escopo e o vínculo do Financiador com Sacador e Agenda. A Signatária revalida o Opt-in em cada leitura protegida. Uma nova simulação faz as leituras previstas no contrato e calcula em Java. A releitura pode retornar a mesma fotografia imutável. Uma posição ou cotação atual requer evidência própria. Taxa, tarifa e enquadramento reaproveitados são premissas a confirmar. [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) · [ADR 0012](0012-simulacao-de-desconto-de-duplicatas.md) · [ADR 0013](0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 - Manter a composição pelo `ChatModel` existente. O uso de OpenAI continua optativo e restrito a dados fictícios. Antes de habilitar a retomada com o provedor externo, a CLI deve informar que as premissas retomadas também poderão ser enviadas. `--regulacao` mantém sua invocação separada e seu ambiente mínimo.
 
@@ -32,6 +32,22 @@ Repetir o pedido completo tem custo operacional mínimo, com redigitação de to
 
 O build offline gerou o bootJAR do agente. Passaram 32 testes do módulo com modelos simulados, incluindo a sessão interativa e a consulta regulatória por MCP stdio. Passaram também três regressões HTTPS com modelo e RDE simulados, cobrindo confirmação, rejeição antes da consulta RDE e descoberta do schema. `git diff --check` passou. O aceite é local e abrange somente o incremento 1.
 
+## Evidências do incremento 2
+
+O incremento 2 foi aprovado em Code Review com evidências locais. O Gradle
+Wrapper em modo offline gerou o bootJAR e aprovou 40 testes no agente,
+31 na fixture HTTPS do Banco DUP e um na fixture vertical com PostgreSQL e a
+Signatária. A demonstração optativa com Ollama real ficou desabilitada.
+
+Os testes da CLI verificaram retomada explícita, ausência de memória em pedidos
+novos, preservação da ordem de IUDs, comparação com a Agenda retida, redescoberta
+do schema, cancelamento e limites de bytes e tokens. Na fixture HTTPS, o mesmo
+token expirou entre a descoberta e a nova chamada. A perda de vínculo após
+reinício do Banco DUP bloqueou a leitura RDE. A segunda simulação autorizada
+releu uma nova fotografia e calculou com o saldo e a taxa do turno. Na fixture
+vertical, o Opt-out confirmado entre leituras da mesma retomada gerou recusa
+sem resultado financeiro parcial. As recusas de acesso descartaram a memória.
+
 ## Impacto documental
 
-O índice e o roadmap registram a decisão e o estado dos incrementos. O guia da CLI descreve o modo disponível. A retomada exigirá atualização do guia e das visões de arquitetura e do README. As páginas **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** poderão refletir a versão integrada mediante autorização própria de publicação.
+O índice e o roadmap registram a decisão e o estado dos incrementos. O guia da CLI descreve a sessão e o comando de retomada. A arquitetura registra onde a memória reside e o README aponta para o modo em revisão. As páginas **Home**, **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** poderão refletir a versão integrada mediante autorização própria de publicação.

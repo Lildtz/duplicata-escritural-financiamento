@@ -1492,7 +1492,7 @@ financeira é optativa, limitada à CLI e isolada da consulta regulatória.
 | Incremento | Estado |
 |---|---|
 | 1. Modo interativo e ciclo de vida | Aprovado em Code Review. Build offline do bootJAR, 32 testes do agente e 3 regressões HTTPS aprovados com modelos simulados. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#aceite-do-incremento-1) |
-| 2. Retomada explícita | Planejado. Retoma premissas mediante comando da CLI, preserva Agenda e IUDs e exige nova confirmação, autorização e leitura financeira. |
+| 2. Retomada explícita | Aprovado em Code Review. BootJAR gerado offline, com 40 testes do agente, 31 testes HTTPS e 1 teste vertical aprovados com modelos simulados. A validação cobriu expiração do token, perda de vínculo, Opt-out e releitura da fotografia. [Evidências](adr/0017-memoria-conversacional-do-agente-financiamento.md#evidências-do-incremento-2) |
 | 3. Verificação de isolamento e custo | Planejado. Verifica os contratos dos provedores e o isolamento regulatório, com medição operacional autorizada de RAM, latência e contexto. |
 
 ---

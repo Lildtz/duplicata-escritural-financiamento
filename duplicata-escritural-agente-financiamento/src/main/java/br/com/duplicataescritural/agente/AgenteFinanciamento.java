@@ -24,6 +24,7 @@ import org.springframework.core.env.PropertyResolver;
 
 @SpringBootConfiguration
 public class AgenteFinanciamento {
+    private static final String RETOMAR = ":retomar";
     private static final String JORNADA_INDISPONIVEL =
             "Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.";
 
@@ -42,12 +43,16 @@ public class AgenteFinanciamento {
                 .properties("spring.config.name=agente-financiamento")
                 .run()) {
             var ambiente = contexto.getEnvironment();
+            boolean interativa = args.length == 1 && "--sessao".equals(args[0]);
             var modelo = selecionarModelo(ambiente, ConfiguracaoOllama::modeloLocal, ConfiguracaoOpenAi::modelo);
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
             var jornada = new JornadaSimulacao(modelo);
             var entrada = new BufferedInputStream(System.in);
-            if (args.length == 1 && "--sessao".equals(args[0])) {
+            if (interativa) {
+                if ("openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))) {
+                    System.err.println("Na retomada, as premissas fictícias retidas também serão enviadas à OpenAI.");
+                }
                 var tls = SSLContext.getDefault();
                 executarSessao(entrada, System.out, System.err, (pedido, confirmar) ->
                         jornada.executarTurno(pedido, recurso, token, tls, confirmar));
@@ -68,9 +73,9 @@ public class AgenteFinanciamento {
     }
 
     static void executarSessao(BufferedInputStream entrada, PrintStream saida, PrintStream mensagens,
-            BiFunction<String, Predicate<String>, JornadaSimulacao.Turno> executar) {
+            BiFunction<JornadaSimulacao.Pedido, Predicate<String>, JornadaSimulacao.Turno> executar) {
         String premissasRetidas = null;
-        mensagens.println("Digite um pedido por linha. Use :limpar para limpar a memória ou :sair para encerrar.");
+        mensagens.println("Digite um pedido por linha. Use :retomar <pedido>, :limpar ou :sair.");
         String pedido;
         while ((pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES, true)) != null
                 && !":sair".equals(pedido)) {
@@ -80,7 +85,8 @@ public class AgenteFinanciamento {
                 continue;
             }
             try {
-                var turno = executar.apply(pedido, premissas -> confirmar(entrada, mensagens, premissas, true));
+                var turno = executar.apply(pedidoDaSessao(pedido, premissasRetidas),
+                        premissas -> confirmar(entrada, mensagens, premissas, true));
                 if (turno.atualizarMemoria()) {
                     premissasRetidas = turno.premissas();
                 }
@@ -90,11 +96,33 @@ public class AgenteFinanciamento {
                     premissasRetidas = null;
                 }
                 mensagens.println("Turno encerrado com " + falha.getMessage());
+                switch (falha.getMessage()) {
+                    case "RETOMADA_SEM_CONTEXTO", "RETOMADA_INVALIDA", "RECORTE_ALTERADO" ->
+                            mensagens.println("Informe um pedido completo com Agenda e IUDs.");
+                    case "CONTEXTO_EXCEDIDO" -> mensagens.println("Reformule a retomada com um pedido mais curto.");
+                    case "FALHA_MODELO_RETOMADA" ->
+                            mensagens.println("Confira o provedor ou reformule a retomada com um pedido mais curto.");
+                    default -> { }
+                }
             } catch (RuntimeException falha) {
                 premissasRetidas = null;
                 mensagens.println(JORNADA_INDISPONIVEL);
             }
         }
+    }
+
+    private static JornadaSimulacao.Pedido pedidoDaSessao(String linha, String premissasRetidas) {
+        if (!linha.equals(RETOMAR) && !linha.startsWith(RETOMAR + " ")) {
+            return new JornadaSimulacao.Pedido(linha, null);
+        }
+        if (premissasRetidas == null) {
+            throw new JornadaSimulacao.Falha("RETOMADA_SEM_CONTEXTO");
+        }
+        var pedido = linha.substring(RETOMAR.length()).strip();
+        if (pedido.isEmpty()) {
+            throw new JornadaSimulacao.Falha("RETOMADA_INVALIDA");
+        }
+        return new JornadaSimulacao.Pedido(pedido, premissasRetidas);
     }
 
     private static boolean confirmar(BufferedInputStream entrada, PrintStream mensagens, String premissas,

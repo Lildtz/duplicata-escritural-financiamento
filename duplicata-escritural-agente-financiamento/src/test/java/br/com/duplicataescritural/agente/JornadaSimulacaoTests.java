@@ -21,6 +21,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -42,6 +44,15 @@ class JornadaSimulacaoTests {
     private static final String FERRAMENTA = "simular_desconto_duplicatas";
     private static final String PEDIDO = "Simule o desconto com tarifa desconhecida.";
     private static final Map<String, Object> ARGUMENTOS = Collections.singletonMap("tarifa", null);
+    private static final String CENARIO = """
+            {"referenciaAgenda":"agenda-fixture","iuds":["00000000000000000001","00000000000000000002"],
+             "taxaDescontoMensal":"0.02","enquadramentoIof":"REGIME_GERAL_PJ","tarifa":null}
+            """;
+    private static final String SCHEMA_RETOMADA = """
+            {"type":"object","required":["referenciaAgenda","iuds","taxaDescontoMensal","enquadramentoIof","tarifa"],
+             "additionalProperties":false,"properties":{"referenciaAgenda":{"type":"string"},"iuds":{"type":"array"},
+             "taxaDescontoMensal":{"type":"string"},"enquadramentoIof":{"type":"string"},"tarifa":{"type":["string","null"]}}}
+            """;
     private static final Predicate<String> CONFIRMACAO_INESPERADA = premissas -> {
         throw new AssertionError("A jornada não deveria pedir confirmação.");
     };
@@ -50,6 +61,93 @@ class JornadaSimulacaoTests {
     private final ClienteMcpFinanciamento.Sessao sessao = mock(ClienteMcpFinanciamento.Sessao.class);
     private final ChatModel modelo = mock(ChatModel.class);
     private final JornadaSimulacao jornada = new JornadaSimulacao(modelo, nanoTempo::get);
+
+    @Test
+    void retomaSomentePorComandoEConfirmaPremissasDaNovaSimulacao() {
+        prepararRetomada();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+
+        var saida = executarSessao(":retomar mude a taxa\nprimeiro\nSIM\n"
+                + "retomar em texto livre\nNÃO\n:retomar mude a taxa para 2,1%\nSIM\n:limpar\n:retomar mude a taxa\n");
+
+        assertThat(saida.resultados().lines()).hasSize(2);
+        assertThat(saida.mensagens()).containsSubsequence("RETOMADA_SEM_CONTEXTO", "CANCELADA",
+                "\"taxaDescontoMensal\":\"0.021\"", "Premissas reaproveitadas: referenciaAgenda, iuds, enquadramentoIof, tarifa.",
+                "Memória da sessão limpa.", "RETOMADA_SEM_CONTEXTO");
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(modelo, times(3)).call(prompts.capture());
+        var entradas = prompts.getAllValues().stream().map(prompt -> prompt.getUserMessage().getText()).toList();
+        assertThat(entradas.subList(0, 2)).containsExactly("primeiro", "retomar em texto livre");
+        assertThat(entradas.getLast()).contains("premissasAnteriores", "\"taxaDescontoMensal\":\"0.02\"", "mude a taxa para 2,1%");
+        var argumentos = ArgumentCaptor.<Map<String, Object>>captor();
+        verify(sessao, times(2)).simular(argumentos.capture(), any());
+        assertThat(argumentos.getAllValues()).extracting(mapa -> mapa.get("taxaDescontoMensal"))
+                .containsExactly("0.02", "0.021");
+        verify(sessao, times(3)).descobrir();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"agenda-diferente", "iuds-invertidos", "schema-incompativel", "confirmacao-negada", "ambigua"})
+    void retomadaInvalidaOuCanceladaNaoExecutaFerramenta(String caso) {
+        prepararRetomada();
+        var proposta = switch (caso) {
+            case "agenda-diferente" -> CENARIO.replace("agenda-fixture", "outra-agenda");
+            case "iuds-invertidos" -> CENARIO.replace("\"00000000000000000001\",\"00000000000000000002\"",
+                    "\"00000000000000000002\",\"00000000000000000001\"");
+            default -> CENARIO;
+        };
+        if ("schema-incompativel".equals(caso)) {
+            var novoSchema = SCHEMA_RETOMADA.replace("\"tarifa\":{\"type\":[\"string\",\"null\"]}",
+                    "\"tarifa\":{\"type\":\"string\"}");
+            when(sessao.descobrir()).thenReturn(contrato(SCHEMA_RETOMADA), contrato(novoSchema));
+        }
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(CENARIO, 1),
+                respostaComArgumentos(proposta, "ambigua".equals(caso) ? 0 : 1));
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+        var confirmacao = "confirmacao-negada".equals(caso) ? "NÃO\n" : "";
+        var saida = executarSessao("primeiro\nSIM\n:retomar ajuste a taxa\n" + confirmacao + ":limpar\n");
+
+        var codigo = switch (caso) {
+            case "schema-incompativel" -> "ARGUMENTOS_INVALIDOS";
+            case "confirmacao-negada" -> "CANCELADA";
+            case "ambigua" -> "RETOMADA_INVALIDA";
+            default -> "RECORTE_ALTERADO";
+        };
+        assertThat(saida.resultados().lines()).hasSize(1);
+        assertThat(saida.mensagens()).contains(codigo, "Memória da sessão limpa.");
+        verify(sessao, times(1)).simular(any(), any());
+    }
+
+    @Test
+    void rejeitaRetomadaSemAlteracaoInformadaOuAcimaDoOrcamentoDeBytes() {
+        prepararRetomada();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+
+        var saida = executarSessao("primeiro\nSIM\n:retomar\n:retomar " + "á".repeat(2000) + "\n");
+
+        assertThat(saida.mensagens()).contains("RETOMADA_INVALIDA", "CONTEXTO_EXCEDIDO");
+        verify(modelo).call(any(Prompt.class));
+        verify(sessao).descobrir();
+        verify(sessao).simular(any(), any());
+    }
+
+    @Test
+    void rejeitaRetomadaQuandoTokensDoPromptConsomemReservaDeSaida() {
+        prepararRetomada();
+        var proposta = respostaComArgumentos(CENARIO, 1);
+        var uso = ChatResponseMetadata.builder().usage(new DefaultUsage(3073, 1)).build();
+        when(modelo.call(any(Prompt.class))).thenReturn(new ChatResponse(proposta.getResults(), uso));
+
+        assertThatThrownBy(() -> jornada.executarTurno(new JornadaSimulacao.Pedido("Ajuste a taxa", CENARIO),
+                sessao, CONFIRMACAO_INESPERADA)).hasMessage("CONTEXTO_EXCEDIDO");
+        verificarSomenteDescoberta();
+    }
+
+    private void prepararRetomada() {
+        descobertaEm(0, SCHEMA_RETOMADA);
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(CENARIO, 1),
+                respostaComArgumentos(CENARIO, 1), respostaComArgumentos(CENARIO.replace("0.02", "0.021"), 1));
+    }
 
     @Test
     void sessaoExecutaTurnosIndependentesEPermiteLimparPremissas() {
@@ -218,14 +316,22 @@ class JornadaSimulacaoTests {
     }
 
     private void descobertaEm(long segundos) {
-        var definicao = ToolDefinition.builder().name(FERRAMENTA).description("Simulação fictícia.")
-                .inputSchema("""
+        descobertaEm(segundos, """
                         {"type":"object","required":["tarifa"],"properties":{"tarifa":{"type":["string","null"]}}}
-                        """).build();
+                        """);
+    }
+
+    private void descobertaEm(long segundos, String schema) {
         when(sessao.descobrir()).thenAnswer(chamada -> {
             avancar(segundos);
-            return new ClienteMcpFinanciamento.ContratoSimulacao(definicao, Map.of("type", "object"));
+            return contrato(schema);
         });
+    }
+
+    private static ClienteMcpFinanciamento.ContratoSimulacao contrato(String schema) {
+        var definicao = ToolDefinition.builder().name(FERRAMENTA).description("Simulação fictícia.")
+                .inputSchema(schema).build();
+        return new ClienteMcpFinanciamento.ContratoSimulacao(definicao, Map.of("type", "object"));
     }
 
     private void avancar(long segundos) {
@@ -238,7 +344,11 @@ class JornadaSimulacaoTests {
     }
 
     private static ChatResponse respostaComPropostas(int quantidade) {
-        var chamada = new AssistantMessage.ToolCall("fixture", "function", FERRAMENTA, "{\"tarifa\":null}");
+        return respostaComArgumentos("{\"tarifa\":null}", quantidade);
+    }
+
+    private static ChatResponse respostaComArgumentos(String argumentos, int quantidade) {
+        var chamada = new AssistantMessage.ToolCall("fixture", "function", FERRAMENTA, argumentos);
         var mensagem = AssistantMessage.builder().toolCalls(Collections.nCopies(quantidade, chamada)).build();
         return new ChatResponse(List.of(new Generation(mensagem)));
     }

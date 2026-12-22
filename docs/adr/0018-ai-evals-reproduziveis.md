@@ -67,7 +67,30 @@ O perfil fixa `gpt-6-luna`, Responses global Standard, `reasoning.effort=none`, 
 
 A implementação inicial bloqueava o envio externo por falta de um limite conservador de entrada para Chat Completions. A migração aprovada usa a contagem de Responses com os mesmos campos de entrada da geração, incluindo instruções, contexto e schema. Exige `AGENTE_LLM_OPENAI_AUTORIZADO=1` para o processo do ensaio antes de construir o transporte. O orçamento serializa as tentativas, recusa repetição e realiza a reserva antes do segundo POST. Conserva a reserva integral em falhas de geração. Uma resposta incompleta ou incompatível com a contagem, o perfil ou a ferramenta encerra o ensaio antes da confirmação. As fixtures de HTTP simulado usam loopback e credenciais fictícias. [Contagem publicada](https://developers.openai.com/api/docs/guides/token-counting) · [Adendo do ADR 0015](0015-provedores-llm-agente-financiamento.md#transporte-responses-com-reserva-prévia)
 
-A verificação offline da migração aprovou 72 testes do agente, incluindo 36 de contrato OpenAI, e 53 testes focados de configuração e transporte HTTPS no Banco DUP. Os testes de contrato cobriram os dois POSTs, o prazo compartilhado, as falhas da contagem e da geração e a recusa local de uma proposta válida. O aceite com o provedor real segue pendente.
+A verificação offline da migração aprovou 72 testes do agente, incluindo 36 de contrato OpenAI, e 53 testes focados de configuração e transporte HTTPS no Banco DUP. Os testes de contrato cobriram os dois POSTs, o prazo compartilhado, as falhas da contagem e da geração e a recusa local de uma proposta válida.
+
+#### Primeira tentativa de ensaio OpenAI
+
+Na revisão `c417e78b06d7866b043f57f50f0aaa5782acb309`, a verificação inicial encontrou `OPENAI_API_KEY` ausente nos escopos Processo, Usuário e Máquina acessíveis ao executor Windows. O ensaio foi interrompido antes de instanciar o adapter da Responses API.
+
+O escopo autorizado previa uma contagem e uma geração com `gpt-6-luna`, usando dados fictícios e as fixtures simuladas de MCP/RDE. A reserva máxima era de US$ 0,000896, calculada com 3.072 tokens de entrada a US$ 0,125 por milhão e 1.024 de saída a US$ 0,50 por milhão.
+
+Foram realizadas zero chamadas à API e o custo atribuível à tentativa foi de US$ 0. A interpretação em português, a conformidade da proposta com o schema, o tool calling, a latência e o uso de tokens seguem pendentes de uma execução com o provedor real.
+
+#### Retomada do ensaio OpenAI
+
+Em 22/12/2026, na revisão `c417e78b06d7866b043f57f50f0aaa5782acb309`, a presença de `OPENAI_API_KEY` foi confirmada no processo do ensaio sem exposição do valor. Um executor temporário reutilizou a jornada, o adapter Responses e a definição fictícia da ferramenta de `OpenAiContratoTests`, com sessão MCP simulada. O perfil `gpt-6-luna` foi mantido, com autorização explícita no processo e orçamento reduzido a uma contagem, uma geração e US$ 0,000896.
+
+| Medida | Resultado |
+|---|---|
+| Chamadas OpenAI | 1 contagem e 1 geração, sem retries ou fallback |
+| Tokens | 291 na contagem e na entrada reportada, 47 na saída e 338 no total |
+| Custo | US$ 0,000548375 reservados antes da geração e US$ 0,000059875 estimados pelo uso reportado com as tarifas conservadoras acima |
+| Latência da jornada até o cancelamento | 5.342 ms |
+| Interpretação e proposta | Uma chamada proposta para `simular_desconto_duplicatas`, com schema válido, IUD fictício esperado, taxa mensal textual `0.02` e tarifa desconhecida representada por `null` |
+| Confirmação e execução | Proposta cancelada na confirmação. Zero `tools/call` e zero consultas RDE. |
+
+O caso em português passou até a validação da proposta. A amostra cobre um pedido. O aceite operacional completo do incremento 3 permanece pendente.
 
 ## Política permanente de custo
 

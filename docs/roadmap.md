@@ -66,7 +66,7 @@ e publicação das duas imagens no GHCR concluída.
 | Manutenção | Security — guarda de inventário Java | Integrada pelo PR #51 em `6b0f2ef`. CI pós-merge aprovada e publicação no GHCR bloqueada por inventário incompleto. [Evidências](continuous-delivery.md#encerramento-de-security-e-publicação-do-mcp-server) |
 | Após 5.4 | MCP Server | Integrado pelo PR #52 em `e54f570`. CI pós-merge aprovada e publicação no GHCR bloqueada. [Entrega](#mcp-server) |
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
-| Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite operacional com LLMs reais pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
+| Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite parcial do ensaio OpenAI. Aceite operacional completo pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
 | Manutenção | Recuperação da publicação no GHCR | Correção da F01 integrada no PR #58. Aceite operacional concluído com as três imagens publicadas. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 
 ---
@@ -1426,8 +1426,8 @@ O incremento foi aprovado em Code Review, com
 
 O [PR #56](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/56)
 integrou os três commits à `main` no merge `97c1c407e459bdea737032f34c4986b582283a3e`.
-O check **Build e testes** da revisão candidata e a CI pós-merge foram aprovados. O aceite operacional com Ollama e OpenAI reais
-está pendente. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50523446974) ·
+O check **Build e testes** da revisão candidata e a CI pós-merge foram aprovados. O primeiro ensaio OpenAI teve aceite parcial.
+O ensaio com Ollama real e o aceite operacional completo seguem pendentes. [CI do PR](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/50523446974) ·
 [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
 
 ### Recuperação da publicação no GHCR
@@ -1508,7 +1508,9 @@ O [ADR 0018](adr/0018-ai-evals-reproduziveis.md) foi aceito em Architecture Revi
 
 O incremento 2 foi aprovado em Code Review. O build offline do módulo regulatório aprovou 61 testes, incluindo seis cenários fictícios de RAG e cinco verificações de bloqueio antes da primeira solicitação HTTP por orçamento insuficiente. A validação reusou as fixtures de prazos e de MCP stdio. [Evidências do incremento 2](adr/0018-ai-evals-reproduziveis.md#evidências-do-incremento-2)
 
-O incremento 3 e a migração para Responses foram aprovados em Code Review. O aceite técnico abrange o ensaio optativo com Ollama e a contagem e reserva prévia da OpenAI verificadas por HTTP simulado. O aceite operacional com modelos reais permanece pendente. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação. [Roteiro e evidências](adr/0018-ai-evals-reproduziveis.md#aceite-operacional)
+O incremento 3 e a migração para Responses foram aprovados em Code Review. O aceite técnico abrange o ensaio optativo com Ollama e a contagem e reserva prévia da OpenAI verificadas por HTTP simulado. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação.
+
+O primeiro ensaio operacional OpenAI teve aceite parcial. Um pedido fictício em português gerou uma proposta com schema e argumentos válidos, dentro do limite de chamadas e custo. A sessão foi encerrada na confirmação local, com zero chamadas à ferramenta MCP. O roteiro com modelos locais e as demais verificações operacionais do incremento 3 permanecem pendentes. [Resultado OpenAI](adr/0018-ai-evals-reproduziveis.md#retomada-do-ensaio-openai) · [Roteiro e evidências](adr/0018-ai-evals-reproduziveis.md#aceite-operacional)
 
 ---
 

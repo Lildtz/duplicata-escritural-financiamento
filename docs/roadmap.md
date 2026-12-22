@@ -1518,6 +1518,8 @@ O ensaio focado do finding P2 passou após explicitar as premissas obrigatórias
 
 Os findings P2 de abstenção e seleção foram encerrados. A matriz offline confirmou que `completo` e `abstencao` selecionam exclusivamente seus próprios roteiros, ambos bloqueados antes do transporte com a autorização desativada. O valor legado `1`, o seletor ausente e os cenários com `CI=true` ou `GITHUB_ACTIONS=true` executaram somente casos simulados. As evidências dos ensaios reais foram reutilizadas. O aceite operacional do limite da janela, o roteiro com Ollama e o ensaio regulatório permanecem pendentes. [Matriz offline e encerramento](adr/0018-ai-evals-reproduziveis.md#encerramento-dos-findings-p2)
 
+Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentativa local com Ollama 0.40.25 iniciou com 2.830 MiB livres e foi interrompida durante a inicialização do Gradle após cinco amostras consecutivas com leituras de página. A RAM mínima foi de 2.120 MiB e ocorreram zero inferências. O ensaio de síntese regulatória foi adiado pelo encerramento da sequência, e a recuperação semântica permanece impedida pela ausência do EmbeddingGemma aprovado. Não houve chamadas OpenAI nem downloads de modelos. O aceite operacional local permanece pendente. [Evidências e impedimentos](adr/0018-ai-evals-reproduziveis.md#retomada-do-aceite-operacional-local)
+
 ---
 
 ## Critérios de conclusão

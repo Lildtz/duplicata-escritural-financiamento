@@ -61,6 +61,24 @@ No diagnóstico da base `23c1ce9`, o Ollama 0.40.25 tinha `qwen2.5:1.5b` e `qwen
 
 A verificação local offline em modo CI aprovou 170 testes. Os relatórios JUnit registraram 56 do agente, incluindo 21 de contrato OpenAI, 61 da regulação e 53 da API financeira, incluindo o roteiro HTTPS com propostas simuladas. Os ensaios com modelos reais ficaram fora dos relatórios.
 
+### Retomada do aceite operacional local
+
+Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, com working tree e índice limpos, a estação apresentou 7.876 MiB de RAM física, dos quais 2.969 MiB livres no diagnóstico inicial. O Ollama 0.40.25 listou `qwen2.5:1.5b` (ID `65ec06548149`, 986 MB) e `qwen2.5:0.5b` (ID `a8b0c5157701`, 397 MB). O log do servidor confirmou loopback e nuvem desabilitada. `ollama ps` registrou zero modelos residentes antes e depois da tentativa.
+
+A fixture financeira prevê `qwen2.5:1.5b` em CPU, temperatura zero, janela de 4.096 tokens, saída de até 1.024 tokens, descarregamento após a resposta e prazo de 30 s para descoberta e interpretação. Foi iniciada uma única execução offline da fixture HTTPS, com `TESTE_OLLAMA_LOCAL=1` e `--no-daemon`, sob supervisão dos contadores de memória do Windows. A margem imediatamente anterior à execução era de 2.830 MiB.
+
+| Amostra | RAM livre (MiB) | Leituras de página/s |
+|---:|---:|---:|
+| 1 | 2.726 | 3.669,33 |
+| 2 | 2.599 | 965,50 |
+| 3 | 2.499 | 818,20 |
+| 4 | 2.405 | 617,57 |
+| 5 | 2.120 | 627,64 |
+
+A execução foi interrompida durante a inicialização do Gradle após cinco amostras consecutivas com leituras de página, conforme o critério de parada aprovado. A RAM mínima observada foi de 2.120 MiB. O log do Ollama confirmou zero chamadas de inferência na tentativa. A fixture não chegou aos casos FIN, portanto qualidade, latência, tokens e comportamento no limite da janela permanecem sem medição real local.
+
+O ensaio de síntese regulatória foi adiado pelo encerramento da sequência. A recuperação semântica tem ainda o impedimento da ausência de `embeddinggemma:300m-qat-q4_0`. Os dados previstos permanecem `avaliacao-rag-v1.json` (SHA-256 `6161e69bdcb6c5ff70391712d72f924ecaf210a49a724125ddc4e9d80183c467`) e `catalogo.tsv` (SHA-256 `7a3a0b9564142829ef5186ffa90d21596e756871aa79703162472fda70f56bbb`). Foram realizadas zero chamadas OpenAI, zero downloads de modelos e zero reexecuções. O custo de API foi US$ 0. O aceite operacional local permanece pendente, condicionado a condições de memória e paginação adequadas para completar os ensaios e à disponibilidade do modelo de embeddings aprovado.
+
 ### Reserva OpenAI
 
 O perfil fixa `gpt-6-luna`, Responses global Standard, `reasoning.effort=none`, cache de 30 min e `max_output_tokens=1024`. O orçamento admite até quatro contagens gratuitas e quatro gerações por processo de ensaio, com 3.072 tokens de entrada por geração, 12.288 de entrada e 4.096 de saída no total. A reserva usa US$ 0,125 por milhão de tokens de entrada, cobrindo a escrita em cache de 30 min, e US$ 0,50 por milhão de saída. Pelas tarifas oficiais consultadas em 22/12/2026, o máximo estimado é US$ 0,003584 e o teto do experimento é US$ 0,004. [Tarifas](https://developers.openai.com/api/docs/pricing) · [Modelo](https://developers.openai.com/api/docs/models/gpt-6-luna)

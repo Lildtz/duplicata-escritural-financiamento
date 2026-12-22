@@ -39,10 +39,14 @@ public final class JornadaSimulacao {
     private static final TypeRef<Map<String, Object>> OBJETO = new TypeRef<>() { };
     private static final Set<String> CAMPOS_FALHA = Set.of("estado", "codigo", "mensagem");
     private static final String INSTRUCOES = """
-            Interprete um pedido de simulação de desconto. Proponha somente uma chamada da ferramenta fornecida.
-            Use somente premissas explícitas do pedido. Preserve os IUDs como texto. Converta a porcentagem
-            mensal informada em fração decimal textual. Use tarifa nula somente quando declarada desconhecida.
-            Se faltar informação, houver ambiguidade ou a solicitação estiver fora do escopo, não proponha chamada.
+            Interprete um pedido independente de simulação de desconto. Proponha uma única chamada da ferramenta
+            somente se todas as premissas obrigatórias estiverem explícitas neste pedido: Agenda, IUDs, taxa de
+            desconto mensal, enquadramento do IOF e tarifa informada ou declarada desconhecida.
+            Se faltar qualquer premissa, inclusive a taxa mensal, peça a informação faltante em texto, sem chamada
+            de ferramenta. Não invente valores, não assuma taxa padrão e não reutilize premissas de outros pedidos.
+            Se houver ambiguidade ou a solicitação estiver fora do escopo, não proponha chamada.
+            Preserve os IUDs como texto. Converta a porcentagem mensal informada em fração decimal textual.
+            Use tarifa nula somente quando declarada desconhecida.
             """;
     private static final String INSTRUCOES_RETOMADA = """
             Interprete uma retomada de simulação de desconto. Proponha somente uma chamada da ferramenta fornecida.

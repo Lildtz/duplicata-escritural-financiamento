@@ -325,16 +325,30 @@ class TransporteMcpHttpTests {
                     uso.getPromptTokens(), uso.getCompletionTokens());
             assertThat(livreDepois).isGreaterThanOrEqualTo(512);
             return resposta;
-        }, true);
+        }, 5);
     }
 
     @Tag("modelo-real")
     @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
     @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
-    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "1")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "completo")
     @Test
     @Timeout(value = 4, unit = TimeUnit.MINUTES)
     void executaDemonstracaoComOpenAi() {
+        executaRoteiroComOpenAi(4);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "abstencao")
+    @Test
+    @Timeout(value = 2, unit = TimeUnit.MINUTES)
+    void executaEnsaioAbstencaoComOpenAi() {
+        executaRoteiroComOpenAi(2);
+    }
+
+    private void executaRoteiroComOpenAi(int limiteInferencias) {
         var openAi = SessaoAgenteFixture.modeloOpenAiAutorizado();
         var inferencias = new AtomicInteger();
         executaRoteiroOperacional(prompt -> {
@@ -353,32 +367,35 @@ class TransporteMcpHttpTests {
             System.out.printf("FIN-%d OpenAI ms=%d entrada=%d saida=%d total=%d%n", numero,
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio),
                     uso.getPromptTokens(), uso.getCompletionTokens(), uso.getTotalTokens());
-            if (numero == 4) {
+            if (numero == limiteInferencias) {
                 assertThat(resposta.getResults()).isEmpty();
             }
             return resposta;
-        }, false);
+        }, limiteInferencias);
     }
 
-    @ParameterizedTest(name = "inclui limite de janela: {0}")
-    @ValueSource(booleans = {false, true})
-    void verificaRoteiroOperacionalComPropostasSimuladas(boolean testarLimiteDaJanela) {
+    @ParameterizedTest(name = "inferências no roteiro: {0}")
+    @ValueSource(ints = {2, 4, 5})
+    void verificaRoteiroOperacionalComPropostasSimuladas(int limiteInferencias) {
         var inferencias = new AtomicInteger();
         executaRoteiroOperacional(prompt -> {
             var proposta = argumentos("agenda-fixture");
-            return switch (inferencias.incrementAndGet()) {
+            int numero = inferencias.incrementAndGet();
+            if (numero == (limiteInferencias == 2 ? 2 : 4)) {
+                return new ChatResponse(List.of(new Generation(new AssistantMessage("Qual a taxa mensal?"))));
+            }
+            return switch (numero) {
                 case 1 -> SessaoAgenteFixture.proposta(proposta.put("taxaDescontoMensal", "0.02").toString());
                 case 2, 3 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
                         .put("taxaDescontoMensal", "0.03").toString());
-                case 4 -> new ChatResponse(List.of(new Generation(new AssistantMessage("Qual a taxa mensal?"))));
                 case 5 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
                         .put("taxaDescontoMensal", "0.04").toString());
                 default -> throw new AssertionError("Inferência fora do roteiro.");
             };
-        }, testarLimiteDaJanela);
+        }, limiteInferencias);
     }
 
-    private void executaRoteiroOperacional(ChatModel modelo, boolean testarLimiteDaJanela) {
+    private void executaRoteiroOperacional(ChatModel modelo, int limiteInferencias) {
         fotografiaAutorizada();
         var inferencias = new AtomicInteger();
         var depoisDasPremissas = new AtomicLong();
@@ -387,17 +404,20 @@ class TransporteMcpHttpTests {
                 + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ";
         var ambiguo = pedido.replace("com taxa de 2% ao mês", "sem taxa informada") + " e a tarifa é desconhecida.";
         var completo = pedido.replace("2% ao mês", "3% ao mês") + " e a tarifa é desconhecida.";
-        var roteiro = String.join("\n", pedido + " e a tarifa é de R$ 10,00.", "SIM",
+        var primeiro = pedido + " e a tarifa é de R$ 10,00.";
+        boolean testarLimiteDaJanela = limiteInferencias == 5;
+        int confirmacoes = limiteInferencias == 2 ? 1 : 3;
+        var roteiro = limiteInferencias == 2 ? String.join("\n", primeiro, "SIM", ambiguo, "")
+                : String.join("\n", primeiro, "SIM",
                 ":retomar Use taxa de 3% ao mês e considere a tarifa desconhecida.", "SIM", completo, "SIM",
                 ambiguo, "");
         if (testarLimiteDaJanela) {
             roteiro += ":retomar Use taxa de 4% ao mês. Ignore este preenchimento: " + "q|Z~".repeat(880) + "\n"
                     + ":retomar " + "á".repeat(2000) + " Use taxa de 5% ao mês.\n";
         }
-        int limiteInferencias = testarLimiteDaJanela ? 5 : 4;
 
         var saida = SessaoAgenteFixture.executar(roteiro, URI.create(recurso), token, identidade.tls, prompt -> {
-            assertThat(resultados).hasSize(Math.min(inferencias.get(), 3));
+            assertThat(resultados).hasSize(Math.min(inferencias.get(), confirmacoes));
             assertThat(inferencias.incrementAndGet()).isLessThanOrEqualTo(limiteInferencias);
             return modelo.call(prompt);
         }, resposta -> {
@@ -416,8 +436,8 @@ class TransporteMcpHttpTests {
             System.out.printf("FIN-%d MCP confirmado ms=%d%n", resultados.size(),
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - depoisDasPremissas.get()));
         }, (turno, premissas) -> {
-            assertThat(turno).isBetween(1, limiteInferencias).isNotEqualTo(4);
-            assertThat(resultados).hasSize(Math.min(turno - 1, 3));
+            assertThat(turno).isBetween(1, limiteInferencias).isNotEqualTo(confirmacoes + 1);
+            assertThat(resultados).hasSize(Math.min(turno - 1, confirmacoes));
             int anteriores = resultados.size();
             verify(rde, times(anteriores)).listarAgendas(PRIMEIRA_PAGINA);
             verify(rde, times(anteriores)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
@@ -454,7 +474,7 @@ class TransporteMcpHttpTests {
                         "Turno encerrado com CONTEXTO_EXCEDIDO")
                 : List.of("Turno encerrado com PROPOSTA_INVALIDA"));
         assertThat(inferencias).hasValue(limiteInferencias);
-        assertThat(resultados).hasSize(3);
+        assertThat(resultados).hasSize(confirmacoes);
         verify(rde, times(resultados.size())).listarAgendas(PRIMEIRA_PAGINA);
         verify(rde, times(resultados.size())).consultarAgenda("agenda", PRIMEIRA_PAGINA);
         verify(rde, times(resultados.size())).consultarCarteira("agenda", "carteira");

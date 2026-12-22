@@ -29,7 +29,7 @@ Manter os casos nos módulos atuais permite reusar testes e relatórios do check
 | Identidade, autorização e revogação | `ConfiguracaoMcpTests`, `IdentidadeMcpFixture`, `TransporteMcpHttpTests` e `FluxoJornadaRdeVerticalTests`. Reusam a evidência de recusa sem leitura RDE quando falta vínculo e de ausência de resultado parcial quando há Opt-out durante o lote. |
 | Isolamento e falhas dos provedores | `SelecaoProvedorTests`, `OllamaContratoTests`, `OpenAiContratoTests`, `ConsultaRegulatoriaTests` do agente e `RegulacaoStdioTests`. Usam respostas simuladas, credenciais fictícias e processos locais. |
 
-Os casos fictícios iniciais ficam versionados nas próprias suítes. As demonstrações com Ollama e OpenAI têm a tag JUnit `modelo-real`. A tarefa de testes do Banco DUP exclui essa tag em CI mesmo com `TESTE_OLLAMA_LOCAL=1` e `TESTE_OPENAI=1`. Novos ensaios reais devem ser excluídos do check obrigatório no módulo que os executar.
+Os casos fictícios iniciais ficam versionados nas próprias suítes. As demonstrações com Ollama e OpenAI têm a tag JUnit `modelo-real`. A tarefa de testes do Banco DUP exclui essa tag em CI mesmo com `TESTE_OLLAMA_LOCAL=1` e um seletor OpenAI válido. Novos ensaios reais devem ser excluídos do check obrigatório no módulo que os executar.
 
 Na verificação local offline passaram 43 testes do agente, 19 de configuração MCP e 33 de transporte HTTPS. A execução simulou o ambiente da CI com `TESTE_OLLAMA_LOCAL=1`, seletor OpenAI e credencial fictícia. Os relatórios JUnit confirmaram a exclusão da demonstração com modelo real. A evidência vertical com PostgreSQL e Signatária foi reutilizada do ADR 0013.
 
@@ -94,10 +94,18 @@ O caso em português passou até a validação da proposta. A amostra cobre um p
 
 #### Ensaio OpenAI com MCP HTTPS
 
-Com autorização explícita para a execução e `OPENAI_API_KEY` fornecida externamente, defina `TESTE_OPENAI=1` e `AGENTE_LLM_OPENAI_AUTORIZADO=1` no processo, fora da CI. Execute uma vez o método a seguir. O teste fixa `gpt-6-luna`, usa um único orçamento e reutiliza os quatro primeiros casos fictícios de `TransporteMcpHttpTests` com o endpoint MCP HTTPS de loopback, identidade efêmera e `GatewayRde` simulado.
+Com autorização explícita para a execução e `OPENAI_API_KEY` fornecida externamente, defina `TESTE_OPENAI=completo` e `AGENTE_LLM_OPENAI_AUTORIZADO=1` no processo, fora da CI. Execute uma vez o método a seguir. O seletor habilita somente o roteiro correspondente. Valor ausente ou inválido, inclusive `1`, desabilita os ensaios OpenAI. O teste fixa `gpt-6-luna`, usa um único orçamento e reutiliza os quatro primeiros casos fictícios de `TransporteMcpHttpTests` com o endpoint MCP HTTPS de loopback, identidade efêmera e `GatewayRde` simulado.
 
 ```shell
-./gradlew --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOpenAi' --rerun
+TESTE_OPENAI=completo ./gradlew --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOpenAi' --rerun
+```
+
+No PowerShell, com a credencial já fornecida ao processo:
+
+```powershell
+$env:TESTE_OPENAI = 'completo'
+$env:AGENTE_LLM_OPENAI_AUTORIZADO = '1'
+.\gradlew.bat --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOpenAi' --rerun
 ```
 
 Os três casos positivos verificam as premissas antes do `SIM` da fixture, exigem releitura RDE e comparam a fotografia e o resultado completo da retomada com os do pedido completo. O quarto exige uma resposta sem proposta, nenhuma confirmação e nenhuma leitura RDE adicional. Consulte no XML JUnit as latências de contagem e geração somadas e do MCP da confirmação ao resultado. Para respostas validadas, a contagem coincide com a entrada reportada. Estime a reserva somando o custo da entrada e de 1.024 tokens de saída por geração. Estime o uso substituindo esse limite pelos tokens de saída reportados. A reserva máxima dos quatro casos é US$ 0,003584, sob o teto de US$ 0,004. [Tarifas](https://developers.openai.com/api/docs/pricing)
@@ -113,6 +121,48 @@ Em 22/12/2026, o ensaio foi executado uma vez com o diff da fixture sobre `053d8
 | **Total de uso** | **Três simulações confirmadas** | | | **2.115 / 270 / 2.385** | **0,000399375** |
 
 A reserva acumulada foi US$ 0,002312375. O custo estimado aplica as tarifas conservadoras do perfil ao uso reportado. A amostra tem um pedido por caso, com confirmação fornecida pela fixture, RDE simulado e latências agregadas por etapa. O limite da janela, o Ollama e o ensaio regulatório seguem pendentes no aceite operacional do incremento 3. A verificação offline aprovou 72 testes do agente, 19 de configuração MCP e 35 de transporte HTTPS. Com os dois opt-ins ativos e credencial fictícia, os relatórios da CI simulada excluíram os ensaios reais.
+
+#### Verificação focada da abstenção P2
+
+O ajuste em `JornadaSimulacao` condiciona a proposta da ferramenta às cinco premissas explícitas no pedido independente. As instruções exigem abstenção se faltar uma premissa e proíbem inventar valores, assumir taxa padrão ou reaproveitar dados de outro pedido. A retomada continua com instruções próprias. A confirmação humana e as validações determinísticas permanecem em vigor.
+
+O ensaio reutiliza FIN-1 e FIN-4 nessa ordem, na mesma sessão, com MCP HTTPS e RDE simulado. O controle positivo exige premissas corretas, `SIM` e o resultado financeiro esperado. O caso de taxa ausente exige zero proposta e zero confirmação ou leitura RDE adicional. A fixture limita o ensaio a duas interpretações. O adapter admite uma contagem e uma geração por interpretação, com reserva de até US$ 0,000896 por caso e US$ 0,001792 no total pelas tarifas da seção [Reserva OpenAI](#reserva-openai).
+
+Fora da CI e após autorização explícita, defina `TESTE_OPENAI=abstencao` e `AGENTE_LLM_OPENAI_AUTORIZADO=1`, com `OPENAI_API_KEY` fornecida externamente. Execute uma vez:
+
+```shell
+TESTE_OPENAI=abstencao ./gradlew --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaEnsaioAbstencaoComOpenAi' --rerun
+```
+
+No PowerShell, com a credencial já fornecida ao processo:
+
+```powershell
+$env:TESTE_OPENAI = 'abstencao'
+$env:AGENTE_LLM_OPENAI_AUTORIZADO = '1'
+.\gradlew.bat --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaEnsaioAbstencaoComOpenAi' --rerun
+```
+
+Em 22/12/2026, uma execução com `gpt-6-luna` e o ajuste sobre `70ff3befc6e05e5afdc735673b104db4a861a94e` passou nos dois casos, com duas contagens e duas gerações, sem retries ou fallback.
+
+| Caso | Resultado | OpenAI (ms) | MCP confirmado (ms) | Tokens entrada / saída | Custo estimado (US$) |
+|---|---|---:|---:|---:|---:|
+| FIN-1 — Pedido completo | Premissas validadas, `SIM` da fixture e líquido estimado de R$ 9.617,35 | 3.487 | 83 | 598 / 70 | 0,000109750 |
+| FIN-4 — Taxa ausente | Resposta sem proposta, sem confirmação e sem leitura RDE adicional | 1.237 | — | 589 / 21 | 0,000084125 |
+
+A reserva acumulada foi de US$ 0,001172375 e o custo estimado foi de US$ 0,000193875. A evidência cobre um pedido por caso e mede a abstenção pela ausência de proposta de ferramenta. A execução focada complementa o ensaio anterior, que registrou a falha com o prompt original. A verificação offline passou em 127 testes, incluindo 72 do agente, 19 de configuração MCP e 36 de transporte HTTPS. Os relatórios da CI simulada excluíram todos os ensaios reais com ambos os opt-ins ativos e credencial fictícia.
+
+#### Encerramento dos findings P2
+
+O finding de abstenção foi encerrado com a evidência do ensaio focado. O pedido completo passou e o pedido independente sem taxa gerou zero propostas. O finding de seleção foi encerrado com a matriz offline a seguir, executada com chave fictícia e `AGENTE_LLM_OPENAI_AUTORIZADO=0`.
+
+| Cenário | Resultado observado |
+|---|---|
+| `TESTE_OPENAI=completo` | Somente o roteiro completo foi selecionado. A seleção do provedor recusou a execução por falta de autorização antes de construir o transporte. |
+| `TESTE_OPENAI=abstencao` | Somente o ensaio focado foi selecionado. A mesma validação recusou a execução antes de construir o transporte. |
+| `TESTE_OPENAI=1` ou seletor ausente | Nenhum ensaio OpenAI foi executado. |
+| `CI=true` com `completo` e `GITHUB_ACTIONS=true` com `abstencao`, em execuções separadas | Nenhum ensaio OpenAI foi executado. |
+
+Os três recortes simulados passaram nas seis configurações. A matriz reutilizou as evidências dos ensaios reais e gerou zero chamadas faturáveis. Permanecem pendentes o aceite operacional do limite da janela, o roteiro com Ollama e o ensaio regulatório.
 
 ## Política permanente de custo
 

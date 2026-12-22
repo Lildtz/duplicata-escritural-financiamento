@@ -20,6 +20,8 @@
 
 - [ADR 0017 — Memória conversacional de sessão no Agente de Financiamento](0017-memoria-conversacional-do-agente-financiamento.md) — Integrado pelo PR #62, com CI pós-merge aprovada e publicação da plataforma no GHCR concluída. Aceite operacional com modelos reais pendente. [Entrega](0017-memoria-conversacional-do-agente-financiamento.md#integração-e-aceite-operacional)
 
+- [ADR 0018 — AI Evals reproduzíveis](0018-ai-evals-reproduziveis.md) — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. RAG, orçamentos de experimento e aceite operacional planejados.
+
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 
 Os ADRs 0004 a 0007 foram formalizados no commit local `eb4153d` da branch `feat/consultas-carteira-rde` e aprovados em revisão. Seus registros preservam o contexto original. [Visões de arquitetura](../arquitetura.md)

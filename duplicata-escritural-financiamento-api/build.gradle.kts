@@ -37,8 +37,15 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
 }
 
+val emCi = providers.environmentVariable("CI").orElse("").map { it.equals("true", ignoreCase = true) }
+val noGitHubActions = providers.environmentVariable("GITHUB_ACTIONS").orElse("").map { it == "true" }
+
 tasks.withType<Test> {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        if (emCi.get() || noGitHubActions.get()) {
+            excludeTags("modelo-real")
+        }
+    }
     // Os JARs são entradas da fixture de processos, fora do classpath do Banco DUP.
     for (papel in listOf("api", "worker")) {
         val subprojeto = ":duplicata-escritural-signataria-$papel"

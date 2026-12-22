@@ -33,11 +33,14 @@ import io.modelcontextprotocol.json.TypeRef;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -155,12 +158,15 @@ class TransporteMcpHttpTests {
         reset(rde);
     }
 
-    @Test
-    void executaUmaSimulacaoSomenteDepoisDaConfirmacao() {
+    @ParameterizedTest(name = "tarifa {0}")
+    @NullSource
+    @ValueSource(strings = "0.00")
+    void executaUmaSimulacaoSomenteDepoisDaConfirmacao(String tarifa) {
         fotografiaAutorizada();
-        var proposta = argumentos("agenda-fixture").putNull("tarifa");
+        var proposta = argumentos("agenda-fixture").put("tarifa", tarifa);
+        var pedido = tarifa == null ? "Simule com tarifa desconhecida" : "Simule com tarifa zero";
         var resultado = json.readTree(jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
-                .executar("Simule com tarifa desconhecida", URI.create(recurso), token, identidade.tls, premissas -> {
+                .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
                     verifyNoInteractions(rde);
                     assertThat(json.readTree(premissas)).isEqualTo(proposta);
                     return true;
@@ -168,9 +174,15 @@ class TransporteMcpHttpTests {
         assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
         assertThat(resultado.path("desconto").path("taxaDescontoMensal").asString())
                 .isEqualTo("0.020000000000000000000000000001");
-        assertThat(resultado.path("custos").has("valorLiquidoEstimado")).isFalse();
-        assertThat(resultado.path("custos").path("motivosSemLiquido").path(0).asString())
-                .isEqualTo("TARIFA_DESCONHECIDA");
+        var custos = resultado.path("custos");
+        if (tarifa == null) {
+            assertThat(custos.has("valorLiquidoEstimado")).isFalse();
+            assertThat(custos.path("motivosSemLiquido").path(0).asString()).isEqualTo("TARIFA_DESCONHECIDA");
+        } else {
+            assertThat(custos.path("tarifa").asString()).isEqualTo("0.00");
+            assertThat(custos.path("valorLiquidoEstimado").asString())
+                    .isEqualTo(custos.path("valorAposIofAntesDeTarifa").asString());
+        }
         verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
         verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
     }
@@ -188,6 +200,16 @@ class TransporteMcpHttpTests {
         assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
                 .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
                     throw new AssertionError("Não deve pedir confirmação com premissas ausentes.");
+                })).hasMessage("ARGUMENTOS_INVALIDOS");
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void rejeitaTextoNullComoTarifaAntesDaConfirmacao() {
+        var proposta = argumentos("agenda-fixture").put("tarifa", "null");
+        assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
+                .executar("Simule com tarifa desconhecida", URI.create(recurso), token, identidade.tls, premissas -> {
+                    throw new AssertionError("A tarifa inválida chegou à confirmação.");
                 })).hasMessage("ARGUMENTOS_INVALIDOS");
         verifyNoInteractions(rde);
     }
@@ -273,9 +295,10 @@ class TransporteMcpHttpTests {
         }
     }
 
-    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @Tag("modelo-real")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void executaDemonstracaoComOllamaLocal(boolean tarifaConhecida) {
         fotografiaAutorizada();
         var pedido = "Quero simular o desconto da duplicata de IUD " + IUD

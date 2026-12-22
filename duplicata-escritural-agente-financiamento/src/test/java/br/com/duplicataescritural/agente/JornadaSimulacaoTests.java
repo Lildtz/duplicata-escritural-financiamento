@@ -150,6 +150,29 @@ class JornadaSimulacaoTests {
     }
 
     @Test
+    void retomadaCanceladaPreservaUltimasPremissasConfirmadas() {
+        descobertaEm(0, SCHEMA_RETOMADA);
+        when(modelo.call(any(Prompt.class))).thenReturn(
+                respostaComArgumentos(CENARIO, 1),
+                respostaComArgumentos(CENARIO.replace("0.02", "0.03"), 1),
+                respostaComArgumentos(CENARIO.replace("0.02", "0.04"), 1));
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+
+        var saida = executarSessao("primeiro\nSIM\n:retomar use taxa de 3%\nNÃO\n:retomar use taxa de 4%\nSIM\n");
+
+        assertThat(saida.resultados().lines()).hasSize(2);
+        assertThat(saida.mensagens()).contains("CANCELADA");
+        var prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(modelo, times(3)).call(prompts.capture());
+        assertThat(prompts.getAllValues().getLast().getUserMessage().getText())
+                .contains("\"taxaDescontoMensal\":\"0.02\"").doesNotContain("\"taxaDescontoMensal\":\"0.03\"");
+        var enviados = ArgumentCaptor.<Map<String, Object>>captor();
+        verify(sessao, times(2)).simular(enviados.capture(), any());
+        assertThat(enviados.getAllValues()).extracting(mapa -> mapa.get("taxaDescontoMensal"))
+                .containsExactly("0.02", "0.04");
+    }
+
+    @Test
     void sessaoExecutaTurnosIndependentesEPermiteLimparPremissas() {
         prepararSessao();
         when(sessao.simular(any(), any())).thenReturn(respostaSemItens());

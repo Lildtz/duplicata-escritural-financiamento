@@ -1502,6 +1502,12 @@ A proposta para as páginas **Home**, **Arquitetura**, **Capacidades e contratos
 
 ---
 
+## AI Evals
+
+O [ADR 0018](adr/0018-ai-evals-reproduziveis.md) foi aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. A validação offline aprovou 95 testes (43 do agente, 19 de configuração MCP e 33 de transporte HTTPS). Os relatórios JUnit confirmaram a exclusão da demonstração real com seletor OpenAI, credencial fictícia e opção de demonstração habilitada no ambiente de CI simulado. Os incrementos de RAG e orçamentos e de aceite operacional optativo permanecem planejados. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação.
+
+---
+
 ## Critérios de conclusão
 
 Esta é a Definition of Done das entregas. Aplique os critérios pertinentes ao risco e ao escopo e registre a evidência na revisão da entrega. Uma divergência documental relevante impede marcar a entrega como concluída.

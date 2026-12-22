@@ -35,6 +35,13 @@ Exceções devem ser justificadas pelo risco ou pela necessidade técnica.
 - Proteja dados financeiros, pessoais e credenciais em logs, métricas, traces, erros e fixtures. Use dados fictícios e credenciais de teste no ambiente local. Prefira contexto operacional suficiente para diagnóstico e etiquetas de baixa cardinalidade. Mantenha restritos os endpoints administrativos e de monitoramento conforme seus perfis.
 - Preserve a separação entre simulação e ambiente real. A Signatária é B3-like porque usa contratos públicos como referência. Diferencie regra oficial, simplificação do projeto e hipótese arquitetural. Valide alegações e contratos regulatórios nas fontes públicas oficiais. Evite inferir APIs, campos, regras ou topologia de mercado e nunca presuma acesso a ambientes reais da B3 ou de outros participantes.
 
+### Minimização de custos com APIs de IA
+
+- Use modelos simulados nas verificações determinísticas e priorize Ollama local nos ensaios com modelos reais. Mantenha a CI independente de provedores reais, inclusive quando o ambiente contiver credenciais ou opções de demonstração.
+- Use OpenAI somente mediante autorização explícita para o experimento e exclusivamente com dados fictícios. Selecione o modelo mais econômico que satisfaça os critérios de aceite.
+- Antes de executar, estime o custo e fixe limites de chamadas e de tokens de entrada e saída. Em serviços faturáveis, fixe também o teto monetário e encerre antes de uma chamada que possa exceder o saldo. Reutilize evidências compatíveis e evite chamadas redundantes.
+- Proíba fallback automático para provedores faturáveis. Mantenha credenciais exclusivamente em configuração externa, fora do código, Git, datasets, logs e relatórios. [ADR 0018](docs/adr/0018-ai-evals-reproduziveis.md)
+
 ## Fronteiras arquiteturais e fontes de verdade
 
 ### Aderência aos contratos externos

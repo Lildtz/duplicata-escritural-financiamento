@@ -95,18 +95,18 @@ própria, com MCP stdio e ambiente mínimo.
 | Configuração externa | Comportamento |
 | --- | --- |
 | `AGENTE_LLM_PROVEDOR` ausente ou igual a `ollama` | Inferência local. Inicie o Ollama com `OLLAMA_NO_CLOUD=1` e `OLLAMA_HOST=127.0.0.1:11434`. Disponibilize previamente `qwen2.5:1.5b` e confira a RAM livre. A CLI usa CPU e descarrega o modelo após a resposta. |
-| `AGENTE_LLM_PROVEDOR=openai` | Inferência externa no piloto com dados fictícios. Forneça `AGENTE_LLM_OPENAI_MODELO` com um modelo compatível com Chat Completions, chamadas de ferramenta e `max_completion_tokens`. Forneça `OPENAI_API_KEY` no ambiente do processo. |
+| `AGENTE_LLM_PROVEDOR=openai` | Ensaio optativo via Responses API. Após autorização explícita para o ensaio, configure no processo `AGENTE_LLM_OPENAI_AUTORIZADO=1`, `AGENTE_LLM_OPENAI_MODELO=gpt-6-luna` e a credencial externa `OPENAI_API_KEY`. Use exclusivamente dados fictícios. |
 
 A chave OpenAI por si só é inerte. Seletor vazio ou desconhecido e configuração incompleta de OpenAI encerram a CLI na inicialização. Falhas do provedor encerram a jornada sem reenvio ou troca automática.
 
-A CLI avisa sobre o envio externo e a possibilidade de cobrança antes de receber o pedido. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. OpenAI recebe o pedido, as instruções e a definição da ferramenta. Em um turno de retomada, recebe também as premissas fictícias retidas, conforme o aviso exibido ao iniciar a sessão. A chave OpenAI é restrita ao transporte de inferência e o Bearer ao MCP. O adapter solicita `store=false`. A OpenAI pode manter conteúdo em logs de monitoramento de abuso. [Controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data)
+O adapter envia o pedido, as instruções, a definição da ferramenta e as premissas fictícias da retomada na contagem gratuita e na geração. A geração usa `store=false` e depende da reserva monetária e do prazo restante. A chave OpenAI é restrita aos dois POSTs e o Bearer ao MCP. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. O contrato foi validado com HTTP simulado. [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
 
 ## Verificação
 
 - Os contratos HTTP simulados dos dois provedores verificam o schema, o modelo, o limite de tokens, a leitura de `tool_calls` e a ausência de reenvio. Os testes também verificam seleção, credenciais fictícias, proteção dos logs e ausência de fallback. Execute `./gradlew :duplicata-escritural-agente-financiamento:test`.
 - A regressão da jornada usa modelo, sessão MCP e relógio simulados para verificar o orçamento compartilhado, o cancelamento e a confirmação. Execute `./gradlew :duplicata-escritural-agente-financiamento:test --tests '*JornadaSimulacaoTests'`.
 - A integração HTTPS usa o endpoint real do Banco DUP, chaves efêmeras e `GatewayRde` simulado. Por padrão, o modelo também é simulado. Execute `./gradlew :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests' --tests '*ConfiguracaoMcpTests'`.
-- A demonstração com LLM real reutiliza essa integração HTTPS com `GatewayRde` simulado, para tarifa conhecida e desconhecida. O aceite está pendente por limitação de RAM. Quando houver memória disponível para o modelo e a fixture, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal'`.
+- O ensaio com Ollama usa essa integração HTTPS e `GatewayRde` simulado. Em estação preparada conforme o ADR 0018, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew --offline :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal' --rerun` fora da CI. Consulte as medições por caso no relatório JUnit. A CI exclui a tag `modelo-real` mesmo com a opção de demonstração. [Roteiro e limites](adr/0018-ai-evals-reproduziveis.md#roteiro-optativo-do-incremento-3)
 
 A validação vertical completa inclui a Signatária real da fixture e a fronteira RDE. As evidências desse fluxo constam no [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical).
 ## Consulta regulatória

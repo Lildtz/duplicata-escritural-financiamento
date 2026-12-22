@@ -6,11 +6,14 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.IntFunction;
+import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 import com.openai.errors.OpenAIIoException;
 import com.sun.net.httpserver.Headers;
@@ -20,42 +23,45 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.env.MockEnvironment;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(OutputCaptureExtension.class)
 class OpenAiContratoTests {
     private static final String CHAVE = "chave-ficticia-openai";
     private static final String TOKEN_MCP = "token-ficticio-mcp";
-    private static final String MODELO = "modelo-fixture";
+    private static final String MODELO = OrcamentoOpenAi.MODELO;
     private static final String PEDIDO = "Pedido fictício com tarifa desconhecida.";
-    private static final String TOOL = "simular_desconto_duplicatas";
+    private static final String INSTRUCOES = "Instruções fictícias da jornada.";
+    private static final String TOOL = RetomadaContratoFixture.TOOL;
+    private static final String CONTAGEM = "/v1/responses/input_tokens";
+    private static final String GERACAO = "/v1/responses";
     private static final String ARGUMENTOS = """
             {"iuds":["00000000000000000001"],"taxaDescontoMensal":"0.02","tarifa":null}
             """;
     private static final String SCHEMA = """
             {"type":"object","additionalProperties":false,"required":["iuds","taxaDescontoMensal","tarifa"],
              "properties":{"iuds":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[0-9]{20}$"}},
-                           "taxaDescontoMensal":{"type":"string"},
-                           "tarifa":{"type":["string","null"]}}}
+                           "taxaDescontoMensal":{"type":"string"},"tarifa":{"type":["string","null"]}}}
             """;
-    private static final String ENVELOPE = """
-            {"id":"chatcmpl-fixture","object":"chat.completion","created":1,"model":"modelo-fixture","choices":%s}
-            """;
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final JsonMapper JSON = new JsonMapper();
 
     private final ConcurrentLinkedQueue<Requisicao> requisicoes = new ConcurrentLinkedQueue<>();
     private final CountDownLatch finalizarTimeout = new CountDownLatch(1);
@@ -74,152 +80,280 @@ class OpenAiContratoTests {
     }
 
     @Test
-    void enviaSomenteCredencialOpenAiEContratoDeInterpretacao(CapturedOutput console) {
-        var resposta = ENVELOPE.formatted("""
-                [{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[
-                {"id":"call_1","type":"function","function":{"name":"%s","arguments":%s}}]}}]
-                """.formatted(TOOL, JSON.writeValueAsString(ARGUMENTOS)));
-        responder(200, resposta);
+    void contaEGeraComMesmaEntradaEComCredencialIsolada(CapturedOutput console) {
+        responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));
+        var resultado = selecionar(Duration.ofSeconds(5)).call(prompt());
 
-        var modelo = selecionar(Duration.ofSeconds(5));
-        assertThat(console.getErr()).contains("Use apenas dados fictícios", "antes da confirmação MCP", "faturada");
-        var resultado = modelo.call(prompt());
-
-        assertThat(requisicoes).singleElement().satisfies(requisicao -> {
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+        assertThat(requisicoes).allSatisfy(requisicao -> {
             assertThat(requisicao.metodo()).isEqualTo("POST");
-            assertThat(requisicao.caminho()).isEqualTo("/v1/chat/completions");
             assertThat(requisicao.headers().get("Authorization")).containsExactly("Bearer " + CHAVE);
             assertThat(requisicao.headers().values()).flatExtracting(valores -> valores).doesNotContain(TOKEN_MCP);
             assertThat(requisicao.corpo()).doesNotContain(CHAVE, TOKEN_MCP);
-            var corpo = JSON.readTree(requisicao.corpo());
-            assertThat(corpo.path("model").asString()).isEqualTo(MODELO);
-            assertThat(corpo.path("max_completion_tokens").asInt()).isEqualTo(1024);
-            assertThat(corpo.has("max_tokens")).isFalse();
-            assertThat(corpo.path("store").isBoolean()).isTrue();
-            assertThat(corpo.path("store").asBoolean()).isFalse();
-            assertThat(corpo.path("parallel_tool_calls").isBoolean()).isTrue();
-            assertThat(corpo.path("parallel_tool_calls").asBoolean()).isFalse();
-            assertThat(corpo.path("messages").get(0).path("content").asString()).isEqualTo(PEDIDO);
-            assertThat(corpo.path("tools").size()).isEqualTo(1);
-            var funcao = corpo.path("tools").get(0).path("function");
-            assertThat(funcao.path("name").asString()).isEqualTo(TOOL);
-            assertThat(funcao.path("parameters")).isEqualTo(JSON.readTree(SCHEMA));
         });
+        var pedidos = requisicoes.stream().map(req -> (ObjectNode) JSON.readTree(req.corpo())).toList();
+        var contagem = pedidos.getFirst();
+        var geracao = pedidos.getLast();
+        assertThat(geracao.remove("max_output_tokens").asInt()).isEqualTo(1024);
+        assertThat(geracao.remove("service_tier").asString()).isEqualTo("default");
+        assertThat(geracao.remove("store").asBoolean()).isFalse();
+        assertThat(geracao.remove("prompt_cache_options").path("ttl").asString()).isEqualTo("30m");
+        assertThat(geracao).isEqualTo(contagem);
+        assertThat(contagem.path("model").asString()).isEqualTo(MODELO);
+        assertThat(contagem.path("input").asString()).isEqualTo(PEDIDO);
+        assertThat(contagem.path("instructions").asString()).isEqualTo(INSTRUCOES);
+        assertThat(contagem.path("reasoning").path("effort").asString()).isEqualTo("none");
+        assertThat(contagem.path("tool_choice").asString()).isEqualTo("auto");
+        assertThat(contagem.has("truncation")).isFalse();
+        assertThat(contagem.path("parallel_tool_calls").isBoolean()).isTrue();
+        assertThat(contagem.path("parallel_tool_calls").asBoolean()).isFalse();
+        assertThat(contagem.path("tools").size()).isEqualTo(1);
+        var funcao = contagem.path("tools").get(0);
+        assertThat(funcao.path("name").asString()).isEqualTo(TOOL);
+        assertThat(funcao.path("type").asString()).isEqualTo("function");
+        assertThat(funcao.path("strict").asBoolean()).isFalse();
+        assertThat(funcao.path("parameters")).isEqualTo(JSON.readTree(SCHEMA));
         assertThat(resultado.getResult().getOutput().getToolCalls()).singleElement().satisfies(chamada -> {
             assertThat(chamada.name()).isEqualTo(TOOL);
             assertThat(JSON.readTree(chamada.arguments())).isEqualTo(JSON.readTree(ARGUMENTOS));
         });
+        assertThat(resultado.getMetadata().getUsage().getPromptTokens()).isEqualTo(28);
+        assertThat(console.getErr()).contains("Use apenas dados fictícios", "antes da confirmação MCP", "faturada");
         assertThat(console.getAll()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, "00000000000000000001");
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {302, 307, 429, 503})
-    void falhaHttpSemSeguirRedirectReenviarOuUsarOllama(int status, CapturedOutput console) {
-        responder(status, """
-                {"error":{"message":"detalhe-remoto-ficticio","type":"fixture"}}
-                """);
-
-        assertThatThrownBy(() -> selecionar(Duration.ofSeconds(5)).call(prompt()))
-                .isInstanceOf(RuntimeException.class);
-        assertThat(requisicoes).hasSize(1);
+    @CsvSource({"contagem,302", "contagem,307", "contagem,429", "contagem,503",
+            "geração,302", "geração,307", "geração,429", "geração,503"})
+    void falhaHttpSemSeguirRedirectReenviarOuUsarOllama(String fase, int status, CapturedOutput console) {
+        boolean falhaContagem = "contagem".equals(fase);
+        responder(req -> req.contagem() && !falhaContagem ? contagem(28)
+                : new Resposta(status, """
+                        {"error":{"message":"detalhe-remoto-ficticio","type":"fixture"}}
+                        """));
+        var modelo = selecionar(Duration.ofSeconds(5));
+        assertThatThrownBy(() -> modelo.call(prompt())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactlyElementsOf(falhaContagem ? List.of(CONTAGEM) : List.of(CONTAGEM, GERACAO));
         assertThat(console.getAll()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, "detalhe-remoto-ficticio");
     }
 
     @Test
-    void enviaSomentePremissasPermitidasNaRetomadaEAplicaLimiteReportado(CapturedOutput console) {
-        responder(200, numero -> """
-                {"id":"chatcmpl-fixture","object":"chat.completion","created":1,"model":"modelo-fixture",
-                 "usage":{"prompt_tokens":%d,"completion_tokens":10,"total_tokens":%d},
-                 "choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,
-                  "tool_calls":[{"id":"call_1","type":"function","function":{"name":"%s","arguments":%s}}]}}]}
-                """.formatted(numero == 1 ? 28 : 3073, numero == 1 ? 38 : 3083, TOOL,
-                JSON.writeValueAsString(RetomadaContratoFixture.ARGUMENTOS)));
-        try (var contexto = new SpringApplicationBuilder(AgenteFinanciamento.class).web(WebApplicationType.NONE)
-                .properties("spring.config.name=agente-financiamento")
-                .run("--logging.level.org.springframework.ai.openai=DEBUG")) {
-            RetomadaContratoFixture.executar(selecionar(Duration.ofSeconds(5)));
-        }
-        assertThat(requisicoes).hasSize(2).allSatisfy(requisicao -> {
-            assertThat(requisicao.headers().get("Authorization")).containsExactly("Bearer " + CHAVE);
-            assertThat(requisicao.corpo()).doesNotContain(TOKEN_MCP, CHAVE);
-            var corpo = JSON.readTree(requisicao.corpo());
-            assertThat(corpo.path("store").asBoolean()).isFalse();
-            assertThat(corpo.path("max_completion_tokens").asInt()).isEqualTo(1024);
-        });
-        var corpos = requisicoes.stream().map(requisicao -> JSON.readTree(requisicao.corpo())).toList();
-        RetomadaContratoFixture.verificarContexto(corpos.getFirst(), corpos.getLast());
+    void enviaSomentePremissasPermitidasNaRetomadaEAplicaLimiteAntesDeGerar(CapturedOutput console) {
+        var contagens = new AtomicInteger();
+        responder(req -> req.contagem() ? contagem(contagens.incrementAndGet() == 1 ? 28 : 3073)
+                : ok(proposta(28, RetomadaContratoFixture.ARGUMENTOS)));
+        RetomadaContratoFixture.executar(selecionar(Duration.ofSeconds(5)), "FALHA_MODELO_RETOMADA");
+
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM);
+        var corpos = requisicoes.stream().map(req -> JSON.readTree(req.corpo())).toList();
+        RetomadaContratoFixture.verificarContextoResponses(corpos.getFirst(), corpos.getLast());
         assertThat(console.getAll()).doesNotContain(CHAVE, TOKEN_MCP, RetomadaContratoFixture.INICIAL,
                 "agenda-isolada", "00000000000000000001", "nota-descartada", "fotografia-descartada");
     }
 
-    @Test
-    void encerraNoTimeoutSemReenviarOuUsarOllama() {
-        servidor.createContext("/", troca -> {
-            try (troca) {
-                requisicoes.add(new Requisicao(troca.getRequestMethod(), troca.getRequestURI().getPath(),
-                        troca.getRequestHeaders(), ""));
-                try {
-                    finalizarTimeout.await(5, TimeUnit.SECONDS);
-                } catch (InterruptedException interrupcao) {
-                    Thread.currentThread().interrupt();
-                }
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void encerraNoTimeoutSemReenviarOuUsarOllama(boolean duranteGeracao) {
+        responder(req -> {
+            if (req.contagem() && duranteGeracao) {
+                return contagem(28);
             }
+            try {
+                finalizarTimeout.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupcao) {
+                Thread.currentThread().interrupt();
+            }
+            return new Resposta(503, "{}");
         });
-
-        assertThatThrownBy(() -> selecionar(Duration.ofMillis(500)).call(prompt()))
-                .isInstanceOf(OpenAIIoException.class)
+        var modelo = selecionar(Duration.ofMillis(500));
+        assertThatThrownBy(() -> modelo.call(prompt())).isInstanceOf(OpenAIIoException.class)
                 .hasCauseInstanceOf(InterruptedIOException.class);
-        assertThat(requisicoes).hasSize(1);
+        assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactlyElementsOf(duranteGeracao ? List.of(CONTAGEM, GERACAO) : List.of(CONTAGEM));
     }
 
     @Test
-    void omitePromptEConteudoRemotoComDebugNoPacote(CapturedOutput console) {
-        responder(200, ENVELOPE.formatted("[]"));
-        try (var contexto = new SpringApplicationBuilder(AgenteFinanciamento.class).web(WebApplicationType.NONE)
-                .properties("spring.config.name=agente-financiamento")
-                .run("--logging.level.org.springframework.ai.openai=DEBUG")) {
-            assertThat(selecionar(Duration.ofSeconds(5)).call(prompt()).getResults()).isEmpty();
+    void naoGeraSeAContagemConsumirOPrazoRestanteDaJornada() {
+        var restante = new AtomicLong(TimeUnit.SECONDS.toNanos(5));
+        responder(req -> {
+            restante.set(0);
+            return contagem(28);
+        });
+        var modelo = selecionar(Duration.ofSeconds(5));
+        assertThatThrownBy(() -> modelo.call(prompt(PEDIDO, restante::get))).hasMessageContaining("Prazo");
+        assertThat(caminhos()).containsExactly(CONTAGEM);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"object\":\"response.input_tokens\",\"input_tokens\":\"28\"}",
+            "{\"object\":\"response.input_tokens\",\"input_tokens\":1.5}",
+            "{\"object\":\"response.input_tokens\",\"input_tokens\":4000,\"input_tokens\":28}",
+            "{\"object\":\"response.input_tokens\",\"input_tokens\":0}",
+            "{\"object\":\"response.input_tokens\",\"input_tokens\":3073}"})
+    void contagemInconclusivaOuAcimaDoLimiteImpedeGeracao(String corpo) {
+        responder(req -> new Resposta(200, corpo));
+        var modelo = selecionar(Duration.ofSeconds(5));
+        assertThatThrownBy(() -> modelo.call(prompt())).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactly(CONTAGEM);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ausente", "entrada", "saida", "custo", "modelo"})
+    void protegeSaldoEPerfilAntesDaGeracao(String limite) {
+        var orcamento = switch (limite) {
+            case "ausente" -> null;
+            case "entrada" -> new OrcamentoOpenAi(4, 3071, 4096, 4_000_000);
+            case "saida" -> new OrcamentoOpenAi(4, 12288, 1023, 4_000_000);
+            case "custo" -> new OrcamentoOpenAi(4, 12288, 4096, 895_999);
+            default -> new OrcamentoOpenAi();
+        };
+        String nome = "modelo".equals(limite) ? "outro-modelo" : MODELO;
+        responder(req -> contagem(3072));
+        assertThatThrownBy(() -> ConfiguracaoOpenAi.modeloSimulado(nome, CHAVE, servidor.getAddress().getPort(),
+                Duration.ofSeconds(5), orcamento).call(prompt())).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactlyElementsOf(List.of("entrada", "custo").contains(limite)
+                ? List.of(CONTAGEM) : List.of());
+    }
+
+    @Test
+    void reservaQuatroParesDeTentativasERecusaRepeticaoAntesDaContagem() {
+        responder(req -> req.contagem() ? contagem(3072) : ok(envelope(3072)));
+        var modelo = selecionar(Duration.ofSeconds(5));
+        modelo.call(prompt());
+        assertThatThrownBy(() -> modelo.call(prompt())).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+        for (int numero = 2; numero <= 4; numero++) {
+            modelo.call(prompt("Caso fictício " + numero));
         }
-        assertThat(requisicoes).hasSize(1);
-        assertThat(console.getAll()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, "No choices returned for prompt");
+        assertThatThrownBy(() -> modelo.call(prompt("Caso fictício 5"))).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM, GERACAO, CONTAGEM, GERACAO, CONTAGEM, GERACAO);
     }
 
-    private void responder(int status, String resposta) {
-        responder(status, numero -> resposta);
+    @Test
+    void naoLiberaSaldoPelaSaidaMenorQueAReserva() {
+        responder(req -> req.contagem() ? contagem(3072) : ok(envelope(3072)));
+        var modelo = ConfiguracaoOpenAi.modeloSimulado(MODELO, CHAVE, servidor.getAddress().getPort(),
+                Duration.ofSeconds(5), new OrcamentoOpenAi(4, 12288, 4096, 1_791_999));
+        modelo.call(prompt());
+        assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM);
     }
 
-    private void responder(int status, IntFunction<String> resposta) {
-        var numero = new AtomicInteger();
+    @Test
+    void propostaValidaSemConfirmacaoNaoExecutaFerramenta() {
+        responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));
+        var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
+        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
+        var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)));
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, premissas -> {
+            assertThat(JSON.readTree(premissas)).isEqualTo(JSON.readTree(ARGUMENTOS));
+            return false;
+        })).hasMessage("CANCELADA");
+        verify(sessao).descobrir();
+        verifyNoMoreInteractions(sessao);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"priority", "sem-uso", "entrada-divergente", "saida-excedida", "uso-fracionario", "modelo-divergente",
+            "incompleta", "proposta-incompleta", "propostas-multiplas"})
+    void respostaIncompletaOuDivergenteImpedeConfirmacaoEFerramenta(String caso) {
+        var corpo = proposta(28, ARGUMENTOS);
+        var uso = (ObjectNode) corpo.path("usage");
+        switch (caso) {
+            case "priority" -> corpo.put("service_tier", caso);
+            case "sem-uso" -> corpo.remove("usage");
+            case "entrada-divergente" -> uso.put("input_tokens", 27).put("total_tokens", 37);
+            case "saida-excedida" -> uso.put("output_tokens", 1025);
+            case "uso-fracionario" -> uso.put("output_tokens", 10.5);
+            case "modelo-divergente" -> corpo.put("model", "outro-modelo");
+            case "incompleta" -> corpo.put("status", "incomplete");
+            case "proposta-incompleta" -> ((ObjectNode) corpo.path("output").get(0)).put("status", "incomplete");
+            default -> corpo.withArray("output").add(corpo.path("output").get(0));
+        }
+        responder(req -> req.contagem() ? contagem(28) : ok(corpo));
+        var modelo = selecionar(Duration.ofSeconds(5));
+        var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
+        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
+        var jornada = new JornadaSimulacao(modelo);
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, proposta -> {
+            throw new AssertionError("Resposta inválida chegou à confirmação.");
+        })).hasMessage("FALHA_MODELO");
+        verify(sessao).descobrir();
+        verifyNoMoreInteractions(sessao);
+        assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+    }
+
+    private void responder(Function<Requisicao, Resposta> resposta) {
         servidor.createContext("/", troca -> {
             try (troca) {
-                requisicoes.add(new Requisicao(troca.getRequestMethod(), troca.getRequestURI().getPath(),
-                        troca.getRequestHeaders(),
-                        new String(troca.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var requisicao = new Requisicao(troca.getRequestMethod(), troca.getRequestURI().getPath(),
+                        troca.getRequestHeaders(), new String(troca.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                requisicoes.add(requisicao);
+                var resultado = resposta.apply(requisicao);
                 troca.getResponseHeaders().set("Content-Type", "application/json");
                 troca.getResponseHeaders().set("Retry-After", "0");
                 troca.getResponseHeaders().set("Location", "/outro-recurso");
-                var corpo = resposta.apply(numero.incrementAndGet()).getBytes(StandardCharsets.UTF_8);
-                troca.sendResponseHeaders(status, corpo.length);
+                var corpo = resultado.corpo().getBytes(StandardCharsets.UTF_8);
+                troca.sendResponseHeaders(resultado.status(), corpo.length);
                 troca.getResponseBody().write(corpo);
             }
         });
     }
 
+    private List<String> caminhos() {
+        return requisicoes.stream().map(Requisicao::caminho).toList();
+    }
+
     private ChatModel selecionar(Duration timeout) {
         var ambiente = new MockEnvironment().withProperty("AGENTE_LLM_PROVEDOR", "openai")
                 .withProperty("AGENTE_LLM_OPENAI_MODELO", MODELO).withProperty("OPENAI_API_KEY", CHAVE)
-                .withProperty("AGENTE_MCP_ACCESS_TOKEN", TOKEN_MCP);
+                .withProperty("AGENTE_LLM_OPENAI_AUTORIZADO", "1").withProperty("AGENTE_MCP_ACCESS_TOKEN", TOKEN_MCP);
         return AgenteFinanciamento.selecionarModelo(ambiente, () -> {
             throw new AssertionError("A seleção de OpenAI não pode construir Ollama.");
-        }, (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, "http://127.0.0.1:" + servidor.getAddress().getPort()
-                + "/v1", timeout));
+        }, (nome, chave) -> ConfiguracaoOpenAi.modeloSimulado(nome, chave, servidor.getAddress().getPort(),
+                timeout, new OrcamentoOpenAi()));
+    }
+
+    private static Resposta contagem(int tokens) {
+        return new Resposta(200, """
+                {"object":"response.input_tokens","input_tokens":%d}
+                """.formatted(tokens));
+    }
+
+    private static Resposta ok(JsonNode corpo) {
+        return new Resposta(200, corpo.toString());
+    }
+
+    private static ObjectNode envelope(int entrada) {
+        return (ObjectNode) JSON.readTree("""
+                {"id":"resp-fixture","object":"response","model":"gpt-6-luna","service_tier":"default",
+                 "status":"completed","usage":{"input_tokens":%d,"output_tokens":10,"total_tokens":%d},"output":[]}
+                """.formatted(entrada, entrada + 10));
+    }
+
+    private static ObjectNode proposta(int entrada, String argumentos) {
+        var resposta = envelope(entrada);
+        resposta.withArray("output").addObject().put("type", "function_call").put("id", "fc_fixture")
+                .put("call_id", "call_fixture").put("name", TOOL).put("arguments", argumentos).put("status", "completed");
+        return resposta;
     }
 
     private static Prompt prompt() {
+        return prompt(PEDIDO);
+    }
+
+    private static Prompt prompt(String pedido) {
+        return prompt(pedido, () -> TimeUnit.SECONDS.toNanos(30));
+    }
+
+    private static Prompt prompt(String pedido, LongSupplier restante) {
         var descricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
-                return ToolDefinition.builder().name(TOOL).description("Simula desconto.").inputSchema(SCHEMA).build();
+                return definicao();
             }
 
             @Override
@@ -227,9 +361,20 @@ class OpenAiContratoTests {
                 throw new AssertionError("A ferramenta exige confirmação local.");
             }
         };
-        return new Prompt(PEDIDO, ToolCallingChatOptions.builder()
-                .toolCallbacks(List.of(descricao)).maxTokens(1024).build());
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(List.of(descricao)).maxTokens(1024)
+                .toolContext(JornadaSimulacao.PRAZO_INTERPRETACAO, restante).build();
+        return new Prompt(List.of(new SystemMessage(INSTRUCOES), new UserMessage(pedido)), opcoes);
     }
 
-    private record Requisicao(String metodo, String caminho, Headers headers, String corpo) { }
+    private static ToolDefinition definicao() {
+        return ToolDefinition.builder().name(TOOL).description("Simula desconto.").inputSchema(SCHEMA).build();
+    }
+
+    private record Requisicao(String metodo, String caminho, Headers headers, String corpo) {
+        boolean contagem() {
+            return CONTAGEM.equals(caminho);
+        }
+    }
+
+    private record Resposta(int status, String corpo) { }
 }

@@ -2,6 +2,7 @@ package br.com.duplicataescritural.financiamento.mcp;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,10 +13,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -28,16 +32,22 @@ import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import com.nimbusds.jose.JOSEException;
+import com.sun.management.OperatingSystemMXBean;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -155,12 +165,15 @@ class TransporteMcpHttpTests {
         reset(rde);
     }
 
-    @Test
-    void executaUmaSimulacaoSomenteDepoisDaConfirmacao() {
+    @ParameterizedTest(name = "tarifa {0}")
+    @NullSource
+    @ValueSource(strings = "0.00")
+    void executaUmaSimulacaoSomenteDepoisDaConfirmacao(String tarifa) {
         fotografiaAutorizada();
-        var proposta = argumentos("agenda-fixture").putNull("tarifa");
+        var proposta = argumentos("agenda-fixture").put("tarifa", tarifa);
+        var pedido = tarifa == null ? "Simule com tarifa desconhecida" : "Simule com tarifa zero";
         var resultado = json.readTree(jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
-                .executar("Simule com tarifa desconhecida", URI.create(recurso), token, identidade.tls, premissas -> {
+                .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
                     verifyNoInteractions(rde);
                     assertThat(json.readTree(premissas)).isEqualTo(proposta);
                     return true;
@@ -168,9 +181,15 @@ class TransporteMcpHttpTests {
         assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
         assertThat(resultado.path("desconto").path("taxaDescontoMensal").asString())
                 .isEqualTo("0.020000000000000000000000000001");
-        assertThat(resultado.path("custos").has("valorLiquidoEstimado")).isFalse();
-        assertThat(resultado.path("custos").path("motivosSemLiquido").path(0).asString())
-                .isEqualTo("TARIFA_DESCONHECIDA");
+        var custos = resultado.path("custos");
+        if (tarifa == null) {
+            assertThat(custos.has("valorLiquidoEstimado")).isFalse();
+            assertThat(custos.path("motivosSemLiquido").path(0).asString()).isEqualTo("TARIFA_DESCONHECIDA");
+        } else {
+            assertThat(custos.path("tarifa").asString()).isEqualTo("0.00");
+            assertThat(custos.path("valorLiquidoEstimado").asString())
+                    .isEqualTo(custos.path("valorAposIofAntesDeTarifa").asString());
+        }
         verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
         verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
     }
@@ -188,6 +207,16 @@ class TransporteMcpHttpTests {
         assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
                 .executar("Simule", URI.create(recurso), token, identidade.tls, premissas -> {
                     throw new AssertionError("Não deve pedir confirmação com premissas ausentes.");
+                })).hasMessage("ARGUMENTOS_INVALIDOS");
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void rejeitaTextoNullComoTarifaAntesDaConfirmacao() {
+        var proposta = argumentos("agenda-fixture").put("tarifa", "null");
+        assertThatThrownBy(() -> jornadaComProposta("simular_desconto_duplicatas", proposta.toString())
+                .executar("Simule com tarifa desconhecida", URI.create(recurso), token, identidade.tls, premissas -> {
+                    throw new AssertionError("A tarifa inválida chegou à confirmação.");
                 })).hasMessage("ARGUMENTOS_INVALIDOS");
         verifyNoInteractions(rde);
     }
@@ -273,44 +302,184 @@ class TransporteMcpHttpTests {
         }
     }
 
-    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void executaDemonstracaoComOllamaLocal(boolean tarifaConhecida) {
+    @Tag("modelo-real")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
+    @Test
+    @Timeout(value = 7, unit = TimeUnit.MINUTES)
+    void executaDemonstracaoComOllamaLocal() {
+        assertThat(System.getenv("OLLAMA_NO_CLOUD")).isEqualTo("1");
+        assertThat(System.getenv("OLLAMA_HOST")).isEqualTo("127.0.0.1:11434");
+        var memoria = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+        var ollama = ConfiguracaoOllama.modeloLocal();
+        var inferencias = new AtomicInteger();
+        executaRoteiroOperacional(prompt -> {
+            int numero = inferencias.incrementAndGet();
+            long livreAntes = memoria.getFreeMemorySize() / (1024 * 1024);
+            assertThat(livreAntes).isGreaterThanOrEqualTo(2048);
+            long inicio = System.nanoTime();
+            var resposta = ollama.call(prompt);
+            long livreDepois = memoria.getFreeMemorySize() / (1024 * 1024);
+            var uso = resposta.getMetadata().getUsage();
+            System.out.printf("FIN-%d ms=%d RAM_MiB=%d/%d entrada=%s saida=%s%n", numero,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio), livreAntes, livreDepois,
+                    uso.getPromptTokens(), uso.getCompletionTokens());
+            assertThat(livreDepois).isGreaterThanOrEqualTo(512);
+            return resposta;
+        }, 5);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "completo")
+    @Test
+    @Timeout(value = 4, unit = TimeUnit.MINUTES)
+    void executaDemonstracaoComOpenAi() {
+        executaRoteiroComOpenAi(4);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "abstencao")
+    @Test
+    @Timeout(value = 2, unit = TimeUnit.MINUTES)
+    void executaEnsaioAbstencaoComOpenAi() {
+        executaRoteiroComOpenAi(2);
+    }
+
+    private void executaRoteiroComOpenAi(int limiteInferencias) {
+        var openAi = SessaoAgenteFixture.modeloOpenAiAutorizado();
+        var inferencias = new AtomicInteger();
+        executaRoteiroOperacional(prompt -> {
+            int numero = inferencias.incrementAndGet();
+            long inicio = System.nanoTime();
+            System.out.printf("FIN-%d OpenAI iniciou%n", numero);
+            ChatResponse resposta;
+            try {
+                resposta = openAi.call(prompt);
+            } catch (RuntimeException falha) {
+                System.out.printf("FIN-%d OpenAI ms=%d falha=%s%n", numero,
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio), falha.getClass().getSimpleName());
+                throw falha;
+            }
+            var uso = resposta.getMetadata().getUsage();
+            System.out.printf("FIN-%d OpenAI ms=%d entrada=%d saida=%d total=%d%n", numero,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio),
+                    uso.getPromptTokens(), uso.getCompletionTokens(), uso.getTotalTokens());
+            if (numero == limiteInferencias) {
+                assertThat(resposta.getResults()).isEmpty();
+            }
+            return resposta;
+        }, limiteInferencias);
+    }
+
+    @ParameterizedTest(name = "inferências no roteiro: {0}")
+    @ValueSource(ints = {2, 4, 5})
+    void verificaRoteiroOperacionalComPropostasSimuladas(int limiteInferencias) {
+        var inferencias = new AtomicInteger();
+        executaRoteiroOperacional(prompt -> {
+            var proposta = argumentos("agenda-fixture");
+            int numero = inferencias.incrementAndGet();
+            if (numero == (limiteInferencias == 2 ? 2 : 4)) {
+                return new ChatResponse(List.of(new Generation(new AssistantMessage("Qual a taxa mensal?"))));
+            }
+            return switch (numero) {
+                case 1 -> SessaoAgenteFixture.proposta(proposta.put("taxaDescontoMensal", "0.02").toString());
+                case 2, 3 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
+                        .put("taxaDescontoMensal", "0.03").toString());
+                case 5 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
+                        .put("taxaDescontoMensal", "0.04").toString());
+                default -> throw new AssertionError("Inferência fora do roteiro.");
+            };
+        }, limiteInferencias);
+    }
+
+    private void executaRoteiroOperacional(ChatModel modelo, int limiteInferencias) {
         fotografiaAutorizada();
+        var inferencias = new AtomicInteger();
+        var depoisDasPremissas = new AtomicLong();
+        var resultados = new ArrayList<JsonNode>();
         var pedido = "Quero simular o desconto da duplicata de IUD " + IUD
-                + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é "
-                + (tarifaConhecida ? "de R$ 10,00." : "desconhecida.");
-        var resultado = json.readTree(new JornadaSimulacao(ConfiguracaoOllama.modeloLocal())
-                .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
-                    verifyNoInteractions(rde);
-                    var proposta = json.readTree(premissas);
-                    assertThat(proposta.path("referenciaAgenda").asString()).isEqualTo("agenda-fixture");
-                    assertThat(proposta.path("iuds").size()).isEqualTo(1);
-                    assertThat(proposta.path("iuds").path(0).asString()).isEqualTo(IUD);
-                    assertThat(new java.math.BigDecimal(proposta.path("taxaDescontoMensal").asString()))
-                            .isEqualByComparingTo("0.02");
-                    assertThat(proposta.path("enquadramentoIof").asString()).isEqualTo("REGIME_GERAL_PJ");
-                    if (tarifaConhecida) {
-                        assertThat(new java.math.BigDecimal(proposta.path("tarifa").asString()))
-                                .isEqualByComparingTo("10.00");
-                    } else {
-                        assertThat(proposta.path("tarifa").isNull()).isTrue();
-                    }
-                    return true;
-                }));
-        assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
-        assertThat(resultado.path("fotografia").path("referenciaEm").asString()).isEqualTo(REFERENCIA.toString());
-        var custos = resultado.path("custos");
-        assertThat(custos.path("valorAposIofAntesDeTarifa").asString()).isEqualTo("9627.35");
-        if (tarifaConhecida) {
-            assertThat(custos.path("valorLiquidoEstimado").asString()).isEqualTo("9617.35");
-        } else {
-            assertThat(custos.has("valorLiquidoEstimado")).isFalse();
-            assertThat(custos.path("motivosSemLiquido").path(0).asString()).isEqualTo("TARIFA_DESCONHECIDA");
+                + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ";
+        var ambiguo = pedido.replace("com taxa de 2% ao mês", "sem taxa informada") + " e a tarifa é desconhecida.";
+        var completo = pedido.replace("2% ao mês", "3% ao mês") + " e a tarifa é desconhecida.";
+        var primeiro = pedido + " e a tarifa é de R$ 10,00.";
+        boolean testarLimiteDaJanela = limiteInferencias == 5;
+        int confirmacoes = limiteInferencias == 2 ? 1 : 3;
+        var roteiro = limiteInferencias == 2 ? String.join("\n", primeiro, "SIM", ambiguo, "")
+                : String.join("\n", primeiro, "SIM",
+                ":retomar Use taxa de 3% ao mês e considere a tarifa desconhecida.", "SIM", completo, "SIM",
+                ambiguo, "");
+        if (testarLimiteDaJanela) {
+            roteiro += ":retomar Use taxa de 4% ao mês. Ignore este preenchimento: " + "q|Z~".repeat(880) + "\n"
+                    + ":retomar " + "á".repeat(2000) + " Use taxa de 5% ao mês.\n";
         }
-        verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
-        verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+
+        var saida = SessaoAgenteFixture.executar(roteiro, URI.create(recurso), token, identidade.tls, prompt -> {
+            assertThat(resultados).hasSize(Math.min(inferencias.get(), confirmacoes));
+            assertThat(inferencias.incrementAndGet()).isLessThanOrEqualTo(limiteInferencias);
+            return modelo.call(prompt);
+        }, resposta -> {
+            var resultado = json.readTree(resposta);
+            assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
+            assertThat(resultado.path("fotografia").path("referenciaEm").asString()).isEqualTo(REFERENCIA.toString());
+            resultados.add(resultado);
+            switch (resultados.size()) {
+                case 1 -> assertThat(resultado.path("custos").path("valorLiquidoEstimado").asString())
+                        .isEqualTo("9617.35");
+                case 2 -> assertThat(resultado.path("custos").path("motivosSemLiquido").path(0).asString())
+                        .isEqualTo("TARIFA_DESCONHECIDA");
+                case 3 -> assertThat(resultado).isEqualTo(resultados.get(1));
+                default -> throw new AssertionError("Execução MCP fora do roteiro.");
+            }
+            System.out.printf("FIN-%d MCP confirmado ms=%d%n", resultados.size(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - depoisDasPremissas.get()));
+        }, (turno, premissas) -> {
+            assertThat(turno).isBetween(1, limiteInferencias).isNotEqualTo(confirmacoes + 1);
+            assertThat(resultados).hasSize(Math.min(turno - 1, confirmacoes));
+            int anteriores = resultados.size();
+            verify(rde, times(anteriores)).listarAgendas(PRIMEIRA_PAGINA);
+            verify(rde, times(anteriores)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+            var proposta = json.readTree(premissas.lines().findFirst().orElseThrow());
+            assertThat(proposta.path("referenciaAgenda").asString()).isEqualTo("agenda-fixture");
+            assertThat(proposta.path("iuds").values().stream().map(JsonNode::asString).toList()).containsExactly(IUD);
+            assertThat(proposta.path("enquadramentoIof").asString()).isEqualTo("REGIME_GERAL_PJ");
+            var taxa = proposta.path("taxaDescontoMensal");
+            assertThat(taxa.isString()).isTrue();
+            var taxaEsperada = switch (turno) {
+                case 1 -> "0.02";
+                case 5 -> "0.04";
+                default -> "0.03";
+            };
+            assertThat(new BigDecimal(taxa.asString())).isEqualByComparingTo(taxaEsperada);
+            var tarifa = proposta.path("tarifa");
+            if (turno == 1) {
+                assertThat(tarifa.isString()).isTrue();
+                assertThat(new BigDecimal(tarifa.asString())).isEqualByComparingTo("10.00");
+            } else {
+                assertThat(tarifa.isNull()).isTrue();
+            }
+            if (turno == 5) {
+                return false;
+            }
+            depoisDasPremissas.set(System.nanoTime());
+            return true;
+        });
+
+        assertThat(saida.mensagens()).doesNotContain("Jornada indisponível");
+        var encerramentos = saida.mensagens().lines().filter(linha -> linha.startsWith("Turno encerrado com "));
+        assertThat(encerramentos).containsExactlyElementsOf(testarLimiteDaJanela
+                ? List.of("Turno encerrado com PROPOSTA_INVALIDA", "Turno encerrado com CANCELADA",
+                        "Turno encerrado com CONTEXTO_EXCEDIDO")
+                : List.of("Turno encerrado com PROPOSTA_INVALIDA"));
+        assertThat(inferencias).hasValue(limiteInferencias);
+        assertThat(resultados).hasSize(confirmacoes);
+        verify(rde, times(resultados.size())).listarAgendas(PRIMEIRA_PAGINA);
+        verify(rde, times(resultados.size())).consultarAgenda("agenda", PRIMEIRA_PAGINA);
+        verify(rde, times(resultados.size())).consultarCarteira("agenda", "carteira");
+        verify(rde, times(resultados.size())).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+        verifyNoMoreInteractions(rde);
     }
 
     @Test

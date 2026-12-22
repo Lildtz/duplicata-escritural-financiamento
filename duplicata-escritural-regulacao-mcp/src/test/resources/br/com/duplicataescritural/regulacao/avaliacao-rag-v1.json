@@ -1,0 +1,8 @@
+[
+  {"id":"RAG-01","pergunta":"janela zafira","data":"2025-02-01","estado":"ENCONTRADA","fichas":["janela-zafira"],"sintese":"GERADA","texto":"A janela Zafira dura 4 dias.","citacao":"janela-zafira","fato":"A janela Zafira dura 4 dias.","suportada":true,"chamadas":2},
+  {"id":"RAG-02","pergunta":"janela zafira","data":"2025-02-10","estado":"ENCONTRADA","fichas":["janela-zafira"],"sintese":"GERADA","texto":"A janela Zafira dura 9 dias.","citacao":"janela-zafira","fato":"A janela Zafira dura 4 dias.","suportada":false,"chamadas":2},
+  {"id":"RAG-03","pergunta":"janela zafira","data":"2025-02-05","estado":"ENCONTRADA","fichas":["janela-zafira"],"sintese":"INDISPONIVEL","texto":"A janela Zafira dura 4 dias.","citacao":"janela-rubi","chamadas":2},
+  {"id":"RAG-04","pergunta":"janela zafira","data":"2025-02-11","estado":"SEM_COBERTURA_TEMPORAL","fichas":[],"sintese":"SEM_FICHAS","chamadas":0},
+  {"id":"RAG-05","pergunta":"taxa esmeralda","estado":"SEM_EVIDENCIAS","fichas":[],"sintese":"SEM_FICHAS","chamadas":0},
+  {"id":"RAG-06","pergunta":"janela zafira responsável","estado":"ENCONTRADA","fichas":["janela-zafira"],"sintese":"SEM_EVIDENCIAS","chamadas":2}
+]

@@ -34,6 +34,16 @@ class SelecaoProvedorTests {
         confirmarOllama(ambiente.withProperty("AGENTE_LLM_PROVEDOR", "ollama"));
     }
 
+    @Test
+    void exigeAutorizacaoExplicitaAntesDeConstruirOpenAi() {
+        var ambiente = new MockEnvironment().withProperty("AGENTE_LLM_PROVEDOR", "openai")
+                .withProperty("AGENTE_LLM_OPENAI_MODELO", OrcamentoOpenAi.MODELO)
+                .withProperty("OPENAI_API_KEY", "chave-ficticia");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> AgenteFinanciamento.selecionarModelo(ambiente, OLLAMA_INESPERADO, OPENAI_INESPERADA))
+                .withMessageContaining("AGENTE_LLM_OPENAI_AUTORIZADO=1");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "provedor-desconhecido"})
     void recusaProvedorInvalidoAntesDeConstruirCliente(String provedor) {

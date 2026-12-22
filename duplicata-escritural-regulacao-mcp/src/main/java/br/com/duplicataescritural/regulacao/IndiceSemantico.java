@@ -92,7 +92,7 @@ record IndiceSemantico(int formato, String catalogo, String modelo, String diges
                 .toList();
     }
 
-    private static double similaridade(float[] a, float[] b) {
+    static double similaridade(float[] a, float[] b) {
         double soma = 0;
         for (int i = 0; i < a.length; i++) {
             soma += (double) a[i] * b[i];

@@ -32,16 +32,21 @@ public final class JornadaSimulacao {
     static final int JANELA_CONTEXTO = 4096;
     private static final int MAX_PREMISSAS_SESSAO_BYTES = 2048;
     static final int MAX_TOKENS = 1024;
+    static final String PRAZO_INTERPRETACAO = "prazoInterpretacao";
     private static final Duration LIMITE_DESCOBERTA_INTERPRETACAO = Duration.ofSeconds(30);
     private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
     private static final Duration LIMITE_ATIVO = Duration.ofSeconds(70);
     private static final TypeRef<Map<String, Object>> OBJETO = new TypeRef<>() { };
     private static final Set<String> CAMPOS_FALHA = Set.of("estado", "codigo", "mensagem");
     private static final String INSTRUCOES = """
-            Interprete um pedido de simulação de desconto. Proponha somente uma chamada da ferramenta fornecida.
-            Use somente premissas explícitas do pedido. Preserve os IUDs como texto. Converta a porcentagem
-            mensal informada em fração decimal textual. Use tarifa nula somente quando declarada desconhecida.
-            Se faltar informação, houver ambiguidade ou a solicitação estiver fora do escopo, não proponha chamada.
+            Interprete um pedido independente de simulação de desconto. Proponha uma única chamada da ferramenta
+            somente se todas as premissas obrigatórias estiverem explícitas neste pedido: Agenda, IUDs, taxa de
+            desconto mensal, enquadramento do IOF e tarifa informada ou declarada desconhecida.
+            Se faltar qualquer premissa, inclusive a taxa mensal, peça a informação faltante em texto, sem chamada
+            de ferramenta. Não invente valores, não assuma taxa padrão e não reutilize premissas de outros pedidos.
+            Se houver ambiguidade ou a solicitação estiver fora do escopo, não proponha chamada.
+            Preserve os IUDs como texto. Converta a porcentagem mensal informada em fração decimal textual.
+            Use tarifa nula somente quando declarada desconhecida.
             """;
     private static final String INSTRUCOES_RETOMADA = """
             Interprete uma retomada de simulação de desconto. Proponha somente uma chamada da ferramenta fornecida.
@@ -147,7 +152,9 @@ public final class JornadaSimulacao {
                 throw new UnsupportedOperationException("A execução depende de confirmação local.");
             }
         };
-        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS).build();
+        LongSupplier prazoRestante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS)
+                .toolContext(PRAZO_INTERPRETACAO, prazoRestante).build();
         var instrucoes = retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
         var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes);
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));

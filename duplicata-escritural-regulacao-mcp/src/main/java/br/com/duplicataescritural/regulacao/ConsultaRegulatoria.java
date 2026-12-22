@@ -17,7 +17,8 @@ public final class ConsultaRegulatoria {
     private ConsultaRegulatoria() { }
 
     public static void main(String[] argumentos) {
-        int codigo = executar(argumentos, System.out, System.err);
+        int codigo = executar(argumentos, System.out, System.err, OllamaLocal.ENDERECO, System::nanoTime,
+                MetricasOllama.iniciar());
         if (codigo != 0) {
             System.exit(codigo);
         }
@@ -32,6 +33,11 @@ public final class ConsultaRegulatoria {
     }
 
     static int executar(String[] argumentos, PrintStream saida, PrintStream erros, URI ollama, LongSupplier nanoTempo) {
+        return executar(argumentos, saida, erros, ollama, nanoTempo, MetricasOllama.DESATIVADAS);
+    }
+
+    static int executar(String[] argumentos, PrintStream saida, PrintStream erros, URI ollama, LongSupplier nanoTempo,
+            MetricasOllama metricas) {
         long inicio = nanoTempo.getAsLong();
         if (argumentos.length == 1 && argumentos[0].equals("--ajuda")) {
             uso(saida);
@@ -100,7 +106,7 @@ public final class ConsultaRegulatoria {
         }
 
         if (indexar) {
-            try (var local = new OllamaLocal(ollama, nanoTempo, inicio)) {
+            try (var local = new OllamaLocal(ollama, nanoTempo, inicio, metricas)) {
                 IndiceSemantico.indexar(indice, catalogo, new OllamaEmbeddings(local));
                 saida.println("Índice semântico reconstruído para o catálogo " + catalogo.revisao());
                 return 0;
@@ -110,7 +116,7 @@ public final class ConsultaRegulatoria {
             }
         }
 
-        var consulta = new ConsultaCatalogo(catalogo, indice, limiar, ollama);
+        var consulta = new ConsultaCatalogo(catalogo, indice, limiar, ollama, metricas);
         if (mcp) {
             ConsultarRegulacaoMcp.iniciar(consulta, System.in, saida, erros);
             return 0;

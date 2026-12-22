@@ -19,6 +19,7 @@ repositories {
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter")
+    implementation("io.micrometer:micrometer-registry-prometheus")
     api("org.springframework.ai:spring-ai-model:2.0.4")
     implementation("org.springframework.ai:spring-ai-ollama:2.0.4")
     implementation("org.springframework.ai:spring-ai-openai:2.0.4")

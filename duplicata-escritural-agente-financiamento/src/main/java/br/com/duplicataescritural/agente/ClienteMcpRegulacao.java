@@ -34,6 +34,14 @@ final class ClienteMcpRegulacao {
         var launcher = new ProcessBuilder(comando).redirectError(ProcessBuilder.Redirect.DISCARD);
         launcher.environment().keySet().removeIf(nome -> !List.of("SystemRoot", "WINDIR", "TEMP", "TMP")
                 .stream().anyMatch(nome::equalsIgnoreCase));
+        try {
+            var diretorioMetricas = System.getenv(MetricasInferencia.DIRETORIO);
+            if (!MetricasInferencia.emCi() && diretorioMetricas != null && !diretorioMetricas.isBlank()) {
+                launcher.environment().put(MetricasInferencia.DIRETORIO, diretorioMetricas);
+            }
+        } catch (SecurityException | UnsupportedOperationException falha) {
+            // A configuração opcional de métricas não condiciona a chamada MCP.
+        }
         var processo = launcher.start();
         var consulta = new FutureTask<>(() -> trocar(processo, argumentos));
         try {

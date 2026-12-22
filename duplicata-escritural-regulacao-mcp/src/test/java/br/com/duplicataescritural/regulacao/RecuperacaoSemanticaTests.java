@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,7 +78,8 @@ class RecuperacaoSemanticaTests {
                     vetores[i][eixo] = 1;
                 }
                 byte[] corpo = falhaEmbeddings == null
-                        ? JSON.writeValueAsBytes(Map.of("model", OllamaEmbeddings.MODELO, "embeddings", vetores))
+                        ? JSON.writeValueAsBytes(Map.of("model", OllamaEmbeddings.MODELO, "embeddings", vetores,
+                                "prompt_eval_count", 42))
                         : falhaEmbeddings.getBytes(StandardCharsets.UTF_8);
                 troca.sendResponseHeaders(200, corpo.length);
                 troca.getResponseBody().write(corpo);
@@ -102,6 +106,28 @@ class RecuperacaoSemanticaTests {
     @AfterEach
     void pararServidorSimulado() {
         servidor.stop(0);
+    }
+
+    @Test
+    void exportaApenasInferenciasDeEmbeddingComUsoDisponivel() throws IOException {
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasOllama(registro);
+        try (var local = new OllamaLocal(URI.create("http://127.0.0.1:" + servidor.getAddress().getPort()),
+                System::nanoTime, System.nanoTime(), metricas)) {
+            new OllamaEmbeddings(local).gerar(List.of("consulta confidencial fictícia"), DIGEST);
+        }
+        metricas.exportar(diretorio, Instant.ofEpochMilli(1797972077566L));
+        assertEquals(3, chamadas.size());
+        try (var arquivos = Files.walk(diretorio)) {
+            var snapshot = arquivos.filter(arquivo -> arquivo.endsWith("snapshot.openmetrics")).findFirst().orElseThrow();
+            var conteudo = Files.readString(snapshot);
+            assertTrue(conteudo.contains("ia_inferencia_seconds_count{operacao=\"embedding\",provedor=\"ollama\",resultado=\"sucesso\"} 1"));
+            assertTrue(conteudo.contains("ia_tokens_total{direcao=\"entrada\",operacao=\"embedding\",provedor=\"ollama\"} 42.0 1797972077.566"));
+            assertFalse(conteudo.contains("direcao=\"saida\""));
+            assertFalse(conteudo.contains("consulta confidencial"));
+            assertFalse(conteudo.contains(DIGEST));
+            assertFalse(conteudo.contains("ia_custo"));
+        }
     }
 
     @Test

@@ -1526,6 +1526,12 @@ Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentati
 
 ---
 
+## Observabilidade de IA
+
+O [ADR 0019](adr/0019-observabilidade-de-ia.md) foi aceito em revisão arquitetural. O incremento 1 foi aprovado em Code Review e cobre inferência, tokens, custo estimado e bloqueios de orçamento com snapshots OpenMetrics optativos por JVM. O caminho de importação foi validado com Micrometer Prometheus 1.17.4 e Prometheus 3.13.5. O finding P2 foi encerrado após 94 testes focados com modelos simulados. As regressões confirmaram o isolamento das falhas de telemetria e a supressão de snapshots incompletos.
+
+O incremento 2 abrange jornadas MCP e RAG e sua correlação. O incremento 3 abrange dashboards reproduzíveis e capturas reais de execuções fictícias, com evidências versionadas para README e Wiki. A recuperação do GHCR segue em [Continuous Delivery](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018).
+
 ## Critérios de conclusão
 
 Esta é a Definition of Done das entregas. Aplique os critérios pertinentes ao risco e ao escopo e registre a evidência na revisão da entrega. Uma divergência documental relevante impede marcar a entrega como concluída.

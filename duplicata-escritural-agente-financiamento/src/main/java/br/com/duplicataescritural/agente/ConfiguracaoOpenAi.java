@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
+import br.com.duplicataescritural.agente.MetricasInferencia.RespostaInvalida;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.core.JsonValue;
@@ -55,14 +56,24 @@ final class ConfiguracaoOpenAi {
     private ConfiguracaoOpenAi() { }
 
     static ChatModel modelo(String nome, String chave) {
-        return modelo(nome, chave, "https://api.openai.com/v1", Duration.ofSeconds(30), new OrcamentoOpenAi());
+        return modelo(nome, chave, MetricasInferencia.DESATIVADAS);
+    }
+
+    static ChatModel modelo(String nome, String chave, MetricasInferencia metricas) {
+        return modelo(nome, chave, "https://api.openai.com/v1", Duration.ofSeconds(30), new OrcamentoOpenAi(), metricas);
     }
 
     static ChatModel modeloSimulado(String nome, String chave, int porta, Duration timeout, OrcamentoOpenAi orcamento) {
-        return modelo(nome, chave, "http://127.0.0.1:" + porta + "/v1", timeout, orcamento);
+        return modeloSimulado(nome, chave, porta, timeout, orcamento, MetricasInferencia.DESATIVADAS);
     }
 
-    private static ChatModel modelo(String nome, String chave, String baseUrl, Duration timeout, OrcamentoOpenAi orcamento) {
+    static ChatModel modeloSimulado(String nome, String chave, int porta, Duration timeout, OrcamentoOpenAi orcamento,
+            MetricasInferencia metricas) {
+        return modelo(nome, chave, "http://127.0.0.1:" + porta + "/v1", timeout, orcamento, metricas);
+    }
+
+    private static ChatModel modelo(String nome, String chave, String baseUrl, Duration timeout,
+            OrcamentoOpenAi orcamento, MetricasInferencia metricas) {
         if (!OrcamentoOpenAi.MODELO.equals(nome) || orcamento == null) {
             throw new IllegalArgumentException("Modelo ou orçamento OpenAI fora do perfil do ensaio.");
         }
@@ -81,7 +92,7 @@ final class ConfiguracaoOpenAi {
                         if (resposta.isSuccessful()) {
                             var bytes = resposta.peekBody(LIMITE_CORPO + 1L).bytes();
                             if (bytes.length > LIMITE_CORPO) {
-                                throw new IOException("Resposta OpenAI excede o limite.");
+                                throw new RespostaInvalida("Resposta OpenAI excede o limite.");
                             }
                             verificarEnvelope(JSON.readTree(bytes), pedido.url().encodedPath().endsWith("/input_tokens"));
                         }
@@ -92,11 +103,11 @@ final class ConfiguracaoOpenAi {
                     }
                 })
                 .build();
-        return prompt -> interpretar(cliente, orcamento, nome, timeout, prompt);
+        return prompt -> interpretar(cliente, orcamento, nome, timeout, prompt, metricas);
     }
 
     private static ChatResponse interpretar(OpenAIClient cliente, OrcamentoOpenAi orcamento, String nome,
-            Duration timeout, Prompt prompt) {
+            Duration timeout, Prompt prompt, MetricasInferencia metricas) {
         long inicio = System.nanoTime();
         var opcoes = (ToolCallingChatOptions) prompt.getOptions();
         var contexto = opcoes.getToolContext();
@@ -122,15 +133,47 @@ final class ConfiguracaoOpenAi {
             throw new IllegalStateException("Divergência entre a contagem e a geração OpenAI.");
         }
 
-        orcamento.iniciarContagem(pedido);
+        try {
+            orcamento.iniciarContagem(pedido);
+        } catch (IllegalStateException falha) {
+            metricas.bloqueio("contagem");
+            throw falha;
+        }
         try {
             var responses = cliente.responses();
-            long tokens = responses.inputTokens().count(contagem, opcoesRequisicao(restante)).inputTokens();
-            orcamento.reservarGeracao(tokens);
-            var resposta = responses.create(geracao, opcoesRequisicao(restante));
-            var uso = resposta.usage().orElseThrow(() -> new IllegalStateException("Uso OpenAI ausente."));
-            orcamento.conferir(uso, tokens);
-            var proposta = converter(resposta, uso, nome);
+            var opcoesContagem = opcoesRequisicao(restante);
+            long tokens = metricas.medir("openai", "contagem",
+                    () -> responses.inputTokens().count(contagem, opcoesContagem).inputTokens());
+            try {
+                orcamento.reservarGeracao(tokens);
+            } catch (IllegalStateException falha) {
+                metricas.bloqueio("geracao");
+                throw falha;
+            }
+            var opcoesGeracao = opcoesRequisicao(restante);
+            var proposta = metricas.medir("openai", "geracao", () -> {
+                Response resposta;
+                ResponseUsage uso;
+                try {
+                    resposta = responses.create(geracao, opcoesGeracao);
+                    uso = resposta.usage().orElseThrow(() -> new RespostaInvalida("Uso OpenAI ausente."));
+                    try {
+                        orcamento.conferir(uso, tokens);
+                    } catch (IllegalStateException falha) {
+                        throw new RespostaInvalida(falha);
+                    }
+                    var campos = resposta._allProperties();
+                    if (!JsonValue.from(nome).equals(campos.get("model"))
+                            || !JsonValue.from("default").equals(campos.get("service_tier"))) {
+                        throw new RespostaInvalida("Resposta OpenAI divergente do perfil de custo.");
+                    }
+                } catch (RuntimeException falha) {
+                    metricas.uso("openai", null, null);
+                    throw falha;
+                }
+                metricas.uso("openai", uso.inputTokens(), uso.outputTokens());
+                return converter(resposta, uso, nome);
+            });
             orcamento.concluir();
             return proposta;
         } catch (RuntimeException falha) {
@@ -139,18 +182,18 @@ final class ConfiguracaoOpenAi {
         }
     }
 
-    private static void verificarEnvelope(JsonNode json, boolean contagem) throws IOException {
+    private static void verificarEnvelope(JsonNode json, boolean contagem) {
         if (contagem) {
             if (!"response.input_tokens".equals(json.path("object").asString())
                     || !inteiro(json.path("input_tokens"))) {
-                throw new IOException("Contagem de tokens OpenAI inconclusiva.");
+                throw new RespostaInvalida("Contagem de tokens OpenAI inconclusiva.");
             }
             return;
         }
         var uso = json.path("usage");
         if (!"response".equals(json.path("object").asString()) || !inteiro(uso.path("input_tokens"))
                 || !inteiro(uso.path("output_tokens")) || !inteiro(uso.path("total_tokens"))) {
-            throw new IOException("Envelope ou uso OpenAI inválido.");
+            throw new RespostaInvalida("Envelope ou uso OpenAI inválido.");
         }
     }
 
@@ -183,19 +226,16 @@ final class ConfiguracaoOpenAi {
     }
 
     private static ChatResponse converter(Response resposta, ResponseUsage uso, String nome) {
-        var campos = resposta._allProperties();
-        if (!JsonValue.from(nome).equals(campos.get("model"))
-                || !JsonValue.from("default").equals(campos.get("service_tier"))
-                || !ResponseStatus.COMPLETED.equals(resposta.status().orElse(null))
+        if (!ResponseStatus.COMPLETED.equals(resposta.status().orElse(null))
                 || resposta.incompleteDetails().isPresent() || resposta.error().isPresent()) {
-            throw new IllegalStateException("Resposta OpenAI incompleta ou divergente do perfil.");
+            throw new RespostaInvalida("Resposta OpenAI incompleta ou divergente do perfil.");
         }
         var itens = resposta.output();
         var propostas = itens.stream().filter(ResponseOutputItem::isFunctionCall)
                 .map(ResponseOutputItem::asFunctionCall).toList();
         if (propostas.size() > 1 || itens.stream().anyMatch(item -> !item.isFunctionCall() && !item.isReasoning()
                 && (!item.isMessage() || !propostas.isEmpty()))) {
-            throw new IllegalStateException("Resposta OpenAI com itens incompatíveis com a proposta.");
+            throw new RespostaInvalida("Resposta OpenAI com itens incompatíveis com a proposta.");
         }
         var metadados = ChatResponseMetadata.builder()
                 .usage(new DefaultUsage((int) uso.inputTokens(), (int) uso.outputTokens(), (int) uso.totalTokens())).build();
@@ -205,7 +245,7 @@ final class ConfiguracaoOpenAi {
         var proposta = propostas.getFirst();
         if (!FERRAMENTA.equals(proposta.name()) || proposta.callId().isBlank() || proposta.arguments().isBlank()
                 || proposta.status().filter(status -> !ResponseFunctionToolCall.Status.COMPLETED.equals(status)).isPresent()) {
-            throw new IllegalStateException("Proposta OpenAI inválida ou incompleta.");
+            throw new RespostaInvalida("Proposta OpenAI inválida ou incompleta.");
         }
         var chamada = new AssistantMessage.ToolCall(proposta.callId(), "function", proposta.name(), proposta.arguments());
         return new ChatResponse(List.of(new Generation(AssistantMessage.builder().toolCalls(List.of(chamada)).build())), metadados);

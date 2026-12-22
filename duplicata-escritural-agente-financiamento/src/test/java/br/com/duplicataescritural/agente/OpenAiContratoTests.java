@@ -3,6 +3,9 @@ package br.com.duplicataescritural.agente;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -18,6 +21,12 @@ import java.util.function.LongSupplier;
 import com.openai.errors.OpenAIIoException;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.config.MeterFilter;
+import io.micrometer.core.instrument.config.MeterFilterReply;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +50,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -65,6 +75,7 @@ class OpenAiContratoTests {
 
     private final ConcurrentLinkedQueue<Requisicao> requisicoes = new ConcurrentLinkedQueue<>();
     private final CountDownLatch finalizarTimeout = new CountDownLatch(1);
+    private final PrometheusMeterRegistry medidores = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
     private HttpServer servidor;
 
     @BeforeEach
@@ -171,6 +182,10 @@ class OpenAiContratoTests {
                 .hasCauseInstanceOf(InterruptedIOException.class);
         assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
         assertThat(caminhos()).containsExactlyElementsOf(duranteGeracao ? List.of(CONTAGEM, GERACAO) : List.of(CONTAGEM));
+        assertThat(medidores.find("ia.inferencia").tags("provedor", "openai", "resultado", "timeout")
+                .tag("operacao", duranteGeracao ? "geracao" : "contagem").timer().count()).isEqualTo(1);
+        assertThat(medidores.find("ia.custo.estimado.dolares").counter()).isNull();
+        assertThat(medidores.find("ia.tokens").counters()).isEmpty();
     }
 
     @Test
@@ -228,16 +243,29 @@ class OpenAiContratoTests {
         }
         assertThatThrownBy(() -> modelo.call(prompt("Caso fictício 5"))).isInstanceOf(RuntimeException.class);
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM, GERACAO, CONTAGEM, GERACAO, CONTAGEM, GERACAO);
+        assertThat(medidores.find("ia.orcamento.bloqueios").tag("operacao", "contagem").counter().count())
+                .isEqualTo(2);
+        assertThat(medidores.find("ia.inferencia").tags("operacao", "contagem", "resultado", "sucesso").timer().count())
+                .isEqualTo(4);
+        assertThat(medidores.find("ia.inferencia").tags("operacao", "geracao", "resultado", "sucesso").timer().count())
+                .isEqualTo(4);
+        assertThat(medidores.find("ia.tokens").tag("direcao", "entrada").counter().count()).isEqualTo(12288);
+        assertThat(medidores.find("ia.tokens").tag("direcao", "saida").counter().count()).isEqualTo(40);
+        assertThat(medidores.find("ia.custo.estimado.dolares").counter().count()).isCloseTo(0.001556, within(1e-12));
+        assertThat(medidores.scrape()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, MODELO, "resp-fixture", "simular_desconto_duplicatas");
     }
 
     @Test
     void naoLiberaSaldoPelaSaidaMenorQueAReserva() {
         responder(req -> req.contagem() ? contagem(3072) : ok(envelope(3072)));
         var modelo = ConfiguracaoOpenAi.modeloSimulado(MODELO, CHAVE, servidor.getAddress().getPort(),
-                Duration.ofSeconds(5), new OrcamentoOpenAi(4, 12288, 4096, 1_791_999));
+                Duration.ofSeconds(5), new OrcamentoOpenAi(4, 12288, 4096, 1_791_999),
+                new MetricasInferencia(medidores));
         modelo.call(prompt());
         assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM);
+        assertThat(medidores.find("ia.orcamento.bloqueios").tag("operacao", "geracao").counter().count()).isEqualTo(1);
+        assertThat(medidores.find("ia.inferencia").tag("operacao", "geracao").timer().count()).isEqualTo(1);
     }
 
     @Test
@@ -284,6 +312,45 @@ class OpenAiContratoTests {
         verifyNoMoreInteractions(sessao);
         assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+        assertThat(medidores.find("ia.inferencia").tags("operacao", "geracao", "resultado", "resposta_invalida")
+                .timer().count()).isEqualTo(1);
+        if (List.of("priority", "sem-uso", "entrada-divergente", "saida-excedida", "uso-fracionario", "modelo-divergente")
+                .contains(caso)) {
+            assertThat(medidores.find("ia.uso.indisponivel").counter().count()).isEqualTo(1);
+            assertThat(medidores.find("ia.tokens").counters()).isEmpty();
+            assertThat(medidores.find("ia.custo.estimado.dolares").counter()).isNull();
+        } else {
+            assertThat(medidores.find("ia.tokens").tag("direcao", "entrada").counter().count()).isEqualTo(28);
+            assertThat(medidores.find("ia.uso.indisponivel").counter()).isNull();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ia.inferencia", "ia.tokens", "ia.orcamento.bloqueios"})
+    void falhaDeRegistroPreservaPropostaERecusaDeOrcamento(String nome, @TempDir Path pasta)
+            throws IOException {
+        medidores.config().meterFilter(new MeterFilter() {
+            @Override
+            public MeterFilterReply accept(Meter.Id id) {
+                if (nome.equals(id.getName())) {
+                    throw new IllegalStateException("Registro fictício indisponível");
+                }
+                return MeterFilterReply.NEUTRAL;
+            }
+        });
+        responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));
+        var metricas = new MetricasInferencia(medidores);
+        var modelo = ConfiguracaoOpenAi.modeloSimulado(MODELO, CHAVE, servidor.getAddress().getPort(),
+                Duration.ofSeconds(5), new OrcamentoOpenAi(1, 3072, 1024, 4_000_000), metricas);
+
+        assertThat(modelo.call(prompt()).getResult().getOutput().getToolCalls()).hasSize(1);
+        assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício")))
+                .hasMessage("Caso repetido ou orçamento OpenAI insuficiente.");
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+        metricas.exportar(pasta, Instant.now());
+        try (var arquivos = Files.list(pasta)) {
+            assertThat(arquivos.toList()).isEmpty();
+        }
     }
 
     private void responder(Function<Requisicao, Resposta> resposta) {
@@ -314,7 +381,7 @@ class OpenAiContratoTests {
         return AgenteFinanciamento.selecionarModelo(ambiente, () -> {
             throw new AssertionError("A seleção de OpenAI não pode construir Ollama.");
         }, (nome, chave) -> ConfiguracaoOpenAi.modeloSimulado(nome, chave, servidor.getAddress().getPort(),
-                timeout, new OrcamentoOpenAi()));
+                timeout, new OrcamentoOpenAi(), new MetricasInferencia(medidores)));
     }
 
     private static Resposta contagem(int tokens) {

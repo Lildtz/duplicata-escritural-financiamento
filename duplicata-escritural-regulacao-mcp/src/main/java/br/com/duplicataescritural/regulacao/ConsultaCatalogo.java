@@ -12,7 +12,11 @@ import tools.jackson.core.JacksonException;
 import br.com.duplicataescritural.regulacao.CatalogoRegulatorio.Evidencia;
 import br.com.duplicataescritural.regulacao.SinteseRegulatoria.Afirmacao;
 
-record ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar, URI ollama) {
+record ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar, URI ollama, MetricasOllama metricas) {
+    ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar, URI ollama) {
+        this(catalogo, indice, limiar, ollama, MetricasOllama.DESATIVADAS);
+    }
+
     Resultado consultar(String pergunta, LocalDate data, boolean sintetizar, LongSupplier nanoTempo, long inicio) {
         var correspondencias = catalogo.buscar(pergunta);
         var fichas = correspondencias.stream().filter(e -> data == null || e.cobre(data)).limit(5).toList();
@@ -20,7 +24,7 @@ record ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar
         var estadoSintese = sintetizar ? Sintese.SEM_FICHAS : Sintese.NAO_SOLICITADA;
         List<Afirmacao> afirmacoes = List.of();
 
-        try (var local = indice != null || sintetizar ? new OllamaLocal(ollama, nanoTempo, inicio) : null) {
+        try (var local = indice != null || sintetizar ? new OllamaLocal(ollama, nanoTempo, inicio, metricas) : null) {
             if (indice != null && correspondencias.isEmpty()) {
                 var elegiveis = catalogo.evidencias().stream().filter(e -> data == null || e.cobre(data)).toList();
                 if (!elegiveis.isEmpty()) {

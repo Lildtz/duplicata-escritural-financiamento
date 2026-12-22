@@ -16,22 +16,26 @@ record OllamaEmbeddings(OllamaLocal ollama) {
         if (digestEsperado != null && !digest.equals(digestEsperado)) {
             throw new IOException("O modelo mudou desde a indexação.");
         }
-        JsonNode resposta = ollama.chamar("/api/embed", OllamaLocal.JSON.writeValueAsBytes(Map.of(
+        var vetores = ollama.inferir("/api/embed", OllamaLocal.JSON.writeValueAsBytes(Map.of(
                 "model", MODELO, "input", entradas, "truncate", false, "keep_alive", 0,
-                "options", Map.of("num_gpu", 0))));
-        JsonNode embeddings = resposta.path("embeddings");
-        if (!MODELO.equals(resposta.path("model").asString()) || !embeddings.isArray()
-                || embeddings.size() != entradas.size()) {
-            throw new IOException("Resposta de embeddings incompatível.");
-        }
-        var vetores = new ArrayList<float[]>(entradas.size());
-        for (JsonNode embedding : embeddings) {
-            vetores.add(vetor(embedding));
-        }
+                "options", Map.of("num_gpu", 0))), resposta -> validarVetores(resposta, entradas.size()));
         if (!digest.equals(digestLocal())) {
             throw new IOException("O modelo mudou durante a geração dos embeddings.");
         }
         return new Lote(digest, vetores);
+    }
+
+    private static List<float[]> validarVetores(JsonNode resposta, int quantidade) throws IOException {
+        JsonNode embeddings = resposta.path("embeddings");
+        if (!MODELO.equals(resposta.path("model").asString()) || !embeddings.isArray()
+                || embeddings.size() != quantidade) {
+            throw new IOException("Resposta de embeddings incompatível.");
+        }
+        var vetores = new ArrayList<float[]>(quantidade);
+        for (JsonNode embedding : embeddings) {
+            vetores.add(vetor(embedding));
+        }
+        return vetores;
     }
 
     private String digestLocal() throws IOException {

@@ -12,7 +12,7 @@ final class OrcamentoOpenAi {
     private static final long TETO_NANODOLARES = 4_000_000;
     private static final int PRECO_ENTRADA = 125;
     private static final int PRECO_SAIDA = 500;
-    private static final long RESERVA_SAIDA = (long) JornadaSimulacao.MAX_TOKENS * PRECO_SAIDA;
+    private static final long RESERVA_SAIDA = custoNanodolares(0, JornadaSimulacao.MAX_TOKENS);
 
     private final Set<String> casos = new HashSet<>();
     private int contagens;
@@ -49,7 +49,7 @@ final class OrcamentoOpenAi {
         if (!emCurso || encerrado || geracoes <= 0 || tokens <= 0 || tokens > MAX_ENTRADA || tokens > entrada) {
             throw new IllegalStateException("Contagem OpenAI inconclusiva ou acima do orçamento.");
         }
-        long custo = tokens * PRECO_ENTRADA + RESERVA_SAIDA;
+        long custo = custoNanodolares(tokens, JornadaSimulacao.MAX_TOKENS);
         if (saida < JornadaSimulacao.MAX_TOKENS || custo > saldo) {
             throw new IllegalStateException("Orçamento OpenAI insuficiente para a geração.");
         }
@@ -73,5 +73,9 @@ final class OrcamentoOpenAi {
 
     synchronized void encerrar() {
         encerrado = true;
+    }
+
+    static long custoNanodolares(long tokensEntrada, long tokensSaida) {
+        return tokensEntrada * PRECO_ENTRADA + tokensSaida * PRECO_SAIDA;
     }
 }

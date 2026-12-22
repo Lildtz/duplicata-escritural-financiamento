@@ -182,6 +182,17 @@ O finding de abstenção foi encerrado com a evidência do ensaio focado. O pedi
 
 Os três recortes simulados passaram nas seis configurações. A matriz reutilizou as evidências dos ensaios reais e gerou zero chamadas faturáveis. Permanecem pendentes o aceite operacional do limite da janela, o roteiro com Ollama e o ensaio regulatório.
 
+## Integração e publicação
+
+O PR #64 integrou a entrega técnica aprovada na `main` no merge
+`ed7b0545ba5918f598ce74d18f20226ca7879408`. O check **Build e testes** passou.
+A publicação no GHCR ficou parcial. A API da Signatária concluiu a publicação.
+A API do Banco DUP e o Worker da Signatária falharam no envio ao registro.
+O aceite operacional do limite da janela, do Ollama e do RAG com modelos reais
+segue pendente.
+[CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51148577197) ·
+[Diagnóstico do GHCR](../continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
+
 ## Política permanente de custo
 
 Priorizar modelos simulados e Ollama. Usar OpenAI somente com autorização explícita por experimento e com dados fictícios. Selecionar o modelo mais econômico que cumpra os critérios. Estimar o custo com tarifas datadas e limitar chamadas, tokens de entrada e saída e valor monetário antes de iniciar. Incluir instruções, schemas e contexto na estimativa. Encerrar antes de exceder o orçamento. Reusar evidências compatíveis com revisão, dataset, prompt, schema e configuração. Proibir fallback automático para provedores faturáveis e manter credenciais exclusivamente em configuração externa. [Diretriz de engenharia](../../AGENTS.md#minimização-de-custos-com-apis-de-ia)

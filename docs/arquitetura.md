@@ -157,7 +157,15 @@ pendente para os modelos reais. [ADR 0016](adr/0016-consulta-regulatoria-local.m
 A CLI seleciona Ollama local por padrão e OpenAI por habilitação explícita.
 A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada.
 A publicação do merge do PR #56 falhou. O PR #58 recuperou a publicação das
-três imagens da plataforma. O aceite operacional com LLMs reais está pendente.
+três imagens da plataforma. O ADR 0018 acrescentou avaliações determinísticas do
+agente financeiro e do RAG regulatório com modelos simulados na CI. Os ensaios
+optativos foram isolados da CI. Os ensaios OpenAI usaram dados fictícios, MCP
+HTTPS e RDE simulado. A política exige reserva prévia de chamadas, tokens de
+entrada e saída e custo monetário, com bloqueio antes de exceder o orçamento.
+Ollama permanece como padrão local e fallback automático para provedores
+faturáveis é proibido. O aceite do limite da janela, do roteiro Ollama e do RAG
+com modelos reais segue pendente.
+[ADR 0018](adr/0018-ai-evals-reproduziveis.md)
 [Recuperação do GHCR](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr) ·
 [ADR 0015 e evidências](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional)
 [Condicionantes do MCP](roadmap.md#mcp-server) ·

@@ -4,8 +4,11 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,6 +62,13 @@ public final class SessaoAgenteFixture {
         }
         return new Saida(resultados.toString(StandardCharsets.UTF_8).lines().toList(),
                 mensagens.toString(StandardCharsets.UTF_8));
+    }
+
+    public static void comTelemetria(Path destino, ChatModel modelo, Consumer<JornadaSimulacao> executar)
+            throws IOException {
+        var metricas = MetricasInferencia.iniciar(destino.toString(), hook -> { });
+        executar.accept(new JornadaSimulacao(modelo, System::nanoTime, metricas));
+        metricas.exportar(destino, Instant.now());
     }
 
     public static ChatResponse proposta(String argumentos) {

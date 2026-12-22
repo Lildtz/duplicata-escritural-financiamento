@@ -9,6 +9,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -16,18 +20,34 @@ import java.util.stream.Collectors;
 
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
+import io.opentelemetry.context.Scope;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import org.springframework.ai.chat.model.ChatResponse;
 import tools.jackson.core.JacksonException;
 
 final class MetricasInferencia {
+    private static final ContextKey<Boolean> TRACING_LOCAL = ContextKey.named("ia-tracing-local");
     static final String DIRETORIO = "IA_METRICAS_DIRETORIO";
     static final MetricasInferencia DESATIVADAS = new MetricasInferencia(null);
     private final PrometheusMeterRegistry registro;
+    private final Tracer tracer;
+    private final List<String> spans = new ArrayList<>();
+    private boolean spansIncompletos;
     private boolean invalido;
     private int emCurso;
 
     MetricasInferencia(PrometheusMeterRegistry registro) {
+        this(registro, false);
+    }
+
+    MetricasInferencia(PrometheusMeterRegistry registro, boolean tracing) {
         this.registro = registro;
+        this.tracer = tracing ? SdkTracerProvider.builder().build().get("ia.agente") : null;
     }
 
     static MetricasInferencia iniciar(Supplier<String> configuracao) {
@@ -43,14 +63,14 @@ final class MetricasInferencia {
     static MetricasInferencia iniciar(String diretorio, Consumer<Thread> instalarHook) {
         try {
             var destino = Path.of(diretorio);
-            var metricas = new MetricasInferencia(new PrometheusMeterRegistry(PrometheusConfig.DEFAULT));
+            var metricas = new MetricasInferencia(new PrometheusMeterRegistry(PrometheusConfig.DEFAULT), true);
             instalarHook.accept(new Thread(() -> {
                 try {
                     metricas.exportar(destino, Instant.now());
                 } catch (IOException | RuntimeException | LinkageError falha) {
                     System.err.println("Snapshot de inferência do agente indisponível.");
                 }
-            }, "snapshot-inferencia-agente"));
+            }, "snapshot-ia-agente"));
             return metricas;
         } catch (RuntimeException | LinkageError falha) {
             return DESATIVADAS;
@@ -63,22 +83,132 @@ final class MetricasInferencia {
     }
 
     void exportar(Path diretorio, Instant instante) throws IOException {
-        var aberto = capturar();
-        if (aberto == null) {
+        var captura = capturar();
+        if (captura == null) {
             return;
         }
         var destino = Files.createTempDirectory(diretorio, "agente-");
         var pendente = destino.resolve("snapshot.tmp");
         var instanteUnix = BigDecimal.valueOf(instante.toEpochMilli(), 3).toPlainString();
-        var snapshot = aberto.lines().map(linha -> linha.startsWith("#") || linha.isBlank()
+        var snapshot = captura.metricas().lines().map(linha -> linha.startsWith("#") || linha.isBlank()
                 ? linha : linha + " " + instanteUnix).collect(Collectors.joining("\n", "", "\n"));
         Files.writeString(pendente, snapshot);
         Files.move(pendente, destino.resolve("snapshot.openmetrics"), StandardCopyOption.ATOMIC_MOVE);
+        if (!captura.spans().isEmpty()) {
+            Files.write(destino.resolve("spans.tmp"), captura.spans());
+            Files.move(destino.resolve("spans.tmp"), destino.resolve("spans.jsonl"), StandardCopyOption.ATOMIC_MOVE);
+        }
     }
 
-    private synchronized String capturar() {
+    private synchronized Captura capturar() {
         return registro == null || invalido || emCurso != 0 || registro.getMeters().isEmpty()
-                ? null : registro.scrape("application/openmetrics-text; version=1.0.0; charset=utf-8");
+                ? null : new Captura(registro.scrape("application/openmetrics-text; version=1.0.0; charset=utf-8"),
+                        spansIncompletos ? List.of() : List.copyOf(spans));
+    }
+
+    private record Captura(String metricas, List<String> spans) { }
+
+    static String traceparent() {
+        try {
+            var contexto = Context.current();
+            if (!Boolean.TRUE.equals(contexto.get(TRACING_LOCAL))) {
+                return null;
+            }
+            var cabecalho = new HashMap<String, String>();
+            W3CTraceContextPropagator.getInstance().inject(contexto, cabecalho, (destino, chave, valor) -> {
+                if ("traceparent".equals(chave)) {
+                    destino.put(chave, valor);
+                }
+            });
+            return cabecalho.get("traceparent");
+        } catch (RuntimeException | LinkageError falha) {
+            return null;
+        }
+    }
+
+    Etapa etapa(String jornada, String nome) {
+        return new Etapa(jornada, nome);
+    }
+
+    final class Etapa implements AutoCloseable {
+        private final String jornada;
+        private final String nome;
+        private final long inicio = System.nanoTime();
+        private Instant inicioUtc;
+        private Span span;
+        private Scope escopo;
+        private String pai;
+        private String resultado = "falha";
+
+        private Etapa(String jornada, String nome) {
+            this.jornada = jornada;
+            this.nome = nome;
+            if (registro != null) {
+                iniciarMedicao();
+            }
+            if (tracer != null) {
+                try {
+                    var contexto = Context.current();
+                    if (!Boolean.TRUE.equals(contexto.get(TRACING_LOCAL))) {
+                        contexto = Context.root();
+                    }
+                    var contextoPai = Span.fromContext(contexto).getSpanContext();
+                    pai = contextoPai.isValid() ? contextoPai.getSpanId() : "";
+                    inicioUtc = Instant.now();
+                    span = tracer.spanBuilder("ia." + jornada + "." + nome).setParent(contexto).startSpan();
+                    escopo = span.storeInContext(contexto).with(TRACING_LOCAL, true).makeCurrent();
+                } catch (RuntimeException | LinkageError falha) {
+                    invalidarSpans();
+                }
+            }
+        }
+
+        void resultado(String resultado) {
+            this.resultado = resultado;
+        }
+
+        @Override
+        public void close() {
+            long nanos = System.nanoTime() - inicio;
+            if (registro != null) {
+                try {
+                    if (escopo != null) {
+                        escopo.close();
+                    }
+                    if (span != null) {
+                        span.setAttribute("resultado", resultado);
+                        span.end();
+                        registrarSpan(this, nanos);
+                    }
+                } catch (RuntimeException | LinkageError falha) {
+                    invalidarSpans();
+                } finally {
+                    registrarEtapa(this, nanos);
+                }
+            }
+        }
+    }
+
+    private synchronized void invalidarSpans() {
+        spansIncompletos = true;
+        spans.clear();
+    }
+
+    private synchronized void registrarSpan(Etapa etapa, long nanos) {
+        if (spansIncompletos || spans.size() == 4096) {
+            invalidarSpans();
+            return;
+        }
+        var contexto = etapa.span.getSpanContext();
+        spans.add(String.format(Locale.ROOT, """
+                {"jornada":"%s","etapa":"%s","resultado":"%s","traceId":"%s","spanId":"%s","parentSpanId":"%s","inicioUtc":"%s","duracaoNs":%d}""",
+                etapa.jornada, etapa.nome, etapa.resultado, contexto.getTraceId(), contexto.getSpanId(),
+                etapa.pai, etapa.inicioUtc, nanos));
+    }
+
+    private void registrarEtapa(Etapa etapa, long nanos) {
+        finalizarMedicao(() -> registro.timer("ia.jornada", "jornada", etapa.jornada, "etapa", etapa.nome,
+                "resultado", etapa.resultado).record(nanos, TimeUnit.NANOSECONDS));
     }
 
     <T> T medir(String provedor, String operacao, Supplier<T> chamada) {

@@ -11,11 +11,13 @@ import javax.net.ssl.SSLContext;
 import io.modelcontextprotocol.client.McpAsyncClient;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import reactor.core.publisher.Mono;
 
 public final class ClienteMcpFinanciamento {
     private static final String TOOL = "simular_desconto_duplicatas";
@@ -47,8 +49,12 @@ public final class ClienteMcpFinanciamento {
                 .supportedProtocolVersions(List.of(REVISAO))
                 .openConnectionOnStartup(false)
                 .resumableStreams(false)
-                .addHttpRequestCustomizer((pedido, metodo, uri, corpo, contexto) ->
-                        pedido.setHeader("Authorization", "Bearer " + token))
+                .addHttpRequestCustomizer((pedido, metodo, uri, corpo, contexto) -> {
+                    pedido.setHeader("Authorization", "Bearer " + token);
+                    if (contexto.get("traceparent") instanceof String traceparent) {
+                        pedido.setHeader("traceparent", traceparent);
+                    }
+                })
                 .build();
 
         return new Sessao(McpClient.async(transporte)
@@ -70,10 +76,10 @@ public final class ClienteMcpFinanciamento {
 
         private ContratoSimulacao descobrirContrato() throws java.io.IOException {
             var prazo = Duration.ofSeconds(5);
-            if (!REVISAO.equals(cliente.initialize().block(prazo).protocolVersion())) {
+            if (!REVISAO.equals(comContexto(cliente.initialize()).block(prazo).protocolVersion())) {
                 throw new IllegalStateException("Revisão MCP incompatível.");
             }
-            var pagina = cliente.listTools().block(prazo);
+            var pagina = comContexto(cliente.listTools()).block(prazo);
             var ferramentas = pagina.tools();
             if (pagina.nextCursor() != null || ferramentas.size() != 1 || !TOOL.equals(ferramentas.getFirst().name())) {
                 throw new IllegalStateException("Catálogo MCP incompatível.");
@@ -87,13 +93,23 @@ public final class ClienteMcpFinanciamento {
         }
 
         CallToolResult simular(Map<String, Object> argumentos, Duration prazo) {
-            return cliente.callTool(CallToolRequest.builder().name(TOOL).arguments(argumentos).build()).block(prazo);
+            return comContexto(cliente.callTool(CallToolRequest.builder().name(TOOL).arguments(argumentos).build()))
+                    .block(prazo);
         }
 
         @Override
         public void close() {
             cliente.close();
         }
+    }
+
+    private static <T> Mono<T> comContexto(Mono<T> chamada) {
+        var traceparent = MetricasInferencia.traceparent();
+        if (traceparent == null) {
+            return chamada;
+        }
+        var contexto = McpTransportContext.create(Map.of("traceparent", traceparent));
+        return chamada.contextWrite(reativo -> reativo.put(McpTransportContext.KEY, contexto));
     }
 
     private static void exigirSchema(Map<String, Object> schema) {

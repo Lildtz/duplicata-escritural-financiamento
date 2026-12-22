@@ -1,6 +1,6 @@
 # ADR 0019 — Observabilidade de IA
 
-**Status** — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incrementos 2 e 3 planejados.
+**Status** — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incremento 2 aceito localmente, com os dois findings P2 aprovados em Code Review. Incremento 3 planejado.
 
 ## Contexto e decisão
 
@@ -33,9 +33,41 @@ As únicas labels próprias são `provedor`, `operacao`, `resultado` e `direcao`
 
 **Encerramento do finding P2.** Passaram 94 testes focados offline com modelos simulados, 45 do agente e 49 do módulo regulatório. As regressões verificaram a preservação dos resultados, das exceções e das recusas de orçamento diante de falhas da telemetria. Também verificaram a supressão da captura após falha de registro ou durante uma inferência e a ausência de arquivo final em caso de falha de exportação.
 
-## Incrementos seguintes e aceite completo
+## Incremento 2 — Jornadas e correlação
 
-- **2 — Jornadas e correlação.** Instrumentar chamadas MCP, confirmação, abstenção, falhas, recuperação e síntese do RAG no nível da jornada. Correlacionar etapas por contexto técnico em logs e spans, incluindo `traceparent` no MCP HTTPS e contexto local mínimo no stdio. Testar cenários com os fixtures do ADR 0018, zero `tools/call` financeiro após cancelamento ou proposta rejeitada, preservação das fichas em falha de síntese e sigilo em toda a telemetria.
+O timer `ia_jornada_seconds_{count,sum,max}` mede uma ocorrência por etapa executada. As labels próprias são `jornada`, `etapa` e `resultado`, com valores fixos no código ou derivados de enums internos. A descoberta MCP inclui a negociação e a leitura do catálogo de ferramentas. A confirmação mede a espera pela entrada local e essa espera continua excluída do prazo ativo da simulação.
+
+| Componente | Etapas | Desfechos observáveis |
+|---|---|---|
+| Agente financeiro | `turno`, `mcp_descoberta`, `interpretacao`, `confirmacao`, `mcp_chamada` | Sucesso, proposta rejeitada, abstenção sem proposta, confirmação, cancelamento, recusa da ferramenta, timeout e falha. Só se mede `mcp_chamada` após uma confirmação válida. |
+| Cliente regulatório do agente | `consulta_cliente`, `mcp_descoberta`, `mcp_chamada` | Sucesso ou falha por etapa e timeout no limite do subprocesso. |
+| Regulatório | `mcp_servidor`, `consulta`, `recuperacao_lexical`, `recuperacao_semantica`, `sintese` | Resultado da recuperação, ausência de evidências ou cobertura, recuperação indisponível, síntese gerada, abstenção da síntese e falha de síntese com as fichas preservadas. O servidor também mede as chamadas recusadas. A síntese sem fichas é registrada quando solicitada. |
+
+O resumo `ia_recuperacao_fichas_{count,sum,max}` registra uma amostra por consulta regulatória concluída. A amostra é o tamanho da lista final de fichas recuperadas, depois do filtro temporal e do limite de recuperação, entre zero e cinco. Uma falha de síntese conserva a amostra das fichas retornadas. Consultas rejeitadas antes da recuperação e falhas sem resultado ficam fora da contagem. O resumo tem uma única combinação, sem labels.
+
+| Componente | Combinações máximas de `jornada`, `etapa` e `resultado` | Séries de jornada | Séries de quantidade |
+|---|---|---:|---:|
+| Agente financeiro | `turno` (6), `mcp_descoberta` (2), `interpretacao` (5), `confirmacao` (3), `mcp_chamada` (4) | 60 | 0 |
+| Cliente regulatório do agente | `consulta_cliente` (3), `mcp_descoberta` (2), `mcp_chamada` (2) | 21 | 0 |
+| Regulatório | `mcp_servidor` (3), `consulta` (6), `recuperacao_lexical` (4), `recuperacao_semantica` (4), `sintese` (5) | 66 | 3 |
+
+Cada combinação publica três séries no Micrometer Prometheus 1.17.4, a contagem `_count`, a soma `_sum` e o gauge auxiliar `_max`. O teto teórico somado dos dois modos do agente é de 81 séries, com até 60 no modo financeiro e 21 no modo regulatório por JVM. O executável regulatório tem até 69 por JVM. Esses limites cobrem somente as métricas deste incremento, sem buckets, quantis ou exemplares.
+
+A coleta usa a ativação e o registry do incremento 1. Cada JVM mantém as próprias séries. A captura pode incluir `spans.jsonl` ao lado de `snapshot.openmetrics`, com um registro por span concluído, contendo estágio, desfecho, início UTC, duração, `traceId`, `spanId` e `parentSpanId`. Os registros ficam em memória até o encerramento, com limite de 4.096 spans por JVM. Ao ultrapassar o limite, a captura conserva as métricas e suprime o arquivo de spans. Falha de registro de métrica ou etapa em curso suprime a captura do processo. Os spans das CLIs usam o SDK OpenTelemetry local e o diretório explícito da captura, sem exportador de rede.
+
+Cada turno financeiro ou consulta regulatória do agente inicia um trace. O cliente HTTPS injeta apenas `traceparent`. A API do Banco DUP reutiliza a observação HTTP do Spring na thread do adaptador MCP, inclusive durante as chamadas RDE. No stdio, o agente envia apenas `traceparent` em `params._meta` de `tools/call`. O servidor usa o contexto W3C válido como pai do span da ferramenta e cria uma raiz local quando o contexto está ausente ou inválido. O stdout do subprocesso permanece reservado ao protocolo. IDs técnicos ficam exclusivamente nos logs de spans e no contexto de propagação. Prompts, argumentos, respostas, identificadores de negócio, credenciais, conteúdo de fichas, baggage e mensagens de exceção ficam fora da telemetria adicionada.
+
+**Verificação local.** Passaram 199 testes offline com modelos simulados e fixtures do ADR 0018, sendo 79 do agente, 64 do regulatório e 56 da configuração e do transporte MCP do Banco DUP. O transporte HTTPS verifica o trace até a leitura RDE da simulação confirmada. Os casos de cancelamento, abstenção e proposta rejeitada verificam a ausência de chamadas financeiras. No stdio são verificadas a relação pai-filho, as etapas de recuperação e síntese, a preservação das fichas em falha do modelo e a ausência de dados de negócio nos artefatos de telemetria. Uma consulta lexical com as duas CLIs empacotadas confirmou dois snapshots separados, spans pai e filho no mesmo trace e supressão das capturas com `CI=true`.
+
+### Aceite do incremento 2
+
+Os dois findings P2 foram aprovados em Code Review. Cinco regressões focadas passaram offline com as fixtures simuladas. O aceite local reúne essas evidências e a verificação do incremento registrada acima.
+
+- **Quantidade efetiva de fichas.** A regressão stdio confirma o resumo de consultas com zero ou mais fichas e inclui as fichas preservadas após falha de síntese. A falha injetada no registro do resumo preserva o resultado da consulta e impede a publicação da captura incompleta.
+- **Teto de séries.** Os testes de saturação confirmam 60 séries no agente financeiro, 21 no cliente regulatório e 69 no executável regulatório, contando `_count`, `_sum` e `_max`. As regressões financeira e stdio confirmam que pedidos, fichas e identificadores de trace distintos reutilizam as séries existentes.
+
+## Incremento seguinte e aceite completo
+
 - **3 — Dashboards e evidência visual.** Provisionar JSON versionado com o datasource existente e testar consultas com `promtool`. Executar cenários fictícios e conferir resultados no Prometheus e no Grafana. Versionar capturas reais com cenário, revisão, versão do dashboard, modo do provedor, janela UTC e comando de reprodução. Priorizar o README e as páginas **Arquitetura**, **Consulta regulatória** e **Estado e roadmap** da Wiki para apresentação técnica e de portfólio. Os guias versionados detalharão a reprodução. A publicação na Wiki exige autorização própria. A captura usa a stack existente e o navegador.
 
 A recuperação da publicação no GHCR tem acompanhamento e aceite próprios. [Publicação parcial após o ADR 0018](../continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)

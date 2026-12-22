@@ -1530,7 +1530,9 @@ Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentati
 
 O [ADR 0019](adr/0019-observabilidade-de-ia.md) foi aceito em revisão arquitetural. O incremento 1 foi aprovado em Code Review e cobre inferência, tokens, custo estimado e bloqueios de orçamento com snapshots OpenMetrics optativos por JVM. O caminho de importação foi validado com Micrometer Prometheus 1.17.4 e Prometheus 3.13.5. O finding P2 foi encerrado após 94 testes focados com modelos simulados. As regressões confirmaram o isolamento das falhas de telemetria e a supressão de snapshots incompletos.
 
-O incremento 2 abrange jornadas MCP e RAG e sua correlação. O incremento 3 abrange dashboards reproduzíveis e capturas reais de execuções fictícias, com evidências versionadas para README e Wiki. A recuperação do GHCR segue em [Continuous Delivery](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018).
+O incremento 2 instrumenta confirmação, cancelamento, abstenção, falhas MCP, recuperação e síntese do RAG. A correlação usa `traceparent` no HTTPS até a leitura RDE e metadados técnicos no stdio. Passaram 199 testes locais offline com modelos simulados e fixtures do ADR 0018. O incremento foi aceito localmente, com os dois findings P2 aprovados em Code Review após cinco regressões focadas. A verificação confirmou a contagem efetiva de fichas, o teto de séries e a preservação da consulta diante de falha de telemetria. [Aceite do incremento 2](adr/0019-observabilidade-de-ia.md#aceite-do-incremento-2)
+
+O incremento 3 abrange dashboards reproduzíveis e capturas reais de execuções fictícias, com evidências versionadas para README e Wiki. A recuperação do GHCR segue em [Continuous Delivery](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018).
 
 ## Critérios de conclusão
 

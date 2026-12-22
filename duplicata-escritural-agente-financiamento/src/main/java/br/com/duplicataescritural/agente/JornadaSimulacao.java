@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Function;
 import javax.net.ssl.SSLContext;
 
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -60,14 +61,20 @@ public final class JornadaSimulacao {
 
     private final ChatModel modelo;
     private final LongSupplier nanoTempo;
+    private final MetricasInferencia metricas;
 
     public JornadaSimulacao(ChatModel modelo) {
         this(modelo, System::nanoTime);
     }
 
     JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo) {
+        this(modelo, nanoTempo, MetricasInferencia.DESATIVADAS);
+    }
+
+    JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo, MetricasInferencia metricas) {
         this.modelo = modelo;
         this.nanoTempo = nanoTempo;
+        this.metricas = metricas;
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
@@ -75,9 +82,11 @@ public final class JornadaSimulacao {
     }
 
     Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
-        try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-            return executarTurno(pedido, sessao, confirmar);
-        }
+        return medirTurno(etapa -> {
+            try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
+                return processarTurno(pedido, sessao, confirmar, etapa);
+            }
+        });
     }
 
     String executar(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
@@ -85,6 +94,25 @@ public final class JornadaSimulacao {
     }
 
     Turno executarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
+        return medirTurno(etapa -> processarTurno(pedido, sessao, confirmar, etapa));
+    }
+
+    private Turno medirTurno(Function<MetricasInferencia.Etapa, Turno> executar) {
+        try (var etapa = metricas.etapa("financeira", "turno")) {
+            try {
+                return executar.apply(etapa);
+            } catch (Falha falha) {
+                etapa.resultado(falha.resultadoTelemetria);
+                throw falha;
+            } catch (RuntimeException | Error falha) {
+                etapa.resultado("falha");
+                throw falha;
+            }
+        }
+    }
+
+    private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao,
+            Predicate<String> confirmar, MetricasInferencia.Etapa turno) {
         validarPedido(pedido.texto());
         boolean retomada = pedido.premissasAnteriores() != null;
         var anteriores = retomada ? objeto(pedido.premissasAnteriores()) : Map.<String, Object>of();
@@ -93,34 +121,60 @@ public final class JornadaSimulacao {
             throw new Falha("CONTEXTO_EXCEDIDO");
         }
         long inicio = nanoTempo.getAsLong();
-        var contrato = sessao.descobrir();
-        var argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio);
-        if (!McpJsonDefaults.getSchemaValidator().validate(objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
-            throw new Falha("ARGUMENTOS_INVALIDOS");
+        ClienteMcpFinanciamento.ContratoSimulacao contrato;
+        try (var etapa = metricas.etapa("financeira", "mcp_descoberta")) {
+            contrato = sessao.descobrir();
+            etapa.resultado("sucesso");
         }
 
-        var premissas = json(argumentos);
-        var apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
+        Map<String, Object> argumentos;
+        String apresentacao;
+        try (var etapa = metricas.etapa("financeira", "interpretacao")) {
+            try {
+                argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio);
+                if (!McpJsonDefaults.getSchemaValidator().validate(
+                        objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
+                    throw new Falha("ARGUMENTOS_INVALIDOS");
+                }
+                var premissas = json(argumentos);
+                apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
+                etapa.resultado("sucesso");
+            } catch (Falha falha) {
+                etapa.resultado(falha.resultadoTelemetria);
+                throw falha;
+            }
+        }
+
         long antesDaConfirmacao = nanoTempo.getAsLong();
         exigirPrazoInterpretacao(inicio, antesDaConfirmacao);
-        if (!confirmar.test(apresentacao)) {
-            throw new Falha("CANCELADA");
+        try (var etapa = metricas.etapa("financeira", "confirmacao")) {
+            if (!confirmar.test(apresentacao)) {
+                etapa.resultado("cancelada");
+                throw new Falha("CANCELADA");
+            }
+            etapa.resultado("confirmada");
         }
         inicio += nanoTempo.getAsLong() - antesDaConfirmacao;
         var prazo = restante(inicio, LIMITE_MCP);
 
         CallToolResult resposta;
-        try {
-            resposta = sessao.simular(argumentos, prazo);
-        } catch (RuntimeException falha) {
-            throw new Falha(reactor.core.Exceptions.unwrap(falha) instanceof TimeoutException
-                    || falha.getCause() instanceof TimeoutException
-                    ? "TEMPO_MCP_ESGOTADO" : "FALHA_MCP");
+        Map<?, ?> dados;
+        try (var etapa = metricas.etapa("financeira", "mcp_chamada")) {
+            try {
+                resposta = sessao.simular(argumentos, prazo);
+            } catch (RuntimeException falha) {
+                var encerramento = new Falha(reactor.core.Exceptions.unwrap(falha) instanceof TimeoutException
+                        || falha.getCause() instanceof TimeoutException ? "TEMPO_MCP_ESGOTADO" : "FALHA_MCP");
+                etapa.resultado(encerramento.resultadoTelemetria);
+                throw encerramento;
+            }
+            dados = validarResposta(resposta, contrato.saida());
+            etapa.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
         }
-        var dados = validarResposta(resposta, contrato.saida());
         var resultado = json(dados);
         restante(inicio, LIMITE_ATIVO);
         if (Boolean.TRUE.equals(resposta.isError())) {
+            turno.resultado("rejeitada");
             return new Turno(resultado, null, !"PARAMETROS_INVALIDOS".equals(dados.get("codigo")));
         }
         var retidas = new LinkedHashMap<String, Object>();
@@ -130,6 +184,7 @@ public final class JornadaSimulacao {
             }
         }
         var memoria = json(retidas);
+        turno.resultado("sucesso");
         return new Turno(resultado,
                 memoria.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES ? memoria : null, true);
     }
@@ -162,6 +217,9 @@ public final class JornadaSimulacao {
         try {
             Thread.startVirtualThread(tarefa);
             var resposta = tarefa.get(exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong()), TimeUnit.NANOSECONDS);
+            if (resposta != null && resposta.getResults().isEmpty()) {
+                throw new Falha("PROPOSTA_INVALIDA", "abstencao");
+            }
             if (resposta == null || resposta.getResults().size() != 1) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
@@ -171,9 +229,12 @@ public final class JornadaSimulacao {
                     && uso.getPromptTokens() > JANELA_CONTEXTO - MAX_TOKENS) {
                 throw new Falha("CONTEXTO_EXCEDIDO");
             }
+            if (chamadas.isEmpty()) {
+                throw new Falha(retomada ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA", "abstencao");
+            }
             if ((uso != null && uso.getCompletionTokens() != null && uso.getCompletionTokens() > MAX_TOKENS)
                     || chamadas.size() != 1 || !definicao.name().equals(chamadas.getFirst().name())) {
-                throw new Falha(retomada && chamadas.isEmpty() ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA");
+                throw new Falha("PROPOSTA_INVALIDA");
             }
             var argumentos = chamadas.getFirst().arguments();
             if (argumentos == null || argumentos.getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
@@ -269,8 +330,21 @@ public final class JornadaSimulacao {
     record Turno(String resposta, String premissas, boolean atualizarMemoria) { }
 
     static final class Falha extends RuntimeException {
+        private final String resultadoTelemetria;
+
         Falha(String codigo) {
+            this(codigo, switch (codigo) {
+                case "CANCELADA" -> "cancelada";
+                case "TEMPO_MODELO_ESGOTADO", "TEMPO_MCP_ESGOTADO", "TEMPO_TOTAL_ESGOTADO" -> "timeout";
+                case "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "RECORTE_ALTERADO", "PEDIDO_INVALIDO",
+                        "RETOMADA_INVALIDA", "CONTEXTO_EXCEDIDO" -> "rejeitada";
+                default -> "falha";
+            });
+        }
+
+        private Falha(String codigo, String resultadoTelemetria) {
             super(codigo);
+            this.resultadoTelemetria = resultadoTelemetria;
         }
 
         boolean limparMemoria() {

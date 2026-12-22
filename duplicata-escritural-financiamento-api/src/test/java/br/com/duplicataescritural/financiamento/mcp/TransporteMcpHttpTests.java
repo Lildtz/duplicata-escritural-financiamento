@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
@@ -35,6 +37,7 @@ import com.nimbusds.jose.JOSEException;
 import com.sun.management.OperatingSystemMXBean;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
+import io.opentelemetry.api.trace.Span;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -209,6 +212,55 @@ class TransporteMcpHttpTests {
                     throw new AssertionError("Não deve pedir confirmação com premissas ausentes.");
                 })).hasMessage("ARGUMENTOS_INVALIDOS");
         verifyNoInteractions(rde);
+    }
+
+    @Test
+    void correlacionaTurnoConfirmadoComBancoESinalizaCancelamentoEAbstencao(@TempDir Path destino) throws Exception {
+        fotografiaAutorizada();
+        var agendas = rde.listarAgendas(PRIMEIRA_PAGINA);
+        clearInvocations(rde);
+        var traceBanco = new AtomicReference<String>();
+        when(rde.listarAgendas(PRIMEIRA_PAGINA)).thenAnswer(chamada -> {
+            traceBanco.set(Span.current().getSpanContext().getTraceId());
+            return agendas;
+        });
+        var proposta = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02").toString();
+        var modelo = mock(ChatModel.class);
+        when(modelo.call(any(Prompt.class))).thenReturn(SessaoAgenteFixture.proposta(proposta),
+                SessaoAgenteFixture.proposta(proposta), new ChatResponse(List.of()),
+                SessaoAgenteFixture.proposta(argumentos("agenda-fixture").put("tarifa", 42).toString()));
+        var recursoMcp = URI.create(recurso);
+        SessaoAgenteFixture.comTelemetria(destino, modelo, jornada -> {
+            var resultado = jornada.executar("Pedido fictício sigiloso", recursoMcp, token, identidade.tls, p -> true);
+            assertThat(json.readTree(resultado).path("estado").asString()).isEqualTo("CALCULADA");
+            assertThatThrownBy(() -> jornada.executar("Cancelar", recursoMcp, token, identidade.tls, p -> false))
+                    .hasMessage("CANCELADA");
+            assertThatThrownBy(() -> jornada.executar("Sem taxa", recursoMcp, token, identidade.tls, p -> {
+                throw new AssertionError("Abstenção n?o deve pedir confirmação.");
+            })).hasMessage("PROPOSTA_INVALIDA");
+            assertThatThrownBy(() -> jornada.executar("Proposta fora do schema", recursoMcp, token, identidade.tls, p -> {
+                throw new AssertionError("Proposta rejeitada n?o deve pedir confirmação.");
+            })).hasMessage("ARGUMENTOS_INVALIDOS");
+        });
+        verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
+        Path captura;
+        try (var arquivos = Files.list(destino)) {
+            captura = arquivos.toList().getFirst();
+        }
+        String metricas = Files.readString(captura.resolve("snapshot.openmetrics"));
+        String spans = Files.readString(captura.resolve("spans.jsonl"));
+        var chamada = spans.lines().map(json::readTree).filter(e -> "mcp_chamada".equals(e.path("etapa").asString()))
+                .toList();
+        assertThat(chamada).hasSize(1);
+        var trace = chamada.getFirst().path("traceId").asString();
+        assertThat(trace).matches("[0-9a-f]{32}").isEqualTo(traceBanco.get());
+        assertThat(spans.lines().map(json::readTree).filter(e -> "turno".equals(e.path("etapa").asString()))
+                .filter(e -> e.path("traceId").asString().equals(trace)).findFirst()).hasValueSatisfying(raiz ->
+                assertThat(chamada.getFirst().path("parentSpanId")).isEqualTo(raiz.path("spanId")));
+        assertThat(metricas).contains("resultado=\"confirmada\"", "resultado=\"cancelada\"",
+                "resultado=\"abstencao\"", "resultado=\"rejeitada\"").doesNotContain(trace, "traceId");
+        assertThat(metricas + spans).doesNotContain("Pedido fictício sigiloso", "agenda-fixture", IUD,
+                token, CNPJ_FINANCIADOR, RECIBO, "taxaDescontoMensal", "9617.35");
     }
 
     @Test

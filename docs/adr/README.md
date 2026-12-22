@@ -22,7 +22,7 @@
 
 - [ADR 0018 — AI Evals reproduzíveis](0018-ai-evals-reproduziveis.md) — Aceito em Architecture Review. Incrementos 1, 2 e 3 aprovados em Code Review. Aceite operacional com modelos reais pendente.
 
-- [ADR 0019 — Observabilidade de IA](0019-observabilidade-de-ia.md) — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Jornadas, correlação e evidências visuais planejadas.
+- [ADR 0019 — Observabilidade de IA](0019-observabilidade-de-ia.md) — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incremento 2 aceito localmente, com os dois findings P2 aprovados em Code Review. Evidências visuais planejadas.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

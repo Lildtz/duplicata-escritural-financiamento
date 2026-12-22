@@ -1,6 +1,6 @@
 # ADR 0018 — AI Evals reproduzíveis
 
-**Status** — Aceito em Architecture Review. Incremento 1 aprovado em Code Review. Incrementos 2 e 3 planejados.
+**Status** — Aceito em Architecture Review. Incrementos 1 e 2 aprovados em Code Review. Incremento 3 planejado.
 
 ## Contexto e decisão
 
@@ -32,6 +32,16 @@ Manter os casos nos módulos atuais permite reusar testes e relatórios do check
 Os casos fictícios iniciais ficam versionados nas próprias suítes. A demonstração existente com Ollama tem a tag JUnit `modelo-real`. A tarefa de testes do Banco DUP exclui essa tag em CI mesmo com `TESTE_OLLAMA_LOCAL=1`. Novos ensaios reais devem ser excluídos do check obrigatório no módulo que os executar.
 
 Na verificação local offline passaram 43 testes do agente, 19 de configuração MCP e 33 de transporte HTTPS. A execução simulou o ambiente da CI com `TESTE_OLLAMA_LOCAL=1`, seletor OpenAI e credencial fictícia. Os relatórios JUnit confirmaram a exclusão da demonstração com modelo real. A evidência vertical com PostgreSQL e Signatária foi reutilizada do ADR 0013.
+
+### Evidências do incremento 2
+
+O dataset `avaliacao-rag-v1.json` usa fichas fictícias e IDs estáveis. Exercita a recuperação lexical, os limites inclusivos da cobertura, a ausência de cobertura apesar da vigência aberta, a referência fora do contexto, a abstenção por assunto e a síntese vazia por evidência insuficiente. Um caso de controle usa uma afirmação incorreta com citação válida. A rubrica do teste detecta a divergência contra o fato versionado e a nota da ficha. A validação da aplicação continua estrutural. A avaliação do suporte factual de paráfrases reais pertence ao aceite operacional.
+
+A fixture reserva, antes da consulta, até duas solicitações HTTP (estado de residência e geração), 4.096 tokens de entrada como reserva conservadora da janela e 384 de saída conforme o limite enviado ao simulador. Verifica os limites de chamadas, entrada, saída e custo acumulável com preços fictícios. Cada rejeição ocorre antes da primeira solicitação HTTP do caso. A reserva é do experimento simulado e os valores representam tetos, sem medição de uso real. A CI continua sem inferência externa e com custo de API zero.
+
+A recuperação semântica, o descarregamento solicitado, a preservação das fichas ao esgotar os 30 s entre recuperação e síntese e a leitura limitada do corpo HTTP são verificados pelas fixtures existentes. A suíte MCP stdio cobre o transporte do resultado estruturado. [Guia da consulta](../consulta-regulatoria.md)
+
+O build offline de `duplicata-escritural-regulacao-mcp` aprovou 61 testes, incluindo seis cenários do dataset e cinco verificações de bloqueio prévio por orçamento. A tarefa de testes do agente estava atualizada no Gradle.
 
 ## Aceite operacional
 

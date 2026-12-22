@@ -1504,7 +1504,11 @@ A proposta para as páginas **Home**, **Arquitetura**, **Capacidades e contratos
 
 ## AI Evals
 
-O [ADR 0018](adr/0018-ai-evals-reproduziveis.md) foi aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. A validação offline aprovou 95 testes (43 do agente, 19 de configuração MCP e 33 de transporte HTTPS). Os relatórios JUnit confirmaram a exclusão da demonstração real com seletor OpenAI, credencial fictícia e opção de demonstração habilitada no ambiente de CI simulado. Os incrementos de RAG e orçamentos e de aceite operacional optativo permanecem planejados. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação.
+O [ADR 0018](adr/0018-ai-evals-reproduziveis.md) foi aceito em Architecture Review. O incremento 1 foi aprovado em Code Review. A validação offline aprovou 95 testes (43 do agente, 19 de configuração MCP e 33 de transporte HTTPS). Os relatórios JUnit confirmaram a exclusão da demonstração real com seletor OpenAI, credencial fictícia e opção de demonstração habilitada no ambiente de CI simulado.
+
+O incremento 2 foi aprovado em Code Review. O build offline do módulo regulatório aprovou 61 testes, incluindo seis cenários fictícios de RAG e cinco verificações de bloqueio antes da primeira solicitação HTTP por orçamento insuficiente. A validação reusou as fixtures de prazos e de MCP stdio. [Evidências do incremento 2](adr/0018-ai-evals-reproduziveis.md#evidências-do-incremento-2)
+
+O incremento 3 de aceite operacional optativo permanece planejado. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação.
 
 ---
 

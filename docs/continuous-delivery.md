@@ -1375,6 +1375,40 @@ postergado. [Aceite operacional do ADR 0017](adr/0017-memoria-conversacional-do-
 
 Fonte da evidência de CI e publicação no GHCR para essa revisão: confirmação do mantenedor.
 
+### Publicação parcial após o merge do ADR 0018
+
+Em 22/12/2026, o PR #64 integrou a entrega técnica aprovada do ADR 0018 na
+`main`, no SHA `ed7b0545ba5918f598ce74d18f20226ca7879408`. O check **Build e testes**
+passou na CI de push `51148577197`. A publicação `51150005321` ficou parcial:
+a API da Signatária concluiu a publicação e os jobs abaixo falharam na
+tentativa 3. [CI de push](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51148577197) ·
+[Publicação](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51150005321/attempts/3)
+
+| Imagem em `ghcr.io/lildtz` | Job | Artefato da tentativa 3 | Entradas Java no relatório |
+| --- | --- | --- | ---: |
+| `duplicata-escritural-financiamento-api` | [157972958627](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51150005321/job/157972958627) | [17587626089](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51150005321/artifacts/17587626089) | 105 |
+| `duplicata-escritural-signataria-worker` | [157972959461](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51150005321/job/157972959461) | [17586733472](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51150005321/artifacts/17586733472) | 124 |
+
+Os dois jobs validaram os bootJARs da CI autorizada, passaram pela reconciliação
+do inventário Java (F01) e pelo vínculo entre a imagem e o relatório (F02).
+Os SHA-256 dos ZIPs conferem com os metadados do GitHub. Os relatórios identificam
+o SHA do merge e os IDs das imagens empacotadas, com zero achados críticos.
+
+Na etapa **Publicar somente tag ainda ausente**, o `docker push` terminou com
+`unknown blob` e código 1, antes da confirmação do digest remoto. No Worker,
+as oito camadas apareciam como enviadas ou existentes, sequência compatível
+com uma rejeição na gravação do manifesto. Os logs disponíveis omitem a
+operação HTTP e o digest do blob. Os ZIPs contêm os relatórios Trivy e os
+metadados do índice Java. O registro `*-publicacao.json` ficou ausente.
+
+A causa no registro segue pendente de diagnóstico pelo suporte do GitHub.
+A evidência disponível é insuficiente para classificar a falha como transitória
+ou justificar alteração no workflow. A recuperação deve preservar F01, F02,
+os bootJARs da tentativa de CI autorizada, a proteção contra sobrescrita e a
+confirmação do digest remoto. A promoção do par API/Worker da Signatária depende
+da confirmação dos dois digests para a mesma revisão e tentativa de CI autorizada.
+[ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

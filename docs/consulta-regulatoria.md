@@ -2,6 +2,15 @@
 
 Os três incrementos do [ADR 0016](adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega) estão integrados à `main`. A busca lexical offline retorna notas autorais sobre Opt-in, Opt-out e Agenda Online com referências às fontes oficiais. A recuperação semântica e a síntese são optativas e têm aceite operacional com modelos reais pendente.
 
+O ADR 0018 automatizou seis cenários com dados fictícios de RAG e cinco
+verificações de orçamento insuficiente antes da primeira solicitação HTTP.
+A CI executa esses casos com modelos simulados. A avaliação operacional da
+recuperação semântica aguarda o modelo de embeddings aprovado
+(`embeddinggemma:300m-qat-q4_0`). A síntese com Ollama aguarda execução em
+condições de memória e paginação adequadas.
+[Dataset e evidências](adr/0018-ai-evals-reproduziveis.md#evidências-do-incremento-2) ·
+[Aceite operacional local](adr/0018-ai-evals-reproduziveis.md#retomada-do-aceite-operacional-local)
+
 ## Fluxo de consulta e RAG
 
 O RAG (geração aumentada por recuperação) usa as fichas selecionadas como contexto para a síntese. A consulta começa pela busca lexical, com recuperação semântica optativa quando os termos não encontram correspondência.

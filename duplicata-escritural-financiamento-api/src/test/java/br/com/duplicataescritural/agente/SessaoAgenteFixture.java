@@ -7,6 +7,7 @@ import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -16,9 +17,20 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.StandardEnvironment;
 
 public final class SessaoAgenteFixture {
     private SessaoAgenteFixture() { }
+
+    public static ChatModel modeloOpenAiAutorizado() {
+        var ambiente = new StandardEnvironment();
+        ambiente.getPropertySources().addFirst(new MapPropertySource("perfil-ensaio", Map.of(
+                "AGENTE_LLM_PROVEDOR", "openai", "AGENTE_LLM_OPENAI_MODELO", OrcamentoOpenAi.MODELO)));
+        return AgenteFinanciamento.selecionarModelo(ambiente, () -> {
+            throw new AssertionError("O ensaio exige OpenAI.");
+        }, ConfiguracaoOpenAi::modelo);
+    }
 
     public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
             Consumer<String> aposResultado) {

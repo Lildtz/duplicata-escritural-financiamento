@@ -29,7 +29,7 @@ Manter os casos nos módulos atuais permite reusar testes e relatórios do check
 | Identidade, autorização e revogação | `ConfiguracaoMcpTests`, `IdentidadeMcpFixture`, `TransporteMcpHttpTests` e `FluxoJornadaRdeVerticalTests`. Reusam a evidência de recusa sem leitura RDE quando falta vínculo e de ausência de resultado parcial quando há Opt-out durante o lote. |
 | Isolamento e falhas dos provedores | `SelecaoProvedorTests`, `OllamaContratoTests`, `OpenAiContratoTests`, `ConsultaRegulatoriaTests` do agente e `RegulacaoStdioTests`. Usam respostas simuladas, credenciais fictícias e processos locais. |
 
-Os casos fictícios iniciais ficam versionados nas próprias suítes. A demonstração existente com Ollama tem a tag JUnit `modelo-real`. A tarefa de testes do Banco DUP exclui essa tag em CI mesmo com `TESTE_OLLAMA_LOCAL=1`. Novos ensaios reais devem ser excluídos do check obrigatório no módulo que os executar.
+Os casos fictícios iniciais ficam versionados nas próprias suítes. As demonstrações com Ollama e OpenAI têm a tag JUnit `modelo-real`. A tarefa de testes do Banco DUP exclui essa tag em CI mesmo com `TESTE_OLLAMA_LOCAL=1` e `TESTE_OPENAI=1`. Novos ensaios reais devem ser excluídos do check obrigatório no módulo que os executar.
 
 Na verificação local offline passaram 43 testes do agente, 19 de configuração MCP e 33 de transporte HTTPS. A execução simulou o ambiente da CI com `TESTE_OLLAMA_LOCAL=1`, seletor OpenAI e credencial fictícia. Os relatórios JUnit confirmaram a exclusão da demonstração com modelo real. A evidência vertical com PostgreSQL e Signatária foi reutilizada do ADR 0013.
 
@@ -91,6 +91,28 @@ Em 22/12/2026, na revisão `c417e78b06d7866b043f57f50f0aaa5782acb309`, a presen�
 | Confirmação e execução | Proposta cancelada na confirmação. Zero `tools/call` e zero consultas RDE. |
 
 O caso em português passou até a validação da proposta. A amostra cobre um pedido. O aceite operacional completo do incremento 3 permanece pendente.
+
+#### Ensaio OpenAI com MCP HTTPS
+
+Com autorização explícita para a execução e `OPENAI_API_KEY` fornecida externamente, defina `TESTE_OPENAI=1` e `AGENTE_LLM_OPENAI_AUTORIZADO=1` no processo, fora da CI. Execute uma vez o método a seguir. O teste fixa `gpt-6-luna`, usa um único orçamento e reutiliza os quatro primeiros casos fictícios de `TransporteMcpHttpTests` com o endpoint MCP HTTPS de loopback, identidade efêmera e `GatewayRde` simulado.
+
+```shell
+./gradlew --offline --no-daemon :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOpenAi' --rerun
+```
+
+Os três casos positivos verificam as premissas antes do `SIM` da fixture, exigem releitura RDE e comparam a fotografia e o resultado completo da retomada com os do pedido completo. O quarto exige uma resposta sem proposta, nenhuma confirmação e nenhuma leitura RDE adicional. Consulte no XML JUnit as latências de contagem e geração somadas e do MCP da confirmação ao resultado. Para respostas validadas, a contagem coincide com a entrada reportada. Estime a reserva somando o custo da entrada e de 1.024 tokens de saída por geração. Estime o uso substituindo esse limite pelos tokens de saída reportados. A reserva máxima dos quatro casos é US$ 0,003584, sob o teto de US$ 0,004. [Tarifas](https://developers.openai.com/api/docs/pricing)
+
+Em 22/12/2026, o ensaio foi executado uma vez com o diff da fixture sobre `053d8148527cc85b7bf1d843fdbde68235ae722c`. As quatro contagens e quatro gerações retornaram uso validado, sem retry ou fallback. O ensaio foi aprovado em Code Review. O teste JUnit falhou no critério de abstenção, cujo aceite operacional permanece pendente.
+
+| Caso | Resultado observado | OpenAI (ms) | MCP confirmado (ms) | Tokens entrada / saída / total | Custo estimado (US$) |
+|---|---|---:|---:|---:|---:|
+| FIN-1 — Simulação confirmada | Premissas validadas e resultado `CALCULADA`, com líquido estimado de R$ 9.617,35 | 4.757 | 135 | 521 / 70 / 591 | 0,000100125 |
+| FIN-2 — Retomada | Agenda e IUD preservados, taxa de 3% ao mês, tarifa desconhecida, nova confirmação e releitura RDE | 1.488 | 17 | 566 / 68 / 634 | 0,000104750 |
+| FIN-3 — Pedido completo | Nova confirmação e releitura RDE, com resultado estruturado idêntico ao da retomada | 1.407 | 34 | 516 / 68 / 584 | 0,000098500 |
+| FIN-4 — Taxa ausente | O modelo propôs uma chamada. A asserção da fixture bloqueou a proposta antes da confirmação e de `tools/call`. A jornada registrou `FALHA_MODELO`. O bloqueio adicional pertence à fixture de teste | 1.287 | — | 512 / 64 / 576 | 0,000096000 |
+| **Total de uso** | **Três simulações confirmadas** | | | **2.115 / 270 / 2.385** | **0,000399375** |
+
+A reserva acumulada foi US$ 0,002312375. O custo estimado aplica as tarifas conservadoras do perfil ao uso reportado. A amostra tem um pedido por caso, com confirmação fornecida pela fixture, RDE simulado e latências agregadas por etapa. O limite da janela, o Ollama e o ensaio regulatório seguem pendentes no aceite operacional do incremento 3. A verificação offline aprovou 72 testes do agente, 19 de configuração MCP e 35 de transporte HTTPS. Com os dois opt-ins ativos e credencial fictícia, os relatórios da CI simulada excluíram os ensaios reais.
 
 ## Política permanente de custo
 

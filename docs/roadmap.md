@@ -1512,6 +1512,8 @@ O incremento 3 e a migração para Responses foram aprovados em Code Review. O a
 
 O primeiro ensaio operacional OpenAI teve aceite parcial. Um pedido fictício em português gerou uma proposta com schema e argumentos válidos, dentro do limite de chamadas e custo. A sessão foi encerrada na confirmação local, com zero chamadas à ferramenta MCP. O roteiro com modelos locais e as demais verificações operacionais do incremento 3 permanecem pendentes. [Resultado OpenAI](adr/0018-ai-evals-reproduziveis.md#retomada-do-ensaio-openai) · [Roteiro e evidências](adr/0018-ai-evals-reproduziveis.md#aceite-operacional)
 
+Em 22/12/2026, uma execução optativa com `gpt-6-luna`, MCP HTTPS real e `GatewayRde` simulado validou a simulação confirmada, a retomada e a equivalência com o pedido completo. O critério de abstenção falhou porque o modelo propôs uma chamada sem taxa informada. A asserção da fixture bloqueou a proposta antes da confirmação e de `tools/call`. Esse bloqueio adicional pertence à fixture de teste. O ensaio foi aprovado em Code Review com o aceite da abstenção pendente. As quatro contagens e quatro gerações consumiram 2.115 tokens de entrada e 270 de saída, com reserva de US$ 0,002312375 e custo estimado de US$ 0,000399375. A latência OpenAI variou de 1.287 a 4.757 ms por caso e a do MCP após confirmação, de 17 a 135 ms. A amostra cobre quatro pedidos e mantém pendentes a abstenção com modelo real, o limite da janela, o roteiro com Ollama e o ensaio regulatório. A verificação offline confirmou a exclusão dos ensaios reais da CI mesmo com ambos os opt-ins ativos. [Roteiro e métricas por caso](adr/0018-ai-evals-reproduziveis.md#ensaio-openai-com-mcp-https)
+
 ---
 
 ## Critérios de conclusão

@@ -182,6 +182,11 @@ class SinteseRegulatoriaTests {
     private ConsultaCatalogo.Resultado consultarComOrcamento(
             Orcamento orcamento, String pergunta, LocalDate data) {
         orcamento.reservar(RESERVA_SINTESE);
+        return new ConsultaCatalogo(catalogoAvaliacao(), null, null, endereco())
+                .consultar(pergunta, data, true, nanoTempo::get, nanoTempo.get());
+    }
+
+    static CatalogoRegulatorio catalogoAvaliacao() {
         var url = URI.create("https://www.b3.com.br/exemplo-ficticio");
         var zafira = new CatalogoRegulatorio.Evidencia("janela-zafira", CatalogoRegulatorio.Tipo.MANUAL,
                 "Entidade Fictícia", "Manual fictício Zafira", "edicao-ficticia-1", FIM_COBERTURA,
@@ -191,9 +196,7 @@ class SinteseRegulatoriaTests {
                 "Entidade Fictícia", "Manual fictício Rubi", "edicao-ficticia-2", FIM_COBERTURA,
                 INICIO_COBERTURA, null, INICIO_COBERTURA, FIM_COBERTURA, "-", url, "Seção RB-09",
                 "A janela Rubi dura 9 dias.");
-        var catalogo = new CatalogoRegulatorio("avaliacao-rag-v1", List.of(zafira, rubi));
-        return new ConsultaCatalogo(catalogo, null, null, endereco())
-                .consultar(pergunta, data, true, nanoTempo::get, nanoTempo.get());
+        return new CatalogoRegulatorio("avaliacao-rag-v1", List.of(zafira, rubi));
     }
 
     private record Consumo(int chamadas, int entrada, int saida) {

@@ -1508,7 +1508,7 @@ O [ADR 0018](adr/0018-ai-evals-reproduziveis.md) foi aceito em Architecture Revi
 
 O incremento 2 foi aprovado em Code Review. O build offline do módulo regulatório aprovou 61 testes, incluindo seis cenários fictícios de RAG e cinco verificações de bloqueio antes da primeira solicitação HTTP por orçamento insuficiente. A validação reusou as fixtures de prazos e de MCP stdio. [Evidências do incremento 2](adr/0018-ai-evals-reproduziveis.md#evidências-do-incremento-2)
 
-O incremento 3 de aceite operacional optativo permanece planejado. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação.
+O incremento 3 e a migração para Responses foram aprovados em Code Review. O aceite técnico abrange o ensaio optativo com Ollama e a contagem e reserva prévia da OpenAI verificadas por HTTP simulado. O aceite operacional com modelos reais permanece pendente. A Wiki poderá refletir a entrega nas páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** após integração e autorização de publicação. [Roteiro e evidências](adr/0018-ai-evals-reproduziveis.md#aceite-operacional)
 
 ---
 

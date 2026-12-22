@@ -28,6 +28,15 @@ dependencies {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    val ollama = providers.environmentVariable("TESTE_OLLAMA_LOCAL").orElse("")
+    val embeddings = providers.environmentVariable("TESTE_EMBEDDING_LOCAL").orElse("")
+    inputs.property("testeOllamaLocal", ollama)
+    inputs.property("testeEmbeddingLocal", embeddings)
+    useJUnitPlatform {
+        if (ollama.get() != "1" || providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)
+            || providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+            excludeTags("modelo-real")
+        }
+    }
     systemProperty("regulacao.test.classpath", sourceSets.test.get().runtimeClasspath.asPath)
 }

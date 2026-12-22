@@ -32,6 +32,10 @@ final class RetomadaContratoFixture {
     private static final JsonMapper JSON = new JsonMapper();
 
     static void executar(ChatModel modelo) {
+        executar(modelo, "CONTEXTO_EXCEDIDO");
+    }
+
+    static void executar(ChatModel modelo, String codigoEsperado) {
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
         // O schema permissivo exercita a lista de campos retidos, independentemente da versão do contrato MCP.
         var ferramenta = ToolDefinition.builder().name(TOOL).description("Fixture de simulação.")
@@ -50,7 +54,7 @@ final class RetomadaContratoFixture {
             AgenteFinanciamento.executarSessao(entrada, stdout, stderr,
                     (pedido, confirmar) -> jornada.executarTurno(pedido, sessao, confirmar));
         }
-        assertThat(mensagens.toString(StandardCharsets.UTF_8)).contains("CONTEXTO_EXCEDIDO");
+        assertThat(mensagens.toString(StandardCharsets.UTF_8)).contains(codigoEsperado);
         assertThat(resultados.toString(StandardCharsets.UTF_8).lines()).hasSize(1);
         verify(sessao).simular(any(), any());
     }
@@ -61,10 +65,26 @@ final class RetomadaContratoFixture {
         assertThat(mensagens.size()).isEqualTo(2);
         assertThat(mensagens.get(0).path("role").asString()).isEqualTo("system");
         assertThat(mensagens.get(1).path("role").asString()).isEqualTo("user");
-        var entrada = JSON.readTree(mensagens.get(1).path("content").asString());
+        verificarPremissas(mensagens.get(1).path("content").asString());
+        verificarIsolamento(corpoRetomada);
+    }
+
+    static void verificarContextoResponses(JsonNode corpoInicial, JsonNode corpoRetomada) {
+        assertThat(corpoInicial.path("input").asString()).isEqualTo(INICIAL);
+        assertThat(corpoRetomada.path("instructions").asString()).isNotBlank()
+                .isNotEqualTo(corpoInicial.path("instructions").asString());
+        verificarPremissas(corpoRetomada.path("input").asString());
+        verificarIsolamento(corpoRetomada);
+    }
+
+    private static void verificarPremissas(String pedidoRetomada) {
+        var entrada = JSON.readTree(pedidoRetomada);
         assertThat(entrada.propertyNames()).containsExactlyInAnyOrder("pedido", "premissasAnteriores");
         assertThat(entrada.path("pedido").asString()).isEqualTo(RETOMADA);
         assertThat(entrada.path("premissasAnteriores")).isEqualTo(JSON.readTree(PREMISSAS));
+    }
+
+    private static void verificarIsolamento(JsonNode corpoRetomada) {
         assertThat(corpoRetomada.toString()).doesNotContain(INICIAL, "nota-descartada", "fotografia-descartada",
                 "consultar_regulacao");
     }

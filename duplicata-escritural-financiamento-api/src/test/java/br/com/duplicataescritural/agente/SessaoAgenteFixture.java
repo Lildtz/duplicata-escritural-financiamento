@@ -7,6 +7,8 @@ import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import javax.net.ssl.SSLContext;
 
@@ -20,6 +22,11 @@ public final class SessaoAgenteFixture {
 
     public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
             Consumer<String> aposResultado) {
+        return executar(pedidos, recurso, token, tls, modelo, aposResultado, (turno, proposta) -> true);
+    }
+
+    public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
+            Consumer<String> aposResultado, BiPredicate<Integer, String> antesDeConfirmar) {
         var jornada = new JornadaSimulacao(modelo);
         var entrada = new BufferedInputStream(new ByteArrayInputStream(pedidos.getBytes(StandardCharsets.UTF_8)));
         var resultados = new ByteArrayOutputStream();
@@ -31,8 +38,12 @@ public final class SessaoAgenteFixture {
                 aposResultado.accept(resultado);
             }
         }; var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
-            AgenteFinanciamento.executarSessao(entrada, stdout, stderr,
-                    (pedido, confirmar) -> jornada.executarTurno(pedido, recurso, token, tls, confirmar));
+            var turno = new AtomicInteger();
+            AgenteFinanciamento.executarSessao(entrada, stdout, stderr, (pedido, confirmar) -> {
+                int numero = turno.incrementAndGet();
+                return jornada.executarTurno(pedido, recurso, token, tls,
+                        proposta -> antesDeConfirmar.test(numero, proposta) && confirmar.test(proposta));
+            });
         }
         return new Saida(resultados.toString(StandardCharsets.UTF_8).lines().toList(),
                 mensagens.toString(StandardCharsets.UTF_8));

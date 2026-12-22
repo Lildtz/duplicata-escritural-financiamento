@@ -2,6 +2,7 @@ package br.com.duplicataescritural.financiamento.mcp;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,6 +17,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -28,6 +30,7 @@ import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde;
 import com.nimbusds.jose.JOSEException;
+import com.sun.management.OperatingSystemMXBean;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import org.junit.jupiter.api.AfterAll;
@@ -36,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -297,43 +301,109 @@ class TransporteMcpHttpTests {
 
     @Tag("modelo-real")
     @EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void executaDemonstracaoComOllamaLocal(boolean tarifaConhecida) {
+    @Test
+    @Timeout(value = 7, unit = TimeUnit.MINUTES)
+    void executaDemonstracaoComOllamaLocal() {
+        assertThat(System.getenv("OLLAMA_NO_CLOUD")).isEqualTo("1");
+        assertThat(System.getenv("OLLAMA_HOST")).isEqualTo("127.0.0.1:11434");
+        var memoria = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+        var ollama = ConfiguracaoOllama.modeloLocal();
+        var inferencias = new AtomicInteger();
+        executaRoteiroOperacional(prompt -> {
+            int numero = inferencias.incrementAndGet();
+            long livreAntes = memoria.getFreeMemorySize() / (1024 * 1024);
+            assertThat(livreAntes).isGreaterThanOrEqualTo(2048);
+            long inicio = System.nanoTime();
+            var resposta = ollama.call(prompt);
+            long livreDepois = memoria.getFreeMemorySize() / (1024 * 1024);
+            var uso = resposta.getMetadata().getUsage();
+            System.out.printf("FIN-%d ms=%d RAM_MiB=%d/%d entrada=%s saida=%s%n", numero,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio), livreAntes, livreDepois,
+                    uso.getPromptTokens(), uso.getCompletionTokens());
+            assertThat(livreDepois).isGreaterThanOrEqualTo(512);
+            return resposta;
+        });
+    }
+
+    @Test
+    void verificaRoteiroOperacionalComPropostasSimuladas() {
+        var inferencias = new AtomicInteger();
+        executaRoteiroOperacional(prompt -> {
+            var proposta = argumentos("agenda-fixture");
+            return switch (inferencias.incrementAndGet()) {
+                case 1 -> SessaoAgenteFixture.proposta(proposta.put("taxaDescontoMensal", "0.02").toString());
+                case 2, 3 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
+                        .put("taxaDescontoMensal", "0.03").toString());
+                case 4 -> new ChatResponse(List.of(new Generation(new AssistantMessage("Qual a taxa mensal?"))));
+                case 5 -> SessaoAgenteFixture.proposta(proposta.putNull("tarifa")
+                        .put("taxaDescontoMensal", "0.04").toString());
+                default -> throw new AssertionError("Inferência fora do roteiro.");
+            };
+        });
+    }
+
+    private void executaRoteiroOperacional(ChatModel modelo) {
         fotografiaAutorizada();
+        var inferencias = new AtomicInteger();
+        var confirmacoes = new AtomicInteger();
         var pedido = "Quero simular o desconto da duplicata de IUD " + IUD
-                + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é "
-                + (tarifaConhecida ? "de R$ 10,00." : "desconhecida.");
-        var resultado = json.readTree(new JornadaSimulacao(ConfiguracaoOllama.modeloLocal())
-                .executar(pedido, URI.create(recurso), token, identidade.tls, premissas -> {
-                    verifyNoInteractions(rde);
-                    var proposta = json.readTree(premissas);
-                    assertThat(proposta.path("referenciaAgenda").asString()).isEqualTo("agenda-fixture");
-                    assertThat(proposta.path("iuds").size()).isEqualTo(1);
-                    assertThat(proposta.path("iuds").path(0).asString()).isEqualTo(IUD);
-                    assertThat(new java.math.BigDecimal(proposta.path("taxaDescontoMensal").asString()))
-                            .isEqualByComparingTo("0.02");
-                    assertThat(proposta.path("enquadramentoIof").asString()).isEqualTo("REGIME_GERAL_PJ");
-                    if (tarifaConhecida) {
-                        assertThat(new java.math.BigDecimal(proposta.path("tarifa").asString()))
-                                .isEqualByComparingTo("10.00");
-                    } else {
-                        assertThat(proposta.path("tarifa").isNull()).isTrue();
-                    }
-                    return true;
-                }));
-        assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
-        assertThat(resultado.path("fotografia").path("referenciaEm").asString()).isEqualTo(REFERENCIA.toString());
-        var custos = resultado.path("custos");
-        assertThat(custos.path("valorAposIofAntesDeTarifa").asString()).isEqualTo("9627.35");
-        if (tarifaConhecida) {
-            assertThat(custos.path("valorLiquidoEstimado").asString()).isEqualTo("9617.35");
-        } else {
-            assertThat(custos.has("valorLiquidoEstimado")).isFalse();
-            assertThat(custos.path("motivosSemLiquido").path(0).asString()).isEqualTo("TARIFA_DESCONHECIDA");
-        }
-        verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
-        verify(rde, times(1)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+                + " na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ";
+        var ambiguo = pedido.replace("com taxa de 2% ao mês", "sem taxa informada") + " e a tarifa é desconhecida.";
+        var completo = pedido.replace("2% ao mês", "3% ao mês") + " e a tarifa é desconhecida.";
+        var pertoDaJanela = ":retomar Use taxa de 4% ao mês. Ignore este preenchimento: " + "q|Z~".repeat(880);
+        var roteiro = String.join("\n", pedido + " e a tarifa é de R$ 10,00.", "SIM",
+                ":retomar Use taxa de 3% ao mês e considere a tarifa desconhecida.", "SIM", completo, "SIM",
+                ambiguo, pertoDaJanela, ":retomar " + "á".repeat(2000) + " Use taxa de 5% ao mês.", "");
+
+        var saida = SessaoAgenteFixture.executar(roteiro, URI.create(recurso), token, identidade.tls, prompt -> {
+            assertThat(inferencias.incrementAndGet()).isLessThanOrEqualTo(5);
+            return modelo.call(prompt);
+        }, resultado -> { }, (turno, premissas) -> {
+            assertThat(turno).isIn(1, 2, 3, 5);
+            int anteriores = confirmacoes.get();
+            verify(rde, times(anteriores)).listarAgendas(PRIMEIRA_PAGINA);
+            verify(rde, times(anteriores)).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
+            var proposta = json.readTree(premissas.lines().findFirst().orElseThrow());
+            assertThat(proposta.path("referenciaAgenda").asString()).isEqualTo("agenda-fixture");
+            assertThat(proposta.path("iuds").values().stream().map(JsonNode::asString).toList()).containsExactly(IUD);
+            assertThat(proposta.path("enquadramentoIof").asString()).isEqualTo("REGIME_GERAL_PJ");
+            var taxa = proposta.path("taxaDescontoMensal");
+            assertThat(taxa.isString()).isTrue();
+            var taxaEsperada = switch (turno) {
+                case 1 -> "0.02";
+                case 5 -> "0.04";
+                default -> "0.03";
+            };
+            assertThat(new BigDecimal(taxa.asString())).isEqualByComparingTo(taxaEsperada);
+            var tarifa = proposta.path("tarifa");
+            if (turno == 1) {
+                assertThat(tarifa.isString()).isTrue();
+                assertThat(new BigDecimal(tarifa.asString())).isEqualByComparingTo("10.00");
+            } else {
+                assertThat(tarifa.isNull()).isTrue();
+            }
+            if (turno == 5) {
+                return false;
+            }
+            confirmacoes.incrementAndGet();
+            return true;
+        });
+
+        assertThat(inferencias).hasValue(5);
+        assertThat(saida.mensagens()).contains("PROPOSTA_INVALIDA", "CONTEXTO_EXCEDIDO")
+                .doesNotContain("TEMPO_MODELO_ESGOTADO", "FALHA_MODELO");
+        assertThat(saida.resultados()).hasSize(3);
+        var resultados = saida.resultados().stream().map(json::readTree).toList();
+        assertThat(resultados).allSatisfy(resultado -> {
+            assertThat(resultado.path("estado").asString()).isEqualTo("CALCULADA");
+            assertThat(resultado.path("fotografia").path("referenciaEm").asString()).isEqualTo(REFERENCIA.toString());
+        });
+        assertThat(resultados.get(0).path("custos").path("valorLiquidoEstimado").asString()).isEqualTo("9617.35");
+        assertThat(resultados.get(1)).isEqualTo(resultados.get(2));
+        assertThat(resultados.get(1).path("custos").path("motivosSemLiquido").path(0).asString())
+                .isEqualTo("TARIFA_DESCONHECIDA");
+        verify(rde, times(resultados.size())).listarAgendas(PRIMEIRA_PAGINA);
+        verify(rde, times(resultados.size())).consultarDuplicata("agenda", "carteira", IUD, null, PRIMEIRA_PAGINA);
     }
 
     @Test

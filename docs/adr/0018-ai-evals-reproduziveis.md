@@ -1,6 +1,6 @@
 # ADR 0018 — AI Evals reproduzíveis
 
-**Status** — Aceito em Architecture Review. Incrementos 1 e 2 aprovados em Code Review. Incremento 3 planejado.
+**Status** — Aceito em Architecture Review. Incrementos 1, 2 e 3 aprovados em Code Review, incluindo a migração para Responses API. Aceite operacional com modelos reais pendente.
 
 ## Contexto e decisão
 
@@ -50,6 +50,24 @@ Usar primeiro os modelos locais previstos nos ADRs 0014 e 0016, já instalados, 
 A recuperação semântica deve preservar os acertos lexicais por artigo e termo e obter a evidência esperada entre os três primeiros resultados em pelo menos três de quatro paráfrases reservadas. Calibrar o limiar em consultas distintas. Conferir o suporte factual de cada afirmação contra as fichas citadas com rubrica fixa. Medir o comportamento da retomada no limite da janela, incluindo o truncamento observado no Ollama.
 
 Registrar revisão, versão do dataset e do catálogo, identidade do modelo, opções e ordem dos casos. Medir carregamento e latência por etapa dentro dos prazos dos contratos, com espera humana excluída da jornada financeira. Registrar tamanho da amostra, maior latência observada, RAM mínima e tokens de entrada e saída. Manter medições pendentes quando a estação carecer de margem.
+
+### Roteiro optativo do incremento 3
+
+1. Em estação com os modelos já instalados, registrar `ollama --version`, `ollama list` e `ollama ps`. Conferir CPU, loopback, `OLLAMA_NO_CLOUD=1` no servidor e nenhum modelo residente. Registrar o SHA da revisão, os hashes dos dados e as opções efetivas. Usar um terminal de supervisão para amostrar RAM livre e páginas lidas do disco por segundo durante o ensaio. Interromper abaixo de 512 MiB ou após cinco amostras consecutivas com paginação. Os testes conferem a memória antes e depois das etapas. A amostragem contínua depende da supervisão externa.
+2. Fora da CI, com `TESTE_OLLAMA_LOCAL=1`, executar a [fixture HTTPS do agente](../agente-financiamento.md#verificação) e, em seguida, o [ensaio regulatório](../consulta-regulatoria.md#ensaio-operacional-optativo). O Banco DUP usa até cinco inferências e verifica os argumentos antes dos três `SIM`, a releitura RDE, a equivalência da fotografia, a abstenção e os limites da retomada. A consulta regulatória usa até oito lotes de embeddings, incluindo a indexação das oito fichas, e três gerações de síntese. Antes da síntese, o adapter consulta a residência dos modelos. A recuperação e a síntese dividem o prazo de 30 s.
+3. Consolidar as latências, a RAM mínima, a paginação e o número de operações. Conferir manualmente o suporte factual de cada afirmação de RAG-P3 na nota das fichas citadas. A fixture verifica o fato e a referência do controle fictício RAG-01 e a abstenção nos casos negativos. O teste financeiro registra os tokens reportados pelo Ollama. Os adaptadores regulatórios atuais expõem ao ensaio apenas resultados e tempos agregados, deixando as contagens reais de tokens e o tempo isolado de carga pendentes.
+
+No diagnóstico da base `23c1ce9`, o Ollama 0.40.25 tinha `qwen2.5:1.5b` e `qwen2.5:0.5b` instalados, com nenhum modelo residente, 995 MiB livres e ausência de `embeddinggemma:300m-qat-q4_0`. As medições reais seguem pendentes. O caso financeiro registra a pressão sobre a janela. A serialização do Spring AI não garante a desativação do truncamento. [ADR 0017](0017-memoria-conversacional-do-agente-financiamento.md)
+
+A verificação local offline em modo CI aprovou 170 testes. Os relatórios JUnit registraram 56 do agente, incluindo 21 de contrato OpenAI, 61 da regulação e 53 da API financeira, incluindo o roteiro HTTPS com propostas simuladas. Os ensaios com modelos reais ficaram fora dos relatórios.
+
+### Reserva OpenAI
+
+O perfil fixa `gpt-6-luna`, Responses global Standard, `reasoning.effort=none`, cache de 30 min e `max_output_tokens=1024`. O orçamento admite até quatro contagens gratuitas e quatro gerações por processo de ensaio, com 3.072 tokens de entrada por geração, 12.288 de entrada e 4.096 de saída no total. A reserva usa US$ 0,125 por milhão de tokens de entrada, cobrindo a escrita em cache de 30 min, e US$ 0,50 por milhão de saída. Pelas tarifas oficiais consultadas em 22/12/2026, o máximo estimado é US$ 0,003584 e o teto do experimento é US$ 0,004. [Tarifas](https://developers.openai.com/api/docs/pricing) · [Modelo](https://developers.openai.com/api/docs/models/gpt-6-luna)
+
+A implementação inicial bloqueava o envio externo por falta de um limite conservador de entrada para Chat Completions. A migração aprovada usa a contagem de Responses com os mesmos campos de entrada da geração, incluindo instruções, contexto e schema. Exige `AGENTE_LLM_OPENAI_AUTORIZADO=1` para o processo do ensaio antes de construir o transporte. O orçamento serializa as tentativas, recusa repetição e realiza a reserva antes do segundo POST. Conserva a reserva integral em falhas de geração. Uma resposta incompleta ou incompatível com a contagem, o perfil ou a ferramenta encerra o ensaio antes da confirmação. As fixtures de HTTP simulado usam loopback e credenciais fictícias. [Contagem publicada](https://developers.openai.com/api/docs/guides/token-counting) · [Adendo do ADR 0015](0015-provedores-llm-agente-financiamento.md#transporte-responses-com-reserva-prévia)
+
+A verificação offline da migração aprovou 72 testes do agente, incluindo 36 de contrato OpenAI, e 53 testes focados de configuração e transporte HTTPS no Banco DUP. Os testes de contrato cobriram os dois POSTs, o prazo compartilhado, as falhas da contagem e da geração e a recusa local de uma proposta válida. O aceite com o provedor real segue pendente.
 
 ## Política permanente de custo
 

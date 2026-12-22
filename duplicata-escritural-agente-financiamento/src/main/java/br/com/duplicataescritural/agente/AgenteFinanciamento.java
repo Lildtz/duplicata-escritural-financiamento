@@ -51,7 +51,7 @@ public class AgenteFinanciamento {
             var entrada = new BufferedInputStream(System.in);
             if (interativa) {
                 if ("openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))) {
-                    System.err.println("Na retomada, as premissas fictícias retidas também serão enviadas à OpenAI.");
+                    System.err.println("Na retomada, as premissas fictícias retidas integram a contagem e a geração.");
                 }
                 var tls = SSLContext.getDefault();
                 executarSessao(entrada, System.out, System.err, (pedido, confirmar) ->
@@ -156,9 +156,12 @@ public class AgenteFinanciamento {
                 if (nomeModelo == null || nomeModelo.isBlank() || chave == null || chave.isBlank()) {
                     throw new IllegalArgumentException("Configure AGENTE_LLM_OPENAI_MODELO e OPENAI_API_KEY.");
                 }
+                if (!"1".equals(ambiente.getProperty("AGENTE_LLM_OPENAI_AUTORIZADO"))) {
+                    throw new IllegalArgumentException("O ensaio OpenAI exige AGENTE_LLM_OPENAI_AUTORIZADO=1.");
+                }
                 var modelo = openAi.apply(nomeModelo, chave);
-                System.err.println("OpenAI selecionada. Use apenas dados fictícios. O pedido e a definição da ferramenta "
-                        + "serão enviados à OpenAI antes da confirmação MCP. A inferência pode ser faturada.");
+                System.err.println("OpenAI selecionada. Use apenas dados fictícios. A contagem e a geração enviam o pedido "
+                        + "e a definição da ferramenta antes da confirmação MCP. A inferência pode ser faturada.");
                 yield modelo;
             }
             default -> throw new IllegalArgumentException("Selecione ollama ou openai em AGENTE_LLM_PROVEDOR.");

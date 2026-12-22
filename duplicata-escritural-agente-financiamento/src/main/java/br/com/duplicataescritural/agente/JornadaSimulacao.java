@@ -32,6 +32,7 @@ public final class JornadaSimulacao {
     static final int JANELA_CONTEXTO = 4096;
     private static final int MAX_PREMISSAS_SESSAO_BYTES = 2048;
     static final int MAX_TOKENS = 1024;
+    static final String PRAZO_INTERPRETACAO = "prazoInterpretacao";
     private static final Duration LIMITE_DESCOBERTA_INTERPRETACAO = Duration.ofSeconds(30);
     private static final Duration LIMITE_MCP = Duration.ofSeconds(23);
     private static final Duration LIMITE_ATIVO = Duration.ofSeconds(70);
@@ -147,7 +148,9 @@ public final class JornadaSimulacao {
                 throw new UnsupportedOperationException("A execução depende de confirmação local.");
             }
         };
-        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS).build();
+        LongSupplier prazoRestante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS)
+                .toolContext(PRAZO_INTERPRETACAO, prazoRestante).build();
         var instrucoes = retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
         var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes);
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));

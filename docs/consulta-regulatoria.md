@@ -76,6 +76,22 @@ A execução usa `qwen2.5:1.5b` em CPU no mesmo Ollama local, com a nuvem desabi
 
 A validação confirma que cada ID pertence às fichas enviadas ao modelo. O suporte de cada afirmação pelo texto da ficha ainda precisa ser avaliado na demonstração com o modelo real, junto com RAM, latência e comportamento de abstenção em português. Para esse ensaio, os limites iniciais propostos são 2.048 MiB disponíveis antes de cada etapa e 512 MiB de margem durante a execução.
 
+## Ensaio operacional optativo
+
+Após cumprir o [roteiro do ADR 0018](adr/0018-ai-evals-reproduziveis.md#roteiro-optativo-do-incremento-3), defina `TESTE_OLLAMA_LOCAL=1` e execute a síntese do dataset fictício fora da CI.
+
+```powershell
+.\gradlew.bat --offline :duplicata-escritural-regulacao-mcp:test --tests '*EnsaioRegulatorioOllamaTests.avaliaSinteseEAbstencaoDoDatasetExistente' --rerun
+```
+
+Para a recuperação semântica, defina também `TESTE_EMBEDDING_LOCAL=1` em estação que já tenha o EmbeddingGemma instalado.
+
+```powershell
+.\gradlew.bat --offline :duplicata-escritural-regulacao-mcp:test --tests '*EnsaioRegulatorioOllamaTests.calibraEReavaliaRecuperacaoComCatalogoVersionado' --rerun
+```
+
+O relatório JUnit registra duração, RAM, revisão do catálogo, digest do modelo de embeddings, limiar e as afirmações com as fichas citadas no caso combinado. Confira o suporte factual de cada afirmação na nota correspondente. A CI exclui toda a tag `modelo-real`.
+
 ## Servidor MCP stdio
 
 Após `installDist`, configure um cliente MCP local para iniciar o executável instalado com `--mcp`. Use o script `bin/duplicata-escritural-regulacao-mcp` no Linux ou o `.bat` pela execução de comandos do Windows. O cliente negocia a revisão `2025-11-25` e encontra `consultar_regulacao` em `tools/list`. O subprocesso usa stdin e stdout para mensagens MCP e stderr para diagnósticos. Fechar stdin encerra o processo. [Transporte MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)

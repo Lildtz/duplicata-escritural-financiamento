@@ -1,0 +1,77 @@
+package br.com.duplicataescritural.agente;
+
+import java.util.HashSet;
+import java.util.Set;
+
+import com.openai.models.responses.ResponseUsage;
+
+final class OrcamentoOpenAi {
+    static final String MODELO = "gpt-6-luna";
+    static final int MAX_ENTRADA = 3072;
+    private static final int MAX_CHAMADAS = 4;
+    private static final long TETO_NANODOLARES = 4_000_000;
+    private static final int PRECO_ENTRADA = 125;
+    private static final int PRECO_SAIDA = 500;
+    private static final long RESERVA_SAIDA = (long) JornadaSimulacao.MAX_TOKENS * PRECO_SAIDA;
+
+    private final Set<String> casos = new HashSet<>();
+    private int contagens;
+    private int geracoes;
+    private int entrada;
+    private int saida;
+    private long saldo;
+    private boolean emCurso;
+    private boolean encerrado;
+
+    OrcamentoOpenAi() {
+        this(MAX_CHAMADAS, MAX_CHAMADAS * MAX_ENTRADA, MAX_CHAMADAS * JornadaSimulacao.MAX_TOKENS, TETO_NANODOLARES);
+    }
+
+    OrcamentoOpenAi(int chamadas, int entrada, int saida, long saldo) {
+        this.contagens = Math.min(chamadas, MAX_CHAMADAS);
+        this.geracoes = contagens;
+        this.entrada = Math.min(entrada, MAX_CHAMADAS * MAX_ENTRADA);
+        this.saida = Math.min(saida, MAX_CHAMADAS * JornadaSimulacao.MAX_TOKENS);
+        this.saldo = Math.min(saldo, TETO_NANODOLARES);
+    }
+
+    synchronized void iniciarContagem(String pedido) {
+        if (encerrado || emCurso || contagens <= 0 || geracoes <= 0 || entrada <= 0
+                || saida < JornadaSimulacao.MAX_TOKENS || saldo < RESERVA_SAIDA + PRECO_ENTRADA
+                || !casos.add(pedido)) {
+            throw new IllegalStateException("Caso repetido ou orçamento OpenAI insuficiente.");
+        }
+        contagens--;
+        emCurso = true;
+    }
+
+    synchronized void reservarGeracao(long tokens) {
+        if (!emCurso || encerrado || geracoes <= 0 || tokens <= 0 || tokens > MAX_ENTRADA || tokens > entrada) {
+            throw new IllegalStateException("Contagem OpenAI inconclusiva ou acima do orçamento.");
+        }
+        long custo = tokens * PRECO_ENTRADA + RESERVA_SAIDA;
+        if (saida < JornadaSimulacao.MAX_TOKENS || custo > saldo) {
+            throw new IllegalStateException("Orçamento OpenAI insuficiente para a geração.");
+        }
+        geracoes--;
+        entrada -= (int) tokens;
+        saida -= JornadaSimulacao.MAX_TOKENS;
+        saldo -= custo;
+    }
+
+    synchronized void conferir(ResponseUsage uso, long tokensContados) {
+        long tokensSaida = uso.outputTokens();
+        if (uso.inputTokens() != tokensContados || tokensSaida < 0 || tokensSaida > JornadaSimulacao.MAX_TOKENS
+                || uso.totalTokens() != tokensContados + tokensSaida) {
+            throw new IllegalStateException("Uso OpenAI divergente da reserva.");
+        }
+    }
+
+    synchronized void concluir() {
+        emCurso = false;
+    }
+
+    synchronized void encerrar() {
+        encerrado = true;
+    }
+}

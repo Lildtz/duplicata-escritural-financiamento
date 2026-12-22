@@ -39,10 +39,11 @@ dependencies {
 
 val emCi = providers.environmentVariable("CI").orElse("").map { it.equals("true", ignoreCase = true) }
 val noGitHubActions = providers.environmentVariable("GITHUB_ACTIONS").orElse("").map { it == "true" }
+val testeOllamaLocal = providers.environmentVariable("TESTE_OLLAMA_LOCAL").orElse("")
 
 tasks.withType<Test> {
     useJUnitPlatform {
-        if (emCi.get() || noGitHubActions.get()) {
+        if (emCi.get() || noGitHubActions.get() || testeOllamaLocal.get() != "1") {
             excludeTags("modelo-real")
         }
     }

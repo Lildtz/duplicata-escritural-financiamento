@@ -32,7 +32,10 @@ record SinteseRegulatoria(OllamaLocal ollama) {
             """;
 
     List<Afirmacao> gerar(String pergunta, LocalDate data, List<Evidencia> recuperadas) throws IOException {
-        var contexto = recuperadas.stream().limit(3).toList();
+        var contexto = recuperadas.stream().filter(e -> data == null || e.cobre(data)).limit(3).toList();
+        if (contexto.isEmpty()) {
+            return List.of();
+        }
         var fichas = contexto.stream().collect(Collectors.toMap(Evidencia::id, Function.identity()));
         var dados = contexto.stream().map(e -> Map.of("id", e.id(), "documento", e.documento(), "edicao", e.edicao(),
                 "localizador", e.localizador(), "nota", e.nota(),
@@ -68,7 +71,9 @@ record SinteseRegulatoria(OllamaLocal ollama) {
 
     private List<Afirmacao> validar(JsonNode resposta, Map<String, Evidencia> fichas) throws IOException {
         var mensagem = resposta.path("message");
-        if (!MODELO.equals(resposta.path("model").asString("")) || !resposta.path("done").asBoolean(false)
+        var concluida = resposta.path("done");
+        if (!resposta.isObject() || !mensagem.isObject() || !mensagem.path("content").isString()
+                || !MODELO.equals(resposta.path("model").asString("")) || !concluida.isBoolean() || !concluida.asBoolean()
                 || !"stop".equals(resposta.path("done_reason").asString(""))
                 || !"assistant".equals(mensagem.path("role").asString(""))
                 || (mensagem.has("tool_calls") && (!mensagem.path("tool_calls").isArray()

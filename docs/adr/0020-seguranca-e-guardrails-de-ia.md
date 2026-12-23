@@ -1,6 +1,6 @@
 # ADR 0020 — Segurança e guardrails de IA
 
-**Status** — Decisão arquitetural formalizada. Incrementos 1 e 2 aprovados em Code Review, com P2 do incremento 1 encerrado. Incrementos 3 e 4 planejados.
+**Status** — Decisão arquitetural formalizada. Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 planejado.
 
 **Base** — `main` em `39570e0a7ec6661f4212e98c420af59e3f1d4d76`.
 
@@ -31,8 +31,10 @@ flowchart LR
     D -->|Vínculo e leitura RDE| S[Signatária e Opt-in]
     D -->|Resposta estruturada conferida pela CLI| A
     U -->|Consulta regulatória explícita| R[Subprocesso MCP stdio]
-    C[Catálogo com revisão aprovada] -.->|Evidências e cobertura| R
-    R -.->|Síntese optativa e referências verificadas| O
+    V[Digest aprovado em configuração independente] -->|Validação do catálogo externo| C[Catálogo com revisão aprovada]
+    C -->|Evidências e cobertura| R
+    R -->|Pergunta e evidências elegíveis| O
+    O -->|Proposta de síntese validada antes da publicação| R
     A -.->|Etapa e decisão sem dados de negócio| T[OpenMetrics e Grafana]
     R -.->|Etapa e decisão sem conteúdo| T
 ```
@@ -74,6 +76,14 @@ A etapa `envio_externo` registra `autorizado`, `recusado` ou `credencial_bloquea
 
 O incremento 2 foi aprovado em Code Review. O build offline do agente passou com 111 testes. A regressão MCP HTTPS passou com 38 testes. No servidor HTTP simulado, a recusa e o EOF produziram zero requisições. O replay confirmou dois envios autorizados, um recusado e uma chamada MCP. [Capturas e reprodução](../evidencias/guardrails/README.md)
 
+### Incremento 3 — Catálogo e síntese regulatória
+
+O catálogo externo exige o par `--catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO` na inicialização da CLI, do servidor MCP stdio ou da indexação. A configuração do operador fornece o digest revisado por um canal independente. A inicialização verifica os bytes que serão carregados. O manifesto candidato fica disponível à curadoria e o catálogo empacotado usa seu manifesto distribuído no próprio artefato.
+
+A busca lexical e o complemento semântico mantêm o catálogo aprovado e o recorte temporal. Se houver data explícita, a síntese recebe apenas evidências com cobertura verificada para essa data. Uma resposta de síntese exige envelope compatível e referências únicas por afirmação, resolvidas no subconjunto enviado ao Ollama. A síntese inválida é descartada por inteiro, com preservação das evidências recuperadas. A validade das referências e da cobertura explícita comprova a relação com os registros recuperados. O suporte factual da prosa continua sujeito a conferência nas fontes. [Guia da consulta regulatória](../consulta-regulatoria.md#síntese-contextualizada-optativa)
+
+O incremento 3 foi aprovado em Code Review. O Gradle offline aprovou 70 testes do módulo regulatório e três testes do modo regulatório do agente. As fixtures mantiveram os caminhos lexical, semântico e MCP stdio e confirmaram zero requisições ao Ollama simulado para a data sem cobertura e para a revisão recusada. O replay registrou uma síntese gerada, uma síntese descartada e uma consulta sem cobertura. [Capturas e reprodução](../evidencias/guardrails/rag.md)
+
 ## Plano de evidências visuais
 
 Executar as fixtures do incremento 1 a partir da raiz do repositório.
@@ -94,7 +104,7 @@ $env:CI = 'true'
 
 Capturar os recortes da saída da fixture ou do relatório JUnit, com os valores e estados esperados. O painel com motivos específicos dos bloqueios pertence ao incremento 4.
 
-Registrar revisão, versões, comando, fixture, timestamp do snapshot, consulta PromQL e resultado esperado de cada captura. Publicar apenas recortes com dados fictícios e sem credenciais. Vincular as imagens às asserções automatizadas. As capturas do incremento 1 estão planejadas. As capturas do incremento 2 estão registradas com o procedimento de reprodução. [Evidências do incremento 2](../evidencias/guardrails/README.md)
+Registrar revisão, versões, comando, fixture, timestamp do snapshot, consulta PromQL e resultado esperado de cada captura. Publicar apenas recortes com dados fictícios e sem credenciais. Vincular as imagens às asserções automatizadas. As capturas do incremento 1 estão planejadas. [Evidências do incremento 2](../evidencias/guardrails/README.md) · [Evidências do incremento 3](../evidencias/guardrails/rag.md)
 
 ## Impactos documentais
 

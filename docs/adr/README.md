@@ -24,7 +24,7 @@
 
 - [ADR 0019 — Observabilidade de IA](0019-observabilidade-de-ia.md) — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incremento 2 aceito localmente, com os dois findings P2 aprovados em Code Review. Incremento 3 aprovado em Code Review. Entrega integrada à `main` pelo [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66), com CI pós-merge aprovada e publicação das três imagens no GHCR concluída.
 
-- [ADR 0020 — Segurança e guardrails de IA](0020-seguranca-e-guardrails-de-ia.md) — Incrementos 1 e 2 aprovados em Code Review, com P2 do incremento 1 encerrado. Incrementos 3 e 4 planejados.
+- [ADR 0020 — Segurança e guardrails de IA](0020-seguranca-e-guardrails-de-ia.md) — Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 planejado.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

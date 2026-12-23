@@ -53,6 +53,7 @@ public final class ConsultaRegulatoria {
 
         LocalDate data = null;
         Path diretorio = null;
+        String digestAprovado = null;
         Path indice = null;
         Double limiar = null;
         boolean sintetizar = false;
@@ -76,6 +77,8 @@ public final class ConsultaRegulatoria {
                     data = LocalDate.parse(argumentos[i + 1]);
                 } else if (argumentos[i].equals("--catalogo") && diretorio == null && !argumentos[i + 1].isBlank()) {
                     diretorio = Path.of(argumentos[i + 1]);
+                } else if (argumentos[i].equals("--catalogo-sha256") && digestAprovado == null) {
+                    digestAprovado = argumentos[i + 1];
                 } else if (argumentos[i].equals("--indice") && !indexar && indice == null
                         && !argumentos[i + 1].isBlank()) {
                     indice = Path.of(argumentos[i + 1]);
@@ -92,14 +95,18 @@ public final class ConsultaRegulatoria {
             if (!indexar && (indice == null) != (limiar == null)) {
                 throw new IllegalArgumentException();
             }
+            if ((diretorio == null) != (digestAprovado == null)) {
+                erros.println("Informe --catalogo e --catalogo-sha256 juntos para uma edição externa.");
+                return 2;
+            }
         } catch (IllegalArgumentException | DateTimeParseException falha) {
             uso(erros);
             return 2;
         }
 
         CatalogoRegulatorio catalogo;
-        try (var dados = abrir(diretorio, "catalogo.tsv"); var manifesto = abrir(diretorio, "catalogo.sha256")) {
-            catalogo = CatalogoRegulatorio.carregar(dados, manifesto);
+        try {
+            catalogo = carregarCatalogo(diretorio, digestAprovado);
         } catch (IOException | IllegalArgumentException falha) {
             erros.println("Catálogo indisponível ou inválido. Selecione uma edição local verificada.");
             return 3;
@@ -141,6 +148,7 @@ public final class ConsultaRegulatoria {
                 case INDISPONIVEL -> erros.println("Síntese indisponível ou inválida. Consulte as fichas recuperadas.");
                 case GERADA -> {
                     saida.println("Síntese informativa");
+                    saida.println("Referências conferidas. Consulte as fontes para avaliar o suporte factual.");
                     for (var afirmacao : resultado.afirmacoes()) {
                         String ids = afirmacao.referencias().stream().map(e -> "[" + e.id() + "]")
                                 .collect(Collectors.joining(" "));
@@ -167,10 +175,18 @@ public final class ConsultaRegulatoria {
         }
     }
 
-    private static InputStream abrir(Path diretorio, String nome) throws IOException {
+    private static CatalogoRegulatorio carregarCatalogo(Path diretorio, String digestAprovado) throws IOException {
         if (diretorio != null) {
-            return Files.newInputStream(diretorio.resolve(nome));
+            try (var dados = Files.newInputStream(diretorio.resolve("catalogo.tsv"))) {
+                return CatalogoRegulatorio.carregar(dados, digestAprovado);
+            }
         }
+        try (var dados = abrirRecurso("catalogo.tsv"); var manifesto = abrirRecurso("catalogo.sha256")) {
+            return CatalogoRegulatorio.carregar(dados, manifesto);
+        }
+    }
+
+    private static InputStream abrirRecurso(String nome) throws IOException {
         InputStream recurso = ConsultaRegulatoria.class.getResourceAsStream(nome);
         if (recurso == null) {
             throw new IOException("Recurso do catálogo indisponível.");
@@ -179,10 +195,11 @@ public final class ConsultaRegulatoria {
     }
 
     private static void uso(PrintStream destino) {
-        destino.println("Uso: consulta-regulatoria \"termos\" [--em AAAA-MM-DD] [--catalogo DIRETÓRIO]");
+        destino.println("Uso: consulta-regulatoria \"termos\" [--em AAAA-MM-DD]");
         destino.println("Busca complementar: acrescente --indice DIRETÓRIO --limiar N.");
         destino.println("Síntese local optativa: acrescente --sintetizar.");
-        destino.println("Indexação: consulta-regulatoria --indexar DIRETÓRIO [--catalogo DIRETÓRIO]");
-        destino.println("Servidor: consulta-regulatoria --mcp [--catalogo DIRETÓRIO] [--indice DIRETÓRIO --limiar N]");
+        destino.println("Indexação: consulta-regulatoria --indexar DIRETÓRIO");
+        destino.println("Servidor: consulta-regulatoria --mcp [--indice DIRETÓRIO --limiar N]");
+        destino.println("Catálogo externo em qualquer modo: --catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO.");
     }
 }

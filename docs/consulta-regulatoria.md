@@ -22,7 +22,11 @@ flowchart TD
     accTitle: Consulta regulatória e caminhos optativos do RAG
     cli["CLI regulatória"] --> lexical["Busca lexical e verificação da cobertura temporal"]
     agente["Agente · invocação --regulacao"] -->|"MCP stdio · subprocesso com ambiente mínimo"| lexical
-    catalogo["Catálogo local revisado"] --> lexical
+    digest["Digest aprovado fora do diretório candidato"] --> integridade["Conferir integridade e estrutura"]
+    candidato["TSV do diretório candidato"] --> integridade
+    integridade -->|"edição incompatível"| recusado["Encerrar antes da consulta"]
+    integridade -->|"edição válida"| catalogo["Catálogo aprovado na inicialização"]
+    catalogo --> lexical
     lexical -->|"evidências com cobertura aplicável"| fichas["Evidências regulatórias rastreáveis"]
     lexical -->|"sem correspondência lexical e com índice configurado"| semantica["Busca semântica · data e limiar"]
     indice["Índice local vinculado ao catálogo e ao modelo"] --> semantica
@@ -30,10 +34,11 @@ flowchart TD
     semantica -->|"evidências com similaridade igual ou superior ao limiar"| fichas
     lexical -->|"sem cobertura ou sem evidência no caminho lexical"| abstencao["Abstenção estruturada"]
     semantica -->|"evidência insuficiente ou recuperação indisponível"| abstencao
-    fichas -->|"síntese solicitada"| sintese["Síntese contextualizada e validação de IDs"]
+    fichas -->|"síntese solicitada"| sintese["Até três evidências elegíveis"]
     sintese -->|"pergunta e até três evidências"| ollama
+    ollama --> validacao["Validar resposta e referências por afirmação"]
     fichas --> resultado["Resultado estruturado<br/>estado, revisão, evidências e síntese"]
-    sintese -->|"afirmações referenciadas ou estado de abstenção ou falha"| resultado
+    validacao -->|"síntese informativa ou descarte da síntese"| resultado
     abstencao -->|"estado e revisão do catálogo"| resultado
 ```
 
@@ -71,7 +76,7 @@ $limiar = Read-Host 'Limiar calibrado para este catálogo e modelo (ponto decima
 & $cli 'Pedi os dados da carteira. Onde vejo o retorno?' --indice $indice --limiar $limiar
 ```
 
-Ambos os comandos aceitam `--catalogo DIRETÓRIO`. O índice JSON é um arquivo local gerado, com versão de formato, SHA-256 do catálogo, nome e digest do modelo e um vetor por evidência regulatória. Reconstrua-o ao mudar o catálogo ou o modelo. Uma reconstrução incompleta preserva o índice anterior. O código 4 indica falha na indexação. Se o índice estiver incompatível ou o serviço falhar, a consulta informa a indisponibilidade da busca semântica e preserva a abstenção.
+Ambos os comandos aceitam `--catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO`. O índice JSON é um arquivo local gerado, com versão de formato, SHA-256 do catálogo, nome e digest do modelo e um vetor por evidência regulatória. Reconstrua-o ao mudar o catálogo ou o modelo. Uma reconstrução incompleta preserva o índice anterior. O código 4 indica falha na indexação. Se o índice estiver incompatível ou o serviço falhar, a consulta informa a indisponibilidade da busca semântica e preserva a abstenção.
 
 O limiar é obrigatório para a busca semântica, entre zero exclusivo e um inclusivo. A calibração deve usar perguntas pertinentes e fora do recorte para a combinação de catálogo e digest selecionada. Reserve consultas independentes para a avaliação. Similaridade indica proximidade textual e pode trazer evidências regulatórias irrelevantes. O aceite requer manter os acertos por artigo e termo, encontrar a evidência esperada entre os três primeiros resultados em pelo menos três das quatro paráfrases acordadas e abster-se nos controles de assunto e data. A qualidade em português, a calibração e as medições de RAM e latência continuam pendentes com o modelo real.
 
@@ -105,13 +110,15 @@ Para a busca semântica, defina também `TESTE_EMBEDDING_LOCAL=1` em estação q
 
 O relatório JUnit registra duração, RAM, revisão do catálogo, digest do modelo de embeddings, limiar e as afirmações com as evidências regulatórias citadas no caso combinado. Confira o suporte factual de cada afirmação na nota correspondente. A CI exclui toda a tag `modelo-real`.
 
+A validação da síntese é integral. Um envelope incompatível ou uma referência inválida descarta todas as afirmações, mantendo as evidências regulatórias recuperadas. A data explícita restringe as evidências enviadas ao modelo à cobertura verificada. Os IDs únicos por afirmação identificam essas evidências, com URLs e localizadores resolvidos no catálogo. A avaliação do suporte factual e de alegações temporais na prosa exige conferência nas fontes. [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-3--catálogo-e-síntese-regulatória)
+
 ## Servidor MCP stdio
 
 Após `installDist`, configure um cliente MCP local para iniciar o executável instalado com `--mcp`. Use o script `bin/duplicata-escritural-regulacao-mcp` no Linux ou o `.bat` pela execução de comandos do Windows. O cliente negocia a revisão `2025-11-25` e encontra `consultar_regulacao` em `tools/list`. O subprocesso usa stdin e stdout para mensagens MCP e stderr para diagnósticos. Fechar stdin encerra o processo. [Transporte MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
 
 A ferramenta aceita `pergunta`, `dataReferencia` opcional no formato `AAAA-MM-DD` e `sintetizar` opcional, com padrão `false`. O cliente recebe `structuredContent` com o SHA-256 do catálogo, evidências regulatórias no campo `fichas`, estado da recuperação e estado da síntese. As evidências regulatórias trazem a edição, a URL oficial, o localizador, os hashes e os períodos de vigência e de cobertura. Cada afirmação cita IDs dessas evidências regulatórias. A ausência de evidência ou cobertura é um resultado estruturado. Uma falha na síntese mantém as evidências regulatórias. [Resultados estruturados MCP](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)
 
-O usuário pode configurar `--catalogo DIRETÓRIO` e `--indice DIRETÓRIO --limiar N` na inicialização. A chamada MCP fica restrita aos argumentos do schema. O catálogo é validado ao iniciar e permanece fixo até o próximo processo. A busca mantém o orçamento compartilhado de 30 s com a síntese e o servidor admite uma consulta por vez. O [modo regulatório do agente](agente-financiamento.md#consulta-regulatória) inicia esse subprocesso sob demanda.
+O usuário pode configurar `--catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO` e `--indice DIRETÓRIO --limiar N` na inicialização. A chamada MCP fica restrita aos argumentos do schema. O catálogo é validado ao iniciar e permanece fixo até o próximo processo. A busca mantém o orçamento compartilhado de 30 s com a síntese e o servidor admite uma consulta por vez. O [modo regulatório do agente](agente-financiamento.md#consulta-regulatória) inicia esse subprocesso sob demanda.
 
 ## Fontes e redistribuição
 
@@ -129,5 +136,5 @@ O art. 8º, IV, da Lei nº 9.610/1998 exclui os textos de leis, regulamentos e d
 O [TSV](../duplicata-escritural-regulacao-mcp/src/main/resources/br/com/duplicataescritural/regulacao/catalogo.tsv) usa UTF-8 e LF, com um registro por evidência regulatória. `sha256Fonte` refere-se aos bytes da fonte oficial consultada, sem o fragmento de página. O hash corresponde ao HTML da publicação da Lei no portal da Câmara, ao JSON que fornece o texto consolidado da Resolução BCB nº 339 e ao PDF dos manuais e da Convenção. O valor `-` designa hash de origem indisponível, início de vigência desconhecido ou fim de vigência sem registro, conforme a coluna. [JSON oficial da Resolução BCB nº 339](https://www.bcb.gov.br/api/conteudo/app/normativos/exibenormativo?p1=Resolu%C3%A7%C3%A3o%20BCB&p2=339)
 
 1. Consulte fontes oficiais e confira edição, localizador e vigência de cada evidência regulatória. Preencha `coberturaDesde` e `coberturaAte` com as datas inclusivas que a curadoria verificou, limitadas à vigência documentada quando conhecida e à data de consulta. Repita a data para cobertura de um único dia ou use `-` nos dois campos se a cobertura for desconhecida. Guarde os originais fora do Git e calcule o hash sobre os bytes recebidos, quando disponíveis. Use um novo ID se preservar uma edição anterior junto da nova.
-2. Prepare `catalogo.tsv` e `catalogo.sha256` em um diretório candidato. O segundo arquivo contém somente o SHA-256 hexadecimal minúsculo do TSV. O hash valida a identidade da edição candidata. A procedência do catálogo depende da revisão do par de arquivos.
-3. Consulte o candidato com `--catalogo DIRETORIO`. A CLI rejeita o catálogo inteiro se a integridade ou a estrutura falhar. Para retornar à edição empacotada, omita o parâmetro. Para retornar a outra edição aprovada, aponte para seu diretório.
+2. Prepare `catalogo.tsv` no diretório candidato. O manifesto local `catalogo.sha256` pode acompanhar a edição como material de revisão. Após revisar os dados, registre o digest SHA-256 hexadecimal minúsculo aprovado em configuração controlada separadamente. Obtenha o valor desse registro ao ativar a edição.
+3. Consulte o candidato com `--catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO`. A CLI compara o digest aprovado com os bytes carregados e recusa toda a revisão se a integridade ou a estrutura falhar. O código 2 indica ausência de um dos parâmetros e o código 3 indica catálogo inválido ou indisponível. Para retornar à edição empacotada, omita ambos. Para usar outra edição aprovada, forneça seu diretório e seu digest registrado.

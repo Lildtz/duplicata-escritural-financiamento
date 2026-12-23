@@ -8,23 +8,23 @@ A CLI financeira recebe um pedido por execução, valida as premissas, exige con
 
 ## Decisão
 
-- Oferecer `--sessao` como modo financeiro optativo e sequencial. A execução normal continua aceitando um pedido. A CLI mantém em memória apenas os argumentos validados e confirmados do último turno concluído com resposta válida sem erro. A memória é descartada por `:limpar`, `:sair`, EOF ou encerramento do processo. Uma mudança de operador, credencial, destino ou provedor exige outra execução.
-- Registrar somente Agenda, lista ordenada de IUDs, taxa mensal, enquadramento de IOF e tarifa após validação e envio à ferramenta. Outros campos do schema MCP, fotografia, resultados, mensagens anteriores, credenciais, fichas e sínteses regulatórias ficam fora da memória. O limite do registro é 2 KiB UTF-8. Se as novas premissas excederem esse limite, a sessão fica sem registro. A memória fica fora de arquivos, logs e traces da CLI. O adapter OpenAI usa `store=false`. [Guia da CLI](../agente-financiamento.md#seleção-do-provedor)
+- Oferecer `--sessao` como modo financeiro optativo e sequencial. A execução normal continua aceitando um pedido. A CLI mantém em memória apenas os argumentos validados e confirmados da última interação concluída com resposta válida sem erro. A memória é descartada por `:limpar`, `:sair`, EOF ou encerramento do processo. Uma mudança de usuário, credencial, destino ou provedor exige outra execução.
+- Registrar somente Agenda, lista ordenada de IUDs, taxa mensal, enquadramento de IOF e tarifa após validação e envio à ferramenta. Outros campos do schema MCP, fotografia, resultados, mensagens anteriores, credenciais, evidências regulatórias e sínteses regulatórias ficam fora da memória. O limite do registro é 2 KiB UTF-8. Se as novas premissas excederem esse limite, a sessão fica sem registro. A memória fica fora de arquivos, logs e traces da CLI. O adapter OpenAI usa `store=false`. [Guia da CLI](../agente-financiamento.md#seleção-do-provedor)
 - Preservar o registro anterior diante de cancelamento ou falha de origem comprovadamente alheia ao acesso, como rejeição local do pedido e erro estruturado `PARAMETROS_INVALIDOS`. Limpar diante de recusa de acesso, falha de origem desconhecida ou situação em que a origem não permita excluir uma recusa. Isso inclui falha de descoberta ou transporte, resposta incompatível e prazo esgotado durante a chamada MCP.
 - A CLI reconhece `:retomar <pedido>` em `--sessao`. A retomada preserva exatamente a Agenda e a lista ordenada de IUDs retidas. A CLI verifica essa igualdade antes de pedir confirmação. Qualquer alteração desse recorte exige um pedido completo, interpretado sem memória. Sem premissas disponíveis ou diante de ambiguidade, a CLI pede um pedido completo.
-- Cada turno redescobre o contrato MCP, valida a proposta e exige um novo `SIM` para os argumentos efetivamente apresentados. Na retomada, a CLI indica os campos reaproveitados. Mantêm-se os prazos atuais e os limites de uma inferência e um `tools/call` por turno, sem reenvio automático. O JSON com pedido e premissas retomadas tem orçamento de 4 KiB UTF-8. O limite de uso reportado é de 3.072 tokens de entrada na retomada, com reserva de 1.024 para a saída na janela de 4.096. Se o orçamento for excedido, a CLI pede reformulação antes de executar a ferramenta. O Spring AI 2.0.4 não serializa a opção `truncate` no `/api/chat` do Ollama. A medição operacional deve observar o comportamento no limite da janela.
+- Cada interação redescobre o contrato MCP, valida a proposta e exige um novo `SIM` para os argumentos efetivamente apresentados. Na retomada, a CLI indica os campos reaproveitados. Mantêm-se os prazos atuais e os limites de uma inferência e um `tools/call` por interação, sem reenvio automático. O JSON com pedido e premissas retomadas tem orçamento de 4 KiB UTF-8. O limite de uso reportado é de 3.072 tokens de entrada na retomada, com reserva de 1.024 para a saída na janela de 4.096. Se o orçamento for excedido, a CLI pede reformulação antes de executar a ferramenta. O Spring AI 2.0.4 não serializa a opção `truncate` no `/api/chat` do Ollama. A medição operacional deve observar o comportamento no limite da janela.
 - O Banco DUP revalida a identidade, o escopo e o vínculo do Financiador com Sacador e Agenda. A Signatária revalida o Opt-in em cada leitura protegida. Uma nova simulação faz as leituras previstas no contrato e calcula em Java. A releitura pode retornar a mesma fotografia imutável. Uma posição ou cotação atual requer evidência própria. Taxa, tarifa e enquadramento reaproveitados são premissas a confirmar. [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) · [ADR 0012](0012-simulacao-de-desconto-de-duplicatas.md) · [ADR 0013](0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 - Manter a composição pelo `ChatModel` existente. O uso de OpenAI continua optativo e restrito a dados fictícios. Antes de habilitar a retomada com o provedor externo, a CLI deve informar que as premissas retomadas também poderão ser enviadas. `--regulacao` mantém sua invocação separada e seu ambiente mínimo.
 
 ## Alternativas e consequências
 
-Repetir o pedido completo tem custo operacional mínimo, com redigitação de todas as premissas. Guardar um conjunto de premissas na CLI cobre a variação do último cenário com tamanho fixo e continuidade limitada ao processo. Um histórico amplo ou threads hospedadas permitiriam referências a vários turnos, com maior exposição de dados, consumo e custo de retenção. Threads hospedadas também acoplariam o ciclo de vida ao provedor. A memória local dispensa infraestrutura adicional e pode ser revista se surgir necessidade de continuidade entre processos.
+Repetir o pedido completo tem custo operacional mínimo, com redigitação de todas as premissas. Guardar um conjunto de premissas na CLI cobre a variação do último cenário com tamanho fixo e continuidade limitada ao processo. Um histórico amplo ou threads hospedadas permitiriam referências a várias interações, com maior exposição de dados, consumo e custo de retenção. Threads hospedadas também acoplariam o ciclo de vida ao provedor. A memória local dispensa infraestrutura adicional e pode ser revista se surgir necessidade de continuidade entre processos.
 
 ## Incrementos e aceite
 
 | Incremento | Critérios |
 |---|---|
-| 1. Modo interativo e ciclo de vida | Executar turnos independentes com modelo simulado, confirmação individual e saída estruturada. Verificar cancelamento, limites de leitura, EOF, limpeza manual, sessão nova e descarte em recusas ou falhas MCP de origem incerta. Revalidar pedido único, provedores simulados e consulta regulatória isolada. |
+| 1. Modo interativo e ciclo de vida | Executar interações independentes com modelo simulado, confirmação individual e saída estruturada. Verificar cancelamento, limites de leitura, EOF, limpeza manual, sessão nova e descarte em recusas ou falhas MCP de origem incerta. Revalidar pedido único, provedores simulados e consulta regulatória isolada. |
 | 2. Retomada explícita | Reconhecer a retomada na CLI, preservar Agenda e IUDs, exibir as premissas efetivas e confirmar novamente. Verificar rejeição de alteração de recorte, schema incompatível e falta de confirmação com zero chamadas à ferramenta. Exercitar expiração de token, perda de vínculo, Opt-out e releitura de dados nas fixtures. |
 | 3. Verificação de isolamento e custo | Conferir o contexto enviado nos contratos simulados de ambos os provedores, proteção dos logs e isolamento stdio. Medir RAM, latência e tamanho do prompt em aceite operacional autorizado, com comparação entre pedido completo e retomada na mesma estação. |
 
@@ -44,7 +44,7 @@ novos, preservação da ordem de IUDs, comparação com a Agenda retida, redesco
 do schema, cancelamento e limites de bytes e tokens. Na fixture HTTPS, o mesmo
 token expirou entre a descoberta e a nova chamada. A perda de vínculo após
 reinício do Banco DUP bloqueou a leitura RDE. A segunda simulação autorizada
-releu uma nova fotografia e calculou com o saldo e a taxa do turno. Na fixture
+releu uma nova fotografia e calculou com o saldo e a taxa da interação. Na fixture
 vertical, o Opt-out confirmado entre leituras da mesma retomada gerou recusa
 sem resultado financeiro parcial. As recusas de acesso descartaram a memória.
 
@@ -55,7 +55,7 @@ O incremento 3 foi aprovado em Code Review e conclui a implementação técnica 
 O build offline gerou o bootJAR e aprovou 42 testes no módulo do agente. Os
 contratos simulados de Ollama e OpenAI inspecionaram os corpos HTTP da retomada.
 Somente o pedido atual e as cinco premissas permitidas compuseram a mensagem
-do operador. O cenário com schema permissivo descartou campos adicionais,
+do usuário. O cenário com schema permissivo descartou campos adicionais,
 fotografia e pedido anterior. Os testes verificaram a ausência desses dados
 nos logs capturados, a separação de credenciais, os limites de geração e a
 recusa antes da confirmação quando o provedor reportou 3.073 tokens de entrada.

@@ -232,7 +232,7 @@ class OpenAiContratoTests {
     }
 
     @Test
-    void reservaQuatroParesDeTentativasERecusaRepeticaoAntesDaContagem() {
+    void reservaQuatroParesDeTentativasERecusaRepeticaoAntesDaContagem(@TempDir Path destino) throws IOException {
         responder(req -> req.contagem() ? contagem(3072) : ok(envelope(3072)));
         var modelo = selecionar(Duration.ofSeconds(5));
         modelo.call(prompt());
@@ -253,6 +253,7 @@ class OpenAiContratoTests {
         assertThat(medidores.find("ia.tokens").tag("direcao", "saida").counter().count()).isEqualTo(40);
         assertThat(medidores.find("ia.custo.estimado.dolares").counter().count()).isCloseTo(0.001556, within(1e-12));
         assertThat(medidores.scrape()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, MODELO, "resp-fixture", "simular_desconto_duplicatas");
+        new MetricasInferencia(medidores).exportar(destino, Instant.now());
     }
 
     @Test

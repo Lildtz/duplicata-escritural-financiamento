@@ -4,6 +4,8 @@ A CLI descobre os schemas de `simular_desconto_duplicatas` por HTTPS, fornece o 
 
 A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Execute a CLI pelo bootJAR do módulo. O PR #58 recuperou a publicação das três imagens da plataforma após a falha do PR #56. O ADR 0018 registra simulação confirmada, retomada e equivalência com o pedido completo em ensaio real com OpenAI, MCP HTTPS e RDE simulado. Após ajuste no prompt, a abstenção passou em um ensaio focado. Os cenários usam dados fictícios e a confirmação é fornecida pela fixture. A tentativa com Ollama foi interrompida por pressão de memória antes da primeira inferência. O roteiro local e a verificação no limite da janela seguem pendentes. [Evidências dos ensaios](adr/0018-ai-evals-reproduziveis.md#aceite-operacional) · [Evidências da integração](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Aceite da recuperação](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
+[Glossário do projeto](glossario.md)
+
 ## Execução
 
 1. Habilite o MCP do Banco DUP no perfil `local` conforme a [configuração do ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#configuração-local).
@@ -37,7 +39,7 @@ reaproveitados, e digite um novo `SIM` para executar. A CLI exige a mesma Agenda
 e a mesma lista ordenada de IUDs. Para trocar o recorte, envie um pedido completo.
 Pedidos sem o comando de retomada são interpretados sem as premissas retidas.
 
-Cada turno valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
+Cada interação valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
 revalida o acesso e relê a fotografia autorizada pelo contrato. O limite do
 registro local é 2 KiB UTF-8 e abrange somente Agenda, IUDs, taxa mensal,
 enquadramento de IOF e tarifa. O JSON de pedido e premissas na retomada tem até
@@ -45,15 +47,14 @@ enquadramento de IOF e tarifa. O JSON de pedido e premissas na retomada tem até
 
 Use `:limpar` entre pedidos para descartar as premissas ou `:sair` e EOF para
 encerrar. Recusa de acesso ou falha que possa representar uma recusa também
-descarta o registro. Respostas estruturadas seguem em stdout e a interação usa
-stderr. A invocação sem `--sessao` executa um único pedido.
+descarta o registro. A CLI escreve respostas estruturadas em stdout e mensagens ao usuário em stderr. A invocação sem `--sessao` executa um único pedido.
 [ADR 0017](adr/0017-memoria-conversacional-do-agente-financiamento.md)
 
 ### Sequência da retomada financeira
 
 ```mermaid
 sequenceDiagram
-    actor Operador
+    actor Operador as Usuário
     participant CLI as CLI financeira
     participant LLM as Provedor de LLM
     participant DUP as Banco DUP
@@ -67,7 +68,7 @@ sequenceDiagram
     LLM-->>CLI: Proposta de argumentos
     CLI->>CLI: Validar schema, Agenda e lista ordenada de IUDs
     CLI-->>Operador: Exibir premissas efetivas e campos reaproveitados
-    alt Operador confirma com SIM
+    alt Usuário confirma com SIM
         Operador->>CLI: SIM
         CLI->>DUP: Simular com os argumentos confirmados
         DUP->>DUP: Revalidar credencial e vínculo
@@ -79,12 +80,12 @@ sequenceDiagram
         DUP-->>CLI: Resultado estruturado ou falha
         CLI->>CLI: Atualizar premissas em sucesso ou limpar em recusa
         CLI-->>Operador: Resultado estruturado
-    else Operador cancela
-        CLI-->>Operador: Turno cancelado
+    else Usuário cancela
+        CLI-->>Operador: Interação cancelada
     end
 ```
 
-Propostas que excedem o orçamento ou falham na validação encerram o turno
+Propostas que excedem o orçamento ou falham na validação encerram a interação
 antes de pedir confirmação. Falhas cuja origem pode representar recusa também
 limpam a memória. A consulta regulatória usa `--regulacao` em uma execução
 própria, com MCP stdio e ambiente mínimo.

@@ -215,7 +215,7 @@ ciclo seguinte.
   `CONCLUIDO` com a fotografia. O executor verifica o prazo novamente
   após a operação de conclusão e antes do retorno da transação.
 - **Rejeição e falha.** Exceções atravessam o proxy `MANDATORY` e a
-  execução sofre rollback integral antes de registrar o desfecho.
+  execução sofre rollback integral antes de registrar o resultado.
   Uma terceira transação bloqueia novamente o processamento e só
   registra o diagnóstico com a reserva ainda vigente e o mesmo token e
   tentativa. Se a reserva expirou, o próximo polling faz a recuperação.

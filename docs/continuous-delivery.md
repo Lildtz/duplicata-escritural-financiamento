@@ -34,7 +34,7 @@ Digests OCI comprovados no GHCR para o merge `01783f8`.
 | Signatária | `sha256:1e3d389b6fb4df67fc5a795553aa08932a603cdfa8e8101ed476dababb823b5c` |
 
 Na 4.5.1, o problema era executar as duas aplicações da época sem depender do
-JDK ou de um JAR preexistente na máquina do operador. Foram consideradas três alternativas:
+JDK ou de um JAR preexistente na máquina de quem executa o build. Foram consideradas três alternativas:
 
 1. Copiar JARs produzidos no host: Dockerfile menor, mas depende de um build
    anterior e pode empacotar artefato desatualizado.
@@ -111,7 +111,7 @@ docker build --progress=plain -f duplicata-escritural-signataria-worker/Dockerfi
 ```
 
 As tags acima são exclusivamente locais. Nenhuma imagem é publicada nesta etapa.
-`EXPOSE` documenta 8080/8081/8082; quem publica portas é o operador. Os exemplos das APIs usam
+`EXPOSE` documenta 8080/8081/8082; a publicação das portas cabe ao administrador do ambiente. Os exemplos das APIs usam
 somente `127.0.0.1` no host e portas alternativas para coexistir com as JVMs locais.
 O bind interno padrão da aplicação permite o encaminhamento Docker; não sobrescreva
 a segurança da 4.4 para habilitar monitoramento em containers.

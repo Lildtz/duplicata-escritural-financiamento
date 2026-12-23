@@ -529,14 +529,19 @@ Na pasta **Duplicata local**, abra:
 
 - `http://127.0.0.1:3000/d/duplicata-saude` — Saúde e integração;
 - `http://127.0.0.1:3000/d/duplicata-operacoes` — Operações de Duplicatas.
+- `http://127.0.0.1:3000/d/duplicata-observabilidade-ia` — Observabilidade de IA.
 
 Os arquivos `grafana/provisioning/datasources/prometheus.yml` e
 `grafana/provisioning/dashboards/duplicata.yml` provisionam o datasource de UID
-`duplicata-prometheus` (`http://prometheus:9090`) e os dois JSONs em
+`duplicata-prometheus` (`http://prometheus:9090`) e os dashboards JSON em
 `grafana/dashboards/`. Não há importação manual, acesso SQL ou token de participante.
 As definições são mantidas no Git; edição pela UI está desabilitada para evitar
 divergência. O volume `duplicata-monitoramento_grafana-data` preserva o SQLite,
 contas e preferências; as séries continuam no volume separado do Prometheus.
+
+O dashboard de IA lê capturas OpenMetrics em um replay de uma JVM por vez. Use o
+[procedimento de reprodução](../../docs/observabilidade-ia.md#replay-de-uma-captura)
+com uma TSDB descartável e o mesmo provisionamento, preservando o volume operacional.
 
 ### Rotação deliberada com volume persistente
 
@@ -558,7 +563,7 @@ não remova o volume para trocar a senha. O procedimento inicial não é rotaç�
 
 Confirme os dois targets `UP` em `http://127.0.0.1:9090/targets`. No Grafana, a
 API autenticada `/api/datasources/uid/duplicata-prometheus/health` deve retornar
-`status=OK`; `/api/search?type=dash-db` deve listar os dois dashboards e
+`status=OK`; `/api/search?type=dash-db` deve listar os três dashboards e
 `/api/dashboards/uid/{uid}` deve informar `meta.provisioned=true`. A execução dos
 painéis é verificável por `/api/ds/query`. HTTP 200 de `/api/health` isolado não
 comprova o datasource nem os gráficos.

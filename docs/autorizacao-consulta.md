@@ -231,7 +231,7 @@ O intervalo é `inicioVigencia <= agora < fimVigencia`, somente no estado ATIVA.
 
 | Situação específica da consulta | HTTP |
 |---|---|
-| Autorização própria ATIVA e vigente, inclusive sem títulos | 200 |
+| Autorização própria ATIVA e vigente, inclusive sem Duplicatas | 200 |
 | Autorização própria PENDENTE, RECUSADA, REVOGADA ou fora da vigência | 403 |
 | Autorização inexistente ou de outro Financiador | 404 genérico |
 | Token de Sacador | 403 |
@@ -244,7 +244,7 @@ Offsets superiores a `Integer.MAX_VALUE`, limite da paginação JPA, retornam 40
 Ordenação fixa: `escrituradaEm ASC, id ASC`, sem `sort` fornecido pelo cliente.
 A consulta usa paginação no banco com `Slice`, lendo no máximo `tamanho + 1`
 Duplicatas para detectar próxima página; não calcula contagem total.
-Uma página sem títulos retorna `itens: []` e `temProximaPagina: false`.
+Uma página sem Duplicatas retorna `itens: []` e `temProximaPagina: false`.
 
 `consultarecebiveis` chama `escrituracao.aplicacao.ServicoConsultaDuplicatas`,
 recebendo somente a projeção `DuplicataConsultada`. A entidade `Duplicata` e seu
@@ -310,7 +310,7 @@ O `ServicoConsultaRecebiveis` disponibiliza:
 A porta `GatewayRegistradora` recebe/devolve modelos do Financiamento, sem classes
 da Signatária, HTTP ou JPA. O adapter `RestClient` mantém DTOs de transporte privados
 e consome somente os endpoints publicados acima: POST de autorização e os dois GETs.
-Não existe novo endpoint no Banco DUP, persistência de autorização ou catálogo de títulos.
+Não existe novo endpoint no Banco DUP, persistência de autorização ou catálogo de Duplicatas.
 Aprovação/recusa e revogação continuam na Signatária; o Banco DUP não reproduz seu motor.
 
 Validação local limita entradas: UUID obrigatório, CNPJ completo compacto (14 posições,
@@ -361,7 +361,7 @@ que identifique o Banco DUP. É possível configurar um token válido de outro F
 nesse caso, a Signatária autentica aquele participante, associa a ele novos pedidos e
 continua negando acesso às autorizações de terceiros. Isso não é detectado como erro
 de configuração pelo Banco DUP e não deve ser confundido com bypass de autorização.
-No provisionamento e antes de consultar títulos, o operador deve conferir a associação hash/`financiador-id`
+No provisionamento e antes de consultar Duplicatas, o administrador local deve conferir a associação hash/`financiador-id`
 na configuração privada da Signatária e comparar o `financiadorId` devolvido pela
 solicitação ou consulta de autorização com a identidade pretendida para o Banco DUP.
 Essa conferência operacional não habilita páginas futuras nem substitui sua validação
@@ -520,7 +520,7 @@ Não é necessário iniciar Compose nem ocupar previamente as portas 8080/8081.
 
 São provisionados três Sacadores habilitados, dois Financiadores e Bearers
 aleatórios por execução. Os CNPJs fictícios são `12ABC34501DE35` (principal,
-alfanumérico), `11222333000181` (outro Sacador) e `11444777000161` (sem títulos).
+alfanumérico), `11222333000181` (outro Sacador) e `11444777000161` (sem Duplicatas).
 O UUID do Financiador principal coincide intencionalmente com o do Sacador
 principal para exercitar a separação de papéis. Somente hashes dos Bearers são
 provisionados na Signatária, por configuração efêmera no ambiente do processo.
@@ -542,8 +542,8 @@ obtém o bean `ServicoConsultaRecebiveis` e verifica o adapter real.
 2. O agendador real, habilitado com polling de 100ms, processa as solicitações.
    O teste consulta GET `/api/v1/escrituracoes/processamentos/{id}` até CONCLUIDO,
    com prazo de 20s por emissão, sem chamada direta ao worker ou repository.
-3. São escriturados três títulos principais (100.01, 999999999999.99 e 0.01) e
-   um título de outro Sacador. IDs e instantes de Escrituração são recuperados
+3. São escrituradas três Duplicatas principais (100.01, 999999999999.99 e 0.01) e
+   uma Duplicata de outro Sacador. IDs e instantes de Escrituração são recuperados
    do processamento persistido; os demais dados esperados vêm da emissão.
 4. O Banco DUP solicita autorização pelo serviço, porta e `RestClient` reais.
    O POST `/api/v1/autorizacoes-consulta` produz PENDENTE e o Financiador correto.
@@ -552,10 +552,10 @@ obtém o bean `ServicoConsultaRecebiveis` e verifica o adapter real.
    com APROVAR. O Banco DUP confirma ATIVA, vigente e beneficiário correto via GET.
 6. O Banco DUP consulta GET `/api/v1/autorizacoes-consulta/{id}/duplicatas` nas
    páginas 0/1 com tamanho 2, uma página além do fim e com os padrões 0/50.
-   Compara os seis campos de cada título com os dados escriturados, usando
+   Compara os seis campos de cada Duplicata com os dados escriturados, usando
    `BigDecimal`, e confere CNPJ completo, LOCAL_SIMULADO e metadados de paginação.
    Confere ordenação por `escrituradaEm, id` e repetição determinística da página.
-   Nenhum título de outro Sacador aparece.
+   Nenhuma Duplicata de outro Sacador aparece.
 7. Após nova página 0, o Sacador envia DELETE da autorização e recebe 204 após
    commit. O Banco DUP confirma REVOGADA e a página 1 é negada com ACESSO_NEGADO.
 
@@ -571,7 +571,7 @@ obtém o bean `ServicoConsultaRecebiveis` e verifica o adapter real.
 | Bearer inválido | AUTENTICACAO_REJEITADA pelo adapter real |
 | Outro Sacador tenta aprovar | HTTP 404 e autorização permanece PENDENTE |
 | Sacador usa endpoint de duplicatas | HTTP 403, mesmo com UUID igual ao Financiador |
-| Sacador sem títulos | Página vazia 0/50, sem próxima página, somente após aprovação |
+| Sacador sem Duplicatas | Página vazia 0/50, sem próxima página, somente após aprovação |
 | Página negativa, tamanho 0 ou 101 | Validação local e HTTP 400 na Signatária |
 | Repetição idempotente válida | Mesmo ID/representação original e Location, HTTP 201, inclusive após aprovação |
 | Mesma chave/conteúdo diferente | CONFLITO no Banco DUP e HTTP 409 remoto |

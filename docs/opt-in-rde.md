@@ -85,7 +85,7 @@ Cada tentativa de alteração carrega novamente o Opt-in. O `UPDATE` condicionad
 em um `INSERT … RETURNING`, a referência pública gerada pelo banco e o
 instante persistido do recibo. A fila usa `FOR UPDATE SKIP LOCKED` para
 selecionar o próximo comando disponível e `FOR UPDATE` para bloquear a
-linha antes de verificar a reserva. Reserva, conclusão e desfecho usam
+linha antes de verificar a reserva. Reserva, conclusão e resultado usam
 atualizações condicionadas ao estado e à tentativa esperados. A conclusão
 também exige reserva vigente. Cada atualização deve afetar exatamente uma
 linha. O efeito no agregado e a conclusão do comando confirmam juntos.
@@ -247,7 +247,7 @@ Em Java, `ProcessamentoOptIn.Tipo.papel()` define os tipos de recibo consultáve
 
 O Opt-in projeta `PENDENTE_APROVACAO`, `APROVADO_SACADOR`, `RECUSADO_SACADOR`, `CANCELADO_SACADOR`, `CANCELADO_FINANCIADOR` e `VENCIDO`. O motivo textual distingue aprovação com vigência futura e pendência com janela de manifestação encerrada. Fim da vigência projeta `VENCIDO` para pendente ou aprovado. Recusa e cancelamento preservam os estados históricos. A listagem e o detalhe usam um instante do PostgreSQL por resposta para projetar estado e descrição. A interpretação das datas civis continua em `America/Sao_Paulo`.
 
-No acompanhamento, `status` opcional aceita as strings `"1"` a `"4"`. Pendente e em execução projetam `"1"`, rejeitado ou falha definitiva projetam `"2"`, e concluído projeta `"4"`. O simulador admite `"3"` como filtro, com resultado vazio. Processamento próprio com filtro divergente devolve também `data: []`. `tipoSolicitacao` identifica `OPT_IN`, `CONFIRMACAO_OPT_IN`, `RECUSA_OPT_IN`, `OPT_OUT_SACADOR` ou `OPT_OUT_FINANCIADOR`. `dataHoraConclusao` só aparece no terminal, `idUnicosolicitacao` só no sucesso e `resultado` só no desfecho adverso. Recusa efetivada é sucesso da execução.
+No acompanhamento, `status` opcional aceita as strings `"1"` a `"4"`. Pendente e em execução projetam `"1"`, rejeitado ou falha definitiva projetam `"2"`, e concluído projeta `"4"`. O simulador admite `"3"` como filtro, com resultado vazio. Processamento próprio com filtro divergente devolve também `data: []`. `tipoSolicitacao` identifica `OPT_IN`, `CONFIRMACAO_OPT_IN`, `RECUSA_OPT_IN`, `OPT_OUT_SACADOR` ou `OPT_OUT_FINANCIADOR`. `dataHoraConclusao` só aparece no terminal, `idUnicosolicitacao` só no sucesso e `resultado` só no resultado adverso. Recusa efetivada é sucesso da execução.
 
 Falhas síncronas usam `application/problem+json` com `status` e `title` fixos. Entrada inválida retorna `400`, credencial inválida `401`, acesso negado `403`, recurso ausente ou alheio `404`, representação incompatível `406`, mídia incompatível `415`, falha inesperada `500` e indisponibilidade transitória `503`. O `404` de objeto alheio usa o mesmo corpo de ausência. Rejeições após recibo aparecem como `200` no acompanhamento, com motivo local `ANUENCIA_NAO_VALIDADA`, `PARTICIPANTE_INDISPONIVEL`, `DADOS_NAO_VALIDOS`, `OPERACAO_NAO_PERMITIDA`, `PRAZO_DE_MANIFESTACAO_ENCERRADO`, `VIGENCIA_ENCERRADA` ou `CANCELAMENTO_NAO_PERMITIDO`. Falhas terminais usam `FALHA_TECNICA` com `PROCESSAMENTO_INDISPONIVEL`. A política mantém detalhes de reserva, evidência e diagnóstico interno fora do transporte.
 
@@ -338,7 +338,7 @@ Resolva cada `Location` em relação à URL da Signatária e acompanhe com a cre
 
 - Se o estado permanecer em `"1"`, confirme o perfil `local`, a habilitação do agendador, o acesso ao PostgreSQL e os tempos de polling, espera de retentativa e reserva. Uma reserva abandonada pode aguardar a expiração para ser recuperada.
 - Para `ANUENCIA_NAO_VALIDADA`, confira a correspondência das duas identidades completas, do código, da data e da vigência no catálogo independente. Para `CANCELAMENTO_NAO_PERMITIDO`, confira nos registros operacionais se o motivo foi a evidência de impedimento e verifique a raiz, o beneficiário, a situação e o período de validade no catálogo.
-- Os eventos `RECEBIMENTO`, `RESERVA`, `EXECUCAO` e `CONCLUSAO` registram o ciclo normal. `RECUPERACAO`, `RETENTATIVA`, `CONFLITO_CONCORRENTE`, `REJEICAO` e `FALHA_DEFINITIVA` distinguem os demais desfechos. Os campos estruturados incluem tipo de comando, UUID interno, tentativa e diagnóstico quando aplicável. Para correlacionar um recibo público com um UUID interno, use acesso operacional autorizado ao PostgreSQL local. Preserve os documentos e as credenciais dos participantes fora dos logs.
+- Os eventos `RECEBIMENTO`, `RESERVA`, `EXECUCAO` e `CONCLUSAO` registram o ciclo normal. `RECUPERACAO`, `RETENTATIVA`, `CONFLITO_CONCORRENTE`, `REJEICAO` e `FALHA_DEFINITIVA` distinguem os demais resultados. Os campos estruturados incluem tipo de comando, UUID interno, tentativa e diagnóstico quando aplicável. Para correlacionar um recibo público com um UUID interno, use acesso operacional autorizado ao PostgreSQL local. Preserve os documentos e as credenciais dos participantes fora dos logs.
 
 ## Autorização da Agenda e concorrência com Opt-out
 
@@ -366,4 +366,4 @@ A Signatária revalida `OptIn.autoriza()` na transação da leitura ou materiali
 | Isolamento HTTP e paginação consistente | `ServicoConsultaOptIn` e consultas dos repositórios | `OptInRdeHttpTests.filtraEstabelecimentoAntesDaPaginacaoEIsolaRecibos` e `paginaEContagemCompartilhamSnapshotSobEscritaConcorrente` na mesma suíte | HTTP e PostgreSQL. Cada página tem seu próprio snapshot. |
 | Formatos, segurança e OpenAPI das sete rotas | Controllers, DTOs, `PadroesRde`, `ErrosRde` e configuração OpenAPI | `OptInRdeHttpTests.negociaRepresentacaoNosTresGets`, `OpenApiHttpTests.preservaSeteOperacoesLegadasEDocumentaRotasRdeComBearerLocal` | Contrato local observado. Lacunas de schema oficial descritas acima. |
 | Migrations e dados preexistentes | Flyway V4 a V7 | `MigracaoComandosOptInTests.aplicaV6SobreV5PreservandoLinhasEChecksums` com evolução subsequente à V7 | PostgreSQL com históricos, checksums e referências preservadas. |
-| Diagnóstico operacional e erros seguros | Worker e mapeamento RDE | Logs do cenário automático e de `ProcessamentoInformeOptInTests`, `OptInRdeHttpTests.rejeicaoDeAnuenciaEFalhaTecnicaSaoDistintas` | Eventos de sucesso e de falha observados nos logs. Desfechos adversos verificados por HTTP. |
+| Diagnóstico operacional e erros seguros | Worker e mapeamento RDE | Logs do cenário automático e de `ProcessamentoInformeOptInTests`, `OptInRdeHttpTests.rejeicaoDeAnuenciaEFalhaTecnicaSaoDistintas` | Eventos de sucesso e de falha observados nos logs. Resultados adversos verificados por HTTP. |

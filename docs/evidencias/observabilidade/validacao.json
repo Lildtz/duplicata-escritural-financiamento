@@ -1,0 +1,391 @@
+{
+  "base": "cbe4ea977eb2b441b20a48e4de9d552f566e8e11",
+  "dashboard": "duplicata-observabilidade-ia",
+  "versao": 1,
+  "sha256Dashboard": "888b853de0814f91d6a25433d628c65169fc36ef7a2a86645298497c97ad8f8e",
+  "prometheus": "3.13.5",
+  "grafana": "13.3.1",
+  "cenario": "simulado",
+  "replays": {
+    "inferencia": {
+      "inicioUtc": "2026-12-22T22:11:33.242+00:00",
+      "fimUtc": "2026-12-22T22:12:33.242+00:00",
+      "expressoesValidadas": 20,
+      "resultados": {
+        "Tentativas": [
+          {
+            "labels": {},
+            "valor": 8.0
+          }
+        ],
+        "Tokens de entrada": [
+          {
+            "labels": {},
+            "valor": 12288.0
+          }
+        ],
+        "Tokens de saída": [
+          {
+            "labels": {},
+            "valor": 40.0
+          }
+        ],
+        "Custo estimado": [
+          {
+            "labels": {},
+            "valor": 0.001556
+          }
+        ],
+        "Bloqueios de orçamento": [
+          {
+            "labels": {},
+            "valor": 2.0
+          }
+        ],
+        "Latência média por operação": [
+          {
+            "labels": {
+              "operacao": "contagem",
+              "provedor": "openai"
+            },
+            "valor": 0.073561875
+          },
+          {
+            "labels": {
+              "operacao": "geracao",
+              "provedor": "openai"
+            },
+            "valor": 0.0974808
+          }
+        ],
+        "Tentativas por resultado": [
+          {
+            "labels": {
+              "operacao": "contagem",
+              "resultado": "sucesso"
+            },
+            "valor": 4.0
+          },
+          {
+            "labels": {
+              "operacao": "geracao",
+              "resultado": "sucesso"
+            },
+            "valor": 4.0
+          }
+        ],
+        "Confirmações": [],
+        "Cancelamentos": [],
+        "Abstenções": [],
+        "Chamadas MCP": [],
+        "Tempo médio por etapa financeira": [],
+        "Resultados das interações": [],
+        "Consultas concluídas": [],
+        "Evidências regulatórias recuperadas": [],
+        "Evidências regulatórias por consulta": [],
+        "Máximo por consulta": [],
+        "Resultados das buscas regulatórias": [],
+        "Resultados da síntese": [],
+        "Tempo médio por etapa regulatória": []
+      }
+    },
+    "financeiro": {
+      "inicioUtc": "2026-12-22T22:11:52.756+00:00",
+      "fimUtc": "2026-12-22T22:12:52.756+00:00",
+      "expressoesValidadas": 20,
+      "resultados": {
+        "Tentativas": [],
+        "Tokens de entrada": [],
+        "Tokens de saída": [],
+        "Custo estimado": [],
+        "Bloqueios de orçamento": [],
+        "Latência média por operação": [],
+        "Tentativas por resultado": [],
+        "Confirmações": [
+          {
+            "labels": {
+              "__name__": "ia_jornada_seconds_count",
+              "etapa": "confirmacao",
+              "jornada": "financeira",
+              "resultado": "confirmada"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Cancelamentos": [
+          {
+            "labels": {
+              "__name__": "ia_jornada_seconds_count",
+              "etapa": "confirmacao",
+              "jornada": "financeira",
+              "resultado": "cancelada"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Abstenções": [
+          {
+            "labels": {
+              "__name__": "ia_jornada_seconds_count",
+              "etapa": "turno",
+              "jornada": "financeira",
+              "resultado": "abstencao"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Chamadas MCP": [
+          {
+            "labels": {},
+            "valor": 1.0
+          }
+        ],
+        "Tempo médio por etapa financeira": [
+          {
+            "labels": {
+              "etapa": "confirmacao"
+            },
+            "valor": 0.00013749999999999998
+          },
+          {
+            "labels": {
+              "etapa": "interpretacao"
+            },
+            "valor": 0.0065512
+          },
+          {
+            "labels": {
+              "etapa": "mcp_chamada"
+            },
+            "valor": 0.0964436
+          },
+          {
+            "labels": {
+              "etapa": "mcp_descoberta"
+            },
+            "valor": 0.2573651
+          },
+          {
+            "labels": {
+              "etapa": "turno"
+            },
+            "valor": 0.311192075
+          }
+        ],
+        "Resultados das interações": [
+          {
+            "labels": {
+              "resultado": "abstencao"
+            },
+            "valor": 1.0
+          },
+          {
+            "labels": {
+              "resultado": "cancelada"
+            },
+            "valor": 1.0
+          },
+          {
+            "labels": {
+              "resultado": "rejeitada"
+            },
+            "valor": 1.0
+          },
+          {
+            "labels": {
+              "resultado": "sucesso"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Consultas concluídas": [],
+        "Evidências regulatórias recuperadas": [],
+        "Evidências regulatórias por consulta": [],
+        "Máximo por consulta": [],
+        "Resultados das buscas regulatórias": [],
+        "Resultados da síntese": [],
+        "Tempo médio por etapa regulatória": []
+      }
+    },
+    "rag": {
+      "inicioUtc": "2026-12-22T22:11:37.577+00:00",
+      "fimUtc": "2026-12-22T22:12:37.577+00:00",
+      "expressoesValidadas": 20,
+      "resultados": {
+        "Tentativas": [
+          {
+            "labels": {},
+            "valor": 4.0
+          }
+        ],
+        "Tokens de entrada": [],
+        "Tokens de saída": [],
+        "Custo estimado": [],
+        "Bloqueios de orçamento": [],
+        "Latência média por operação": [
+          {
+            "labels": {
+              "operacao": "embedding",
+              "provedor": "ollama"
+            },
+            "valor": 0.00780455
+          },
+          {
+            "labels": {
+              "operacao": "geracao",
+              "provedor": "ollama"
+            },
+            "valor": 0.0103019
+          }
+        ],
+        "Tentativas por resultado": [
+          {
+            "labels": {
+              "operacao": "embedding",
+              "resultado": "sucesso"
+            },
+            "valor": 2.0
+          },
+          {
+            "labels": {
+              "operacao": "geracao",
+              "resultado": "falha"
+            },
+            "valor": 1.0
+          },
+          {
+            "labels": {
+              "operacao": "geracao",
+              "resultado": "sucesso"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Confirmações": [],
+        "Cancelamentos": [],
+        "Abstenções": [],
+        "Chamadas MCP": [],
+        "Tempo médio por etapa financeira": [],
+        "Resultados das interações": [],
+        "Consultas concluídas": [
+          {
+            "labels": {
+              "__name__": "ia_recuperacao_fichas_count"
+            },
+            "valor": 22.0
+          }
+        ],
+        "Evidências regulatórias recuperadas": [
+          {
+            "labels": {
+              "__name__": "ia_recuperacao_fichas_sum"
+            },
+            "valor": 12.0
+          }
+        ],
+        "Evidências regulatórias por consulta": [
+          {
+            "labels": {},
+            "valor": 0.5454545454545454
+          }
+        ],
+        "Máximo por consulta": [
+          {
+            "labels": {
+              "__name__": "ia_recuperacao_fichas_max"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Resultados das buscas regulatórias": [
+          {
+            "labels": {
+              "etapa": "recuperacao_lexical",
+              "resultado": "encontrada"
+            },
+            "valor": 10.0
+          },
+          {
+            "labels": {
+              "etapa": "recuperacao_lexical",
+              "resultado": "sem_cobertura_temporal"
+            },
+            "valor": 10.0
+          },
+          {
+            "labels": {
+              "etapa": "recuperacao_lexical",
+              "resultado": "sem_evidencias"
+            },
+            "valor": 2.0
+          },
+          {
+            "labels": {
+              "etapa": "recuperacao_semantica",
+              "resultado": "encontrada"
+            },
+            "valor": 2.0
+          }
+        ],
+        "Resultados da síntese": [
+          {
+            "labels": {
+              "resultado": "gerada"
+            },
+            "valor": 1.0
+          },
+          {
+            "labels": {
+              "resultado": "indisponivel"
+            },
+            "valor": 1.0
+          }
+        ],
+        "Tempo médio por etapa regulatória": [
+          {
+            "labels": {
+              "etapa": "consulta"
+            },
+            "valor": 0.027265359090909092
+          },
+          {
+            "labels": {
+              "etapa": "mcp_servidor"
+            },
+            "valor": 0.02913306818181818
+          },
+          {
+            "labels": {
+              "etapa": "recuperacao_lexical"
+            },
+            "valor": 0.0026170136363636363
+          },
+          {
+            "labels": {
+              "etapa": "recuperacao_semantica"
+            },
+            "valor": 0.0788892
+          },
+          {
+            "labels": {
+              "etapa": "sintese"
+            },
+            "valor": 0.0200819
+          }
+        ]
+      }
+    }
+  },
+  "consultaAdicional": {
+    "expressao": "sum(ia_uso_indisponivel_total)",
+    "resultados": {
+      "inferencia": [],
+      "rag": [
+        {
+          "labels": {},
+          "valor": 4.0
+        }
+      ]
+    }
+  }
+}

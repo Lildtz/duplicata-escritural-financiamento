@@ -5,6 +5,8 @@ OpenTelemetry gerenciado pelo Spring Boot 4.1.1. Instrumentação não exige exp
 não é necessário instalar um coletor, Prometheus ou uma plataforma de visualização.
 Não há novos endpoints de negócio, tabelas, mudanças de autorização ou retry da integração.
 
+Para inferência, jornadas MCP e RAG, consulte o [guia de observabilidade de IA](observabilidade-ia.md), com snapshots isolados e capturas do Grafana.
+
 ## Logs e correlação
 
 O console usa JSON Logstash nativo do Boot (`logging.structured.format.console=logstash`).
@@ -121,7 +123,7 @@ em `local`, sem mudança da segurança de negócio.
 O Banco DUP mantém apenas `health,info` por HTTP. Nos testes sem servidor, consulte
 seu `MeterRegistry`; não foi criado um controller de métricas ou de casos de uso.
 Não publique o perfil local em ambiente compartilhado: ele é um simulador com
-provisionamento de identidades pelo operador, conforme o guia de autorização.
+provisionamento de identidades pelo administrador local, conforme o guia de autorização.
 
 ## Sampling e OTLP
 
@@ -137,7 +139,7 @@ impede o envio de métricas ao destino padrão do registry OTLP trazido pelo sta
 As métricas continuam disponíveis no registry local/Actuator. Não é preciso um
 backend ativo para iniciar ou testar a plataforma.
 
-Se houver um receptor externo provisionado pelo operador, configure por ambiente
+Se houver um receptor externo provisionado pelo administrador local, configure por ambiente
 `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` com a URL HTTP completa de
 traces, incluindo `/v1/traces`. Propriedades nativas adicionais do Boot 4.1.1:
 
@@ -259,7 +261,7 @@ ignorados pelo Git; não são carregados automaticamente pelo Spring.
 Não passe senha/hash nos argumentos do Gradle nem versione sua saída.
 
 As identidades Bearer e o token de integração continuam necessários para os casos
-de uso de negócio. O operador Basic não é Sacador nem Financiador; seu provider de
+de uso de negócio. O usuário de monitoramento com autenticação Basic não é Sacador nem Financiador; seu provider de
 autenticação existe apenas dentro da cadeia Prometheus.
 
 ### Geração de credenciais locais

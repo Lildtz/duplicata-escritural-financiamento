@@ -50,6 +50,8 @@ O Banco DUP possui [elegibilidade experimental](docs/elegibilidade-duplicatas.md
 
 O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14) integrou a Agenda Online à `main` em `68b937e`, com quatro rotas HTTP locais e a migration V9. A V8 já integra o IUD simulado e preserva os UUIDs usados pelo legado. O marco da Agenda tem 1.054 testes Java e seis casos PromQL aprovados. As duas imagens foram publicadas no GHCR. O deployment remoto está postergado. [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48310824235) · [Publicação das imagens](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48311586864) · [Histórico de entregas](docs/roadmap.md)
 
+[Glossário do projeto](docs/glossario.md)
+
 ## Engenharia e arquitetura
 
 | Em uso | Justificativa no projeto |
@@ -68,13 +70,13 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **MCP de Financiamento.** Transporte local protegido, ferramenta `simular_desconto_duplicatas` e autorização por Financiador, Sacador e Agenda integrados à `main`. [ADR 0013](docs/adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md)
 
-**Agente de Financiamento.** A CLI interpreta o pedido, confirma as premissas com o operador e chama a ferramenta MCP do Banco DUP. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Os ensaios OpenAI do ADR 0018 registraram resultados com dados fictícios. [ADR 0015 e evidências](docs/adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Execução local](docs/agente-financiamento.md)
+**Agente de Financiamento.** A CLI interpreta o pedido, confirma as premissas com o usuário e chama a ferramenta MCP do Banco DUP. Ollama é o padrão. OpenAI exige habilitação explícita para o piloto com dados fictícios. A seleção foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Os ensaios OpenAI do ADR 0018 registraram resultados com dados fictícios. [ADR 0015 e evidências](docs/adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Execução local](docs/agente-financiamento.md)
 
 **Sessão financeira.** Integrada à `main` pelo PR #62. A CLI retoma as últimas premissas por comando explícito, preserva Agenda e IUDs e exige nova confirmação. O ensaio OpenAI com MCP HTTPS verificou a retomada. O limite da janela segue pendente. [Execução da sessão](docs/agente-financiamento.md#sessão-financeira-interativa) · [Entrega do ADR 0017](docs/adr/0017-memoria-conversacional-do-agente-financiamento.md#integração-e-aceite-operacional)
 
-**Consulta regulatória.** Busca lexical offline em fichas sobre Opt-in, Opt-out e Agenda Online, com recuperação semântica e síntese locais optativas. A CLI do agente oferece consulta explícita por MCP stdio. Os três incrementos estão na `main` pelo PR #60, com aceite operacional dos modelos reais pendente. [Execução e fontes](docs/consulta-regulatoria.md) · [Encerramento do ADR 0016](docs/adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega)
+**Consulta regulatória.** Busca lexical offline em evidências regulatórias sobre Opt-in, Opt-out e Agenda Online, com busca semântica e síntese locais optativas. A CLI do agente oferece consulta explícita por MCP stdio. Os três incrementos estão na `main` pelo PR #60, com aceite operacional dos modelos reais pendente. [Execução e fontes](docs/consulta-regulatoria.md) · [Encerramento do ADR 0016](docs/adr/0016-consulta-regulatoria-local.md#encerramento-da-entrega)
 
-**Avaliações de IA.** O PR #64 integrou o ADR 0018 com avaliações determinísticas do agente e do RAG regulatório. A CI usa modelos simulados. Os ensaios reais com OpenAI e MCP HTTPS verificaram simulação confirmada, retomada e equivalência com o pedido completo. Um ensaio focado confirmou a abstenção após ajuste do prompt. OpenAI exige autorização, dados fictícios e limites prévios de chamadas, tokens e custo. O roteiro financeiro com Ollama e o aceite da recuperação semântica e da síntese regulatória seguem pendentes. [Resultados e política de custo](docs/adr/0018-ai-evals-reproduziveis.md)
+**Avaliações de IA.** O PR #64 integrou o ADR 0018 com avaliações determinísticas do agente e do RAG regulatório. A CI usa modelos simulados. Os ensaios reais com OpenAI e MCP HTTPS verificaram simulação confirmada, retomada e equivalência com o pedido completo. Um ensaio focado confirmou a abstenção após ajuste do prompt. OpenAI exige autorização, dados fictícios e limites prévios de chamadas, tokens e custo. O roteiro financeiro com Ollama e o aceite da busca semântica e da síntese regulatória seguem pendentes. [Resultados e política de custo](docs/adr/0018-ai-evals-reproduziveis.md)
 
 **Publicação no GHCR.** No merge do ADR 0018, a API da Signatária concluiu a publicação. A API do Banco DUP e o Worker da Signatária falharam no envio ao registro. [Diagnóstico](docs/continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
 
@@ -131,7 +133,7 @@ O Wrapper gera os bootJARs da API e do Worker da Signatária. O teste provisiona
 
 ## OpenAPI e Swagger UI locais
 
-Na Signatária com perfil `local` e identidades provisionadas conforme o [guia local](infra/local/README.md), acesse `http://localhost:8081/swagger-ui.html` ou `http://localhost:8081/v3/api-docs`. A documentação é pública somente nesse perfil; os endpoints de negócio continuam exigindo Bearer opaco e os papéis corretos. Em **Authorize**, informe apenas um token fictício provisionado pelo operador, sem o prefixo `Bearer`.
+Na Signatária com perfil `local` e identidades provisionadas conforme o [guia local](infra/local/README.md), acesse `http://localhost:8081/swagger-ui.html` ou `http://localhost:8081/v3/api-docs`. A documentação é pública somente nesse perfil; os endpoints de negócio continuam exigindo Bearer opaco e os papéis corretos. Em **Authorize**, informe apenas um token fictício provisionado pelo administrador local, sem o prefixo `Bearer`.
 
 O JSON é gerado dos controllers/DTOs existentes, sem especificação estática versionada. O Banco DUP não recebe springdoc nem endpoints novos. Consulte [contratos, erros, segurança e testes da documentação](docs/escrituracao-manual.md#openapi-3-e-swagger-ui--entrega-41).
 
@@ -223,7 +225,7 @@ próprio e senha administrativa aleatória em secret local ignorado pelo Git.
 Acesso anônimo e cadastro público estão desabilitados; senha ausente, caminho
 como diretório ou arquivo vazio/em branco impedem a inicialização.
 
-Dois dashboards são provisionados automaticamente na pasta **Duplicata local**:
+A entrega 4.4.3 provisionou dois dashboards na pasta **Duplicata local**:
 **Saúde e integração** e **Operações de Duplicatas**. O datasource de UID
 `duplicata-prometheus` consulta `http://prometheus:9090` pela rede Docker.
 Histogramas seletivos dos dois timers de operação permitem p95 de consultas
@@ -250,6 +252,14 @@ sem alterar seu nome ou identidade. O histórico de 324 testes Gradle foi preser
 o build não foi repetido nesta mudança restrita ao workflow e à documentação.
 Posteriormente, o PR #3 integrou a entrega em `42be1338`; o CI pós-merge aprovou
 324 testes Gradle e seis testes PromQL, conforme o registro do estado atual.
+
+## Observabilidade de IA
+
+O dashboard **Banco DUP — Observabilidade de IA** acompanha inferência, custo estimado e limites de orçamento, a decisão humana antes de uma chamada MCP e a recuperação de evidências do RAG. Os painéis leem uma captura por processo, com latências medidas e uso reportado pelos simuladores.
+
+![Grafana com dados simulados. O agente registra oito tentativas, 40 tokens de saída, custo estimado de US$ 0,001556 e dois bloqueios de orçamento.](docs/evidencias/observabilidade/ia-inferencia.png)
+
+[Decisões e chamadas MCP](docs/evidencias/observabilidade/ia-financeiro.png) · [Recuperação e síntese RAG](docs/evidencias/observabilidade/ia-rag.png) · [Evidências e reprodução](docs/evidencias/observabilidade/README.md)
 
 ## Empacotamento Docker — Entrega 4.5.1
 

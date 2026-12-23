@@ -1,10 +1,17 @@
 package br.com.duplicataescritural.agente;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
@@ -42,6 +49,76 @@ class OllamaContratoTests {
 
     private final RestClient.Builder cliente = RestClient.builder();
     private final MockRestServiceServer servidor = MockRestServiceServer.bindTo(cliente).build();
+
+    @Test
+    void falhasDeInicializacaoEDeExportacaoPreservamResultado(@TempDir Path pasta) throws Exception {
+        assertThat(MetricasInferencia.iniciar(pasta.toString(), hook -> {
+            throw new IllegalStateException("Hook fictício indisponível");
+        })).isSameAs(MetricasInferencia.DESATIVADAS);
+
+        var destinoInvalido = Files.createFile(pasta.resolve("arquivo"));
+        var hook = new AtomicReference<Thread>();
+        var metricas = MetricasInferencia.iniciar(destinoInvalido.toString(), hook::set);
+        var original = new IllegalArgumentException("Falha de negócio fictícia");
+        assertThatThrownBy(() -> metricas.medir("ollama", "geracao", () -> {
+            throw original;
+        })).isSameAs(original);
+        hook.get().run();
+        assertThat(metricas.medir("ollama", "geracao", () -> "resposta")).isEqualTo("resposta");
+        try (var arquivos = Files.list(pasta)) {
+            assertThat(arquivos.toList()).containsExactly(destinoInvalido);
+        }
+    }
+
+    @Test
+    void capturaNoMeioDaInferenciaNaoPublicaUsoSemResultado(@TempDir Path pasta) throws Exception {
+        var hook = new AtomicReference<Thread>();
+        var metricas = MetricasInferencia.iniciar(pasta.toString(), hook::set);
+        metricas.medir("ollama", "geracao", () -> {
+            metricas.uso("ollama", 10, 1);
+            hook.get().run();
+            return "resposta";
+        });
+        try (var arquivos = Files.list(pasta)) {
+            assertThat(arquivos.toList()).isEmpty();
+        }
+    }
+
+    @Test
+    void exportaUmaChamadaComUsoEOutraSemUsoEmSnapshotsIsolados(@TempDir Path diretorio) throws Exception {
+        for (String uso : List.of(",\"prompt_eval_count\":25,\"eval_count\":0", ",\"prompt_eval_count\":999")) {
+            servidor.expect(requestTo(URL)).andRespond(withSuccess("""
+                    {"model":"qwen2.5:1.5b","done":true,"done_reason":"stop",
+                     "message":{"role":"assistant","content":"detalhe-ficticio"}%s}
+                    """.formatted(uso), MediaType.APPLICATION_JSON));
+        }
+        var medidores = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasInferencia(medidores);
+        var modelo = ConfiguracaoOllama.modeloLocal(cliente, metricas);
+        modelo.call(pedido());
+        modelo.call(pedido());
+        servidor.verify();
+
+        var instante = Instant.ofEpochMilli(1797972077566L);
+        metricas.exportar(diretorio, instante);
+        var outroProcesso = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        outroProcesso.counter("ia.uso.indisponivel", "provedor", "ollama", "operacao", "geracao").increment();
+        new MetricasInferencia(outroProcesso).exportar(diretorio, instante);
+        try (var arquivos = Files.walk(diretorio)) {
+            var snapshots = arquivos.filter(arquivo -> arquivo.endsWith("snapshot.openmetrics")).toList();
+            assertThat(snapshots).hasSize(2);
+            var conteudos = new ArrayList<String>();
+            for (var snapshot : snapshots) {
+                conteudos.add(Files.readString(snapshot));
+            }
+            assertThat(conteudos).anySatisfy(conteudo -> assertThat(conteudo)
+                    .contains("ia_inferencia_seconds_count{operacao=\"geracao\",provedor=\"ollama\",resultado=\"sucesso\"} 2")
+                    .contains("ia_tokens_total{direcao=\"entrada\",operacao=\"geracao\",provedor=\"ollama\"} 25.0 1797972077.566")
+                    .contains("ia_tokens_total{direcao=\"saida\",operacao=\"geracao\",provedor=\"ollama\"} 0.0 1797972077.566")
+                    .contains("ia_uso_indisponivel_total{operacao=\"geracao\",provedor=\"ollama\"} 1.0 1797972077.566")
+                    .doesNotContain("detalhe-ficticio", "qwen", " 999.0 ", "agente-", "ia_custo").endsWith("# EOF\n"));
+        }
+    }
 
     @Test
     void transmiteSchemaELimitesEInterpretaToolCalls() {

@@ -205,7 +205,7 @@ financiamento:
 
 Usar URIs de arquivos locais (`file:///`) para o keystore e a chave pública.
 O sujeito precisa coincidir com o `sub` emitido pelo emissor configurado.
-O operador provisiona o CNPJ do Financiador que recebeu a credencial RDE
+O administrador local provisiona o CNPJ do Financiador que recebeu a credencial RDE
 local e o `idProcessamento` do recibo da Agenda de cada Sacador. O servidor
 rejeita vínculos inválidos na inicialização. Com a lista vazia, nenhuma
 Agenda é autorizada. Alterações de vínculos exigem reiniciar o piloto.

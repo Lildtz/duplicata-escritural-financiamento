@@ -5,11 +5,14 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 
 import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
@@ -68,6 +71,7 @@ public class ConfiguracaoMcp {
     private static final int MAX_REQUISICOES = 2;
     private static final String ATRIBUTO_CADEIA = ConfiguracaoMcp.class.getName() + ".cadeia";
     private static final Object CADEIA_MCP = new Object();
+    private static final String OBSERVACAO_HTTP = ConfiguracaoMcp.class.getName() + ".observacaoHttp";
 
     private final URI recurso;
     private final URI emissor;
@@ -94,7 +98,7 @@ public class ConfiguracaoMcp {
     }
 
     @Bean
-    WebMvcStatelessServerTransport transporteMcp() {
+    WebMvcStatelessServerTransport transporteMcp(ObservationRegistry observacoes) {
         return WebMvcStatelessServerTransport.builder()
                 .messageEndpoint(ENDPOINT)
                 .maxRequestSize(MAX_BYTES)
@@ -103,7 +107,17 @@ public class ConfiguracaoMcp {
                     if (principal instanceof JwtAuthenticationToken autenticacao && autenticacao.isAuthenticated()) {
                         var jwt = autenticacao.getToken();
                         var chamador = new VinculosSimulacaoMcp.Chamador(jwt.getIssuer().toString(), jwt.getSubject());
-                        return McpTransportContext.create(Map.of(VinculosSimulacaoMcp.CHAMADOR, chamador));
+                        var contexto = new HashMap<String, Object>();
+                        contexto.put(VinculosSimulacaoMcp.CHAMADOR, chamador);
+                        try {
+                            var observacao = observacoes.getCurrentObservation();
+                            if (observacao != null) {
+                                contexto.put(OBSERVACAO_HTTP, observacao);
+                            }
+                        } catch (RuntimeException | LinkageError falha) {
+                            // A chamada segue com a identidade autenticada.
+                        }
+                        return McpTransportContext.create(Map.copyOf(contexto));
                     }
                     return McpTransportContext.EMPTY;
                 })
@@ -117,8 +131,33 @@ public class ConfiguracaoMcp {
         return McpServer.sync(transporte).serverInfo("duplicata-escritural-financiamento-api", "0.0.1")
                 // O adapter valida o schema para responder sem dados da requisição nas mensagens de erro.
                 .validateToolInputs(false)
-                .toolCall(tool.contrato(), tool::executar)
+                .toolCall(tool.contrato(), (contexto, pedido) -> {
+                    var escopo = abrirEscopoHttp(contexto);
+                    try {
+                        return tool.executar(contexto, pedido);
+                    } finally {
+                        if (escopo != null) {
+                            try {
+                                escopo.close();
+                            } catch (RuntimeException | LinkageError falha) {
+                                // A telemetria preserva a resposta e a exceção originais.
+                            }
+                        }
+                    }
+                })
                 .build();
+    }
+
+    private static Observation.Scope abrirEscopoHttp(McpTransportContext contexto) {
+        try {
+            // O SDK pode executar a ferramenta em outra thread.
+            if (contexto.get(OBSERVACAO_HTTP) instanceof Observation observacao) {
+                return observacao.openScope();
+            }
+        } catch (RuntimeException | LinkageError falha) {
+            // Uma falha de tracing preserva a execução da ferramenta.
+        }
+        return null;
     }
 
     @Bean

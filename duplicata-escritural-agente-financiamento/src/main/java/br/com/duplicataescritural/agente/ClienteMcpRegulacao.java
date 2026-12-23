@@ -7,13 +7,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
+import io.opentelemetry.context.Context;
 
 final class ClienteMcpRegulacao {
     private static final String FERRAMENTA = "consultar_regulacao";
@@ -27,15 +30,43 @@ final class ClienteMcpRegulacao {
                 "-cp", distribuicao.toAbsolutePath().resolve("lib") + java.io.File.separator + "*",
                 "br.com.duplicataescritural.regulacao.ConsultaRegulatoria", "--mcp"));
         comando.addAll(opcoes);
-        return consultar(comando, argumentos, 40);
+        var metricas = MetricasInferencia.iniciar(() -> System.getenv(MetricasInferencia.DIRETORIO));
+        return consultar(comando, argumentos, 40, metricas);
     }
 
     static String consultar(List<String> comando, Map<String, Object> argumentos, long prazoSegundos) throws Exception {
+        return consultar(comando, argumentos, prazoSegundos, MetricasInferencia.DESATIVADAS);
+    }
+
+    static String consultar(List<String> comando, Map<String, Object> argumentos, long prazoSegundos,
+            MetricasInferencia metricas) throws Exception {
+        try (var etapa = metricas.etapa("regulatoria", "consulta_cliente")) {
+            try {
+                var resposta = executar(comando, argumentos, prazoSegundos, metricas);
+                etapa.resultado("sucesso");
+                return resposta;
+            } catch (TimeoutException falha) {
+                etapa.resultado("timeout");
+                throw falha;
+            }
+        }
+    }
+
+    private static String executar(List<String> comando, Map<String, Object> argumentos, long prazoSegundos,
+            MetricasInferencia metricas) throws Exception {
         var launcher = new ProcessBuilder(comando).redirectError(ProcessBuilder.Redirect.DISCARD);
         launcher.environment().keySet().removeIf(nome -> !List.of("SystemRoot", "WINDIR", "TEMP", "TMP")
                 .stream().anyMatch(nome::equalsIgnoreCase));
+        try {
+            var diretorioMetricas = System.getenv(MetricasInferencia.DIRETORIO);
+            if (!MetricasInferencia.emCi() && diretorioMetricas != null && !diretorioMetricas.isBlank()) {
+                launcher.environment().put(MetricasInferencia.DIRETORIO, diretorioMetricas);
+            }
+        } catch (SecurityException | UnsupportedOperationException falha) {
+            // A configuração opcional de métricas não condiciona a chamada MCP.
+        }
         var processo = launcher.start();
-        var consulta = new FutureTask<>(() -> trocar(processo, argumentos));
+        var consulta = new FutureTask<>(Context.current().wrap(() -> trocar(processo, argumentos, metricas)));
         try {
             Thread.startVirtualThread(consulta);
             return consulta.get(prazoSegundos, TimeUnit.SECONDS);
@@ -60,26 +91,41 @@ final class ClienteMcpRegulacao {
         }
     }
 
-    private static String trocar(Process processo, Map<String, Object> argumentos) throws IOException {
+    private static String trocar(Process processo, Map<String, Object> argumentos, MetricasInferencia metricas)
+            throws IOException {
         var entrada = new BufferedInputStream(processo.getInputStream());
         var saida = new BufferedOutputStream(processo.getOutputStream());
-        var inicial = chamar(entrada, saida, 1, "initialize", Map.of("protocolVersion", REVISAO,
-                "capabilities", Map.of(), "clientInfo", Map.of("name", "agente-financiamento", "version", "1")));
-        exigir(REVISAO.equals(inicial.get("protocolVersion")));
-        enviar(saida, Map.of("jsonrpc", "2.0", "method", "notifications/initialized"));
-        var lista = chamar(entrada, saida, 2, "tools/list", Map.of());
-        exigir(lista.get("nextCursor") == null);
-        if (!(lista.get("tools") instanceof List<?> ferramentas) || ferramentas.size() != 1
-                || !(ferramentas.getFirst() instanceof Map<?, ?> ferramenta)
-                || !FERRAMENTA.equals(ferramenta.get("name"))) {
-            throw new IOException("Catalogo MCP incompativel.");
+        Map<?, ?> ferramenta;
+        try (var etapa = metricas.etapa("regulatoria", "mcp_descoberta")) {
+            var inicial = chamar(entrada, saida, 1, "initialize", Map.of("protocolVersion", REVISAO,
+                    "capabilities", Map.of(), "clientInfo", Map.of("name", "agente-financiamento", "version", "1")));
+            exigir(REVISAO.equals(inicial.get("protocolVersion")));
+            enviar(saida, Map.of("jsonrpc", "2.0", "method", "notifications/initialized"));
+            var lista = chamar(entrada, saida, 2, "tools/list", Map.of());
+            exigir(lista.get("nextCursor") == null);
+            if (!(lista.get("tools") instanceof List<?> ferramentas) || ferramentas.size() != 1
+                    || !(ferramentas.getFirst() instanceof Map<?, ?> encontrada)
+                    || !FERRAMENTA.equals(encontrada.get("name"))) {
+                throw new IOException("Catalogo MCP incompativel.");
+            }
+            ferramenta = encontrada;
+            etapa.resultado("sucesso");
         }
         validar(ferramenta.get("inputSchema"), argumentos);
-        var resposta = chamar(entrada, saida, 3, "tools/call", Map.of("name", FERRAMENTA, "arguments", argumentos));
-        var dados = resposta.get("structuredContent");
-        exigir(!Boolean.TRUE.equals(resposta.get("isError")));
-        validar(ferramenta.get("outputSchema"), dados);
-        return McpJsonDefaults.getMapper().writeValueAsString(dados);
+        try (var etapa = metricas.etapa("regulatoria", "mcp_chamada")) {
+            var parametros = new HashMap<String, Object>(Map.of("name", FERRAMENTA, "arguments", argumentos));
+            var traceparent = MetricasInferencia.traceparent();
+            if (traceparent != null) {
+                parametros.put("_meta", Map.of("traceparent", traceparent));
+            }
+            var resposta = chamar(entrada, saida, 3, "tools/call", parametros);
+            var dados = resposta.get("structuredContent");
+            exigir(!Boolean.TRUE.equals(resposta.get("isError")));
+            validar(ferramenta.get("outputSchema"), dados);
+            var json = McpJsonDefaults.getMapper().writeValueAsString(dados);
+            etapa.resultado("sucesso");
+            return json;
+        }
     }
 
     private static void validar(Object schema, Object dados) throws IOException {

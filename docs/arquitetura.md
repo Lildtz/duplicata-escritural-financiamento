@@ -25,7 +25,7 @@ flowchart TB
     agente -->|"MCP stdio · modo regulatório independente"| regulacao["Consulta regulatória local"]
     regulacao -->|"RAG optativo · embeddings e síntese"| ollama
     fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
-    regulacao -->|"fichas e busca lexical offline"| catalogo
+    regulacao -->|"evidências regulatórias e busca lexical offline"| catalogo
 ```
 
 O participante identificado como Financiador no fluxo RDE usa as rotas
@@ -63,8 +63,8 @@ flowchart TB
     cli -->|"inferência financeira local"| ollama["Ollama local"]
     cli -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
     cli -->|"MCP stdio · modo regulatório com ambiente mínimo"| regulacao["Consulta regulatória · Java 21<br/>CLI ou subprocesso sob demanda"]
-    regulacao -->|"busca lexical e evidências"| catalogo["Catálogo local de fichas"]
-    regulacao -->|"recuperação semântica optativa"| indice["Índice vetorial local reconstruível"]
+    regulacao -->|"busca lexical e evidências"| catalogo["Catálogo local de evidências regulatórias"]
+    regulacao -->|"busca semântica optativa"| indice["Índice vetorial local reconstruível"]
     regulacao -->|"HTTP local · embeddings e síntese optativos"| ollama
     dup -->|"HTTP REST legado local<br/>GatewayRegistradoraHttp"| sig
     dup -->|"HTTP RDE local<br/>GatewayRdeHttp"| sig
@@ -123,7 +123,7 @@ flowchart TB
         regulacao["E · Consulta regulatória · subprocesso sob demanda"]
         agente -->|"MCP stdio · modo regulatório com ambiente mínimo"| regulacao
         regulacao -->|"RAG optativo · embeddings e síntese"| ollama
-        regulacao -->|"recuperação semântica optativa"| indice["E · Índice vetorial local"]
+        regulacao -->|"busca semântica optativa"| indice["E · Índice vetorial local"]
     end
     agente -->|"MCP HTTPS · simulação após validação e confirmação"| ba
     fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]
@@ -145,7 +145,7 @@ o caso de uso diretamente em Java.
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
 independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente
-mínimo no subprocesso. As fichas e sínteses ficam na jornada regulatória.
+mínimo no subprocesso. As evidências regulatórias e sínteses ficam na jornada regulatória.
 Na sessão do ADR 0017, a CLI financeira mantém somente as últimas
 premissas em memória por sessão. A retomada tem comando explícito, preserva
 Agenda e IUDs e passa novamente pela confirmação e pelas fronteiras financeiras.

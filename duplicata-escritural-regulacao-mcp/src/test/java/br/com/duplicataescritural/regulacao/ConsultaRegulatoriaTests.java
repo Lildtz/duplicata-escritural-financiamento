@@ -6,7 +6,11 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Map;
 
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +43,52 @@ class ConsultaRegulatoriaTests {
         assertTrue(resultado.saida().contains("Edição "));
         assertTrue(resultado.saida().matches("(?s).*SHA-256 da fonte [a-f0-9]{64}.*"));
         assertTrue(resultado.saida().contains("Nota de referência"));
+    }
+
+    @Test
+    void falhaNoMedidorDeFichasPreservaConsultaESuprimeCaptura() throws IOException {
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        registro.config().onMeterAdded(medidor -> {
+            if ("ia.recuperacao.fichas".equals(medidor.getId().getName())) {
+                throw new IllegalStateException("Medidor de fichas indisponível.");
+            }
+        });
+        var metricas = new MetricasOllama(registro, true);
+        var resultado = new ByteArrayOutputStream();
+        try (var saida = new PrintStream(resultado, false, StandardCharsets.UTF_8)) {
+            assertEquals(0, ConsultaRegulatoria.executar(new String[]{"lei art. 3", "--em", "2019-04-20"},
+                    saida, System.err, OllamaLocal.ENDERECO, System::nanoTime, metricas));
+        }
+        assertTrue(resultado.toString(StandardCharsets.UTF_8).contains("lei-13775-art-3"));
+        metricas.exportar(diretorio, Instant.now());
+        try (var arquivos = Files.list(diretorio)) {
+            assertTrue(arquivos.findAny().isEmpty());
+        }
+    }
+
+    @Test
+    void confirmaTetoDeSeriesDeJornadaEQuantidadeDeFichas() {
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasOllama(registro);
+        Map.of("mcp_servidor", "sucesso rejeitada falha",
+                "consulta", "encontrada sem_evidencias sem_cobertura_temporal falha_sintese falha_recuperacao falha",
+                "recuperacao_lexical", "encontrada sem_evidencias sem_cobertura_temporal falha",
+                "recuperacao_semantica", "encontrada sem_evidencias indisponivel falha",
+                "sintese", "sem_fichas sem_evidencias gerada indisponivel falha").forEach((nome, resultados) -> {
+            for (var resultado : resultados.split(" ")) {
+                try (var etapa = metricas.etapa("regulatoria", nome)) {
+                    etapa.resultado(resultado);
+                }
+            }
+        });
+        for (int quantidade = 0; quantidade <= 5; quantidade++) {
+            metricas.fichasRecuperadas(quantidade);
+        }
+        var series = registro.scrape("application/openmetrics-text; version=1.0.0").lines()
+                .filter(linha -> linha.startsWith("ia_")).toList();
+        assertEquals(69, series.size());
+        assertEquals(66, series.stream().filter(linha -> linha.startsWith("ia_jornada_")).count());
+        assertEquals(3, series.stream().filter(linha -> linha.startsWith("ia_recuperacao_fichas_")).count());
     }
 
     @Test

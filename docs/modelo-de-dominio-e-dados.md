@@ -29,7 +29,7 @@ flowchart TB
 
 ## ERD da Escrituração e da autorização legada
 
-A V1 cria o cadastro e o recebimento durável. A V2 acrescenta a Duplicata e o processamento com reserva e desfecho. A V3 cria a autorização legada. A V8 acrescenta o IUD textual local, único, gerado a partir da sequência `duplicata_iud_seq`. O UUID segue como chave primária.
+A V1 cria o cadastro e o recebimento durável. A V2 acrescenta a Duplicata e o processamento com reserva e resultado. A V3 cria a autorização legada. A V8 acrescenta o IUD textual local, único, gerado a partir da sequência `duplicata_iud_seq`. O UUID segue como chave primária.
 
 ```mermaid
 erDiagram

@@ -44,10 +44,12 @@ public class AgenteFinanciamento {
                 .run()) {
             var ambiente = contexto.getEnvironment();
             boolean interativa = args.length == 1 && "--sessao".equals(args[0]);
-            var modelo = selecionarModelo(ambiente, ConfiguracaoOllama::modeloLocal, ConfiguracaoOpenAi::modelo);
+            var metricas = MetricasInferencia.iniciar(() -> ambiente.getProperty(MetricasInferencia.DIRETORIO));
+            var modelo = selecionarModelo(ambiente, () -> ConfiguracaoOllama.modeloLocal(metricas),
+                    (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
-            var jornada = new JornadaSimulacao(modelo);
+            var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas);
             var entrada = new BufferedInputStream(System.in);
             if (interativa) {
                 if ("openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))) {

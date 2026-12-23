@@ -26,7 +26,7 @@ O incremento 3 do ADR 0018 substitui Chat Completions no adapter OpenAI por `POS
 
 A seleção OpenAI exige autorização explícita do ensaio antes da primeira solicitação externa. A contagem é gratuita e consome parte do prazo de interpretação. A geração fica condicionada à contagem válida, ao prazo restante e à reserva prévia. Descoberta MCP, contagem e geração dividem os mesmos 30 s. Permanecem o limite de 23 s para o MCP e os 70 s ativos, excluída a espera pelo `SIM`. [Contagem e cobrança](https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens) · [Reserva OpenAI](0018-ai-evals-reproduziveis.md#reserva-openai)
 
-A geração usa `max_output_tokens=1024`, `store=false` e uma função descritiva com escolha automática e chamadas paralelas desabilitadas. A jornada valida os argumentos contra o schema MCP e pede um novo `SIM`. Cada turno envia no máximo uma geração e executa até um `tools/call` local. O adapter usa corpo de uso único nos dois POSTs, sem retry, redirecionamento ou fallback. A retomada mantém as premissas na CLI. O aceite operacional do transporte requer autorização própria e continua pendente.
+A geração usa `max_output_tokens=1024`, `store=false` e uma função descritiva com escolha automática e chamadas paralelas desabilitadas. A jornada valida os argumentos contra o schema MCP e pede um novo `SIM`. Cada interação envia no máximo uma geração e executa até um `tools/call` local. O adapter usa corpo de uso único nos dois POSTs, sem retry, redirecionamento ou fallback. A retomada mantém as premissas na CLI. O aceite operacional do transporte requer autorização própria e continua pendente.
 
 ## Incrementos e aceite
 

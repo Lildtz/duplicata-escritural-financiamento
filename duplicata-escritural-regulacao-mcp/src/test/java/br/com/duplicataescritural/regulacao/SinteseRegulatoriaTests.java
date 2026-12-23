@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.config.MeterFilter;
+import io.micrometer.core.instrument.config.MeterFilterReply;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,6 +118,49 @@ class SinteseRegulatoriaTests {
             var casos = OllamaLocal.JSON.readTree(recurso);
             return List.copyOf(casos.values());
         }
+    }
+
+    @Test
+    void falhaDeRegistroPreservaAbstencaoEFichasESuprimeSnapshotParcial() throws IOException {
+        conteudo = "{\"afirmacoes\":[]}";
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        registro.config().meterFilter(new MeterFilter() {
+            @Override
+            public MeterFilterReply accept(Meter.Id id) {
+                if ("ia.uso.indisponivel".equals(id.getName())) {
+                    throw new IllegalStateException("Registro fictício indisponível");
+                }
+                return MeterFilterReply.NEUTRAL;
+            }
+        });
+        var metricas = new MetricasOllama(registro);
+        var consulta = new ConsultaCatalogo(catalogoAvaliacao(), null, null, endereco(), metricas);
+        var resultado = consulta.consultar("janela zafira", null, true, System::nanoTime, System.nanoTime());
+        assertEquals(ConsultaCatalogo.Sintese.SEM_EVIDENCIAS, resultado.sintese());
+        assertFalse(resultado.fichas().isEmpty());
+        assertEquals(1, chamadasChat.get());
+        assertEquals(1, registro.find("ia.inferencia").timer().count());
+        metricas.exportar(diretorio, Instant.now());
+        try (var arquivos = Files.list(diretorio)) {
+            assertTrue(arquivos.findAny().isEmpty());
+        }
+    }
+
+    @Test
+    void medeSinteseInvalidaSemExporFichasOuTexto() {
+        conteudo = "erro-sensivel-ficticio";
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var consulta = new ConsultaCatalogo(catalogoAvaliacao(), null, null, endereco(), new MetricasOllama(registro));
+        var resultado = consulta.consultar("janela zafira", null, true, System::nanoTime, System.nanoTime());
+
+        assertEquals(ConsultaCatalogo.Sintese.INDISPONIVEL, resultado.sintese());
+        assertFalse(resultado.fichas().isEmpty());
+        assertEquals(1, chamadasChat.get());
+        assertEquals(1, chamadasPs.get());
+        assertEquals(1, registro.find("ia.inferencia").tag("resultado", "resposta_invalida").timer().count());
+        assertEquals(1, registro.find("ia.uso.indisponivel").counter().count());
+        assertFalse(registro.scrape().contains("erro-sensivel-ficticio"));
+        assertFalse(registro.scrape().contains("janela-zafira"));
     }
 
     @ParameterizedTest(name = "{0}")

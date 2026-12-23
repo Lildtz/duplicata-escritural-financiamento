@@ -17,6 +17,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -31,8 +32,13 @@ final class OllamaLocal implements AutoCloseable {
     private final LongSupplier nanoTempo;
     private final long inicio;
     private final HttpClient cliente;
+    private final MetricasOllama metricas;
 
     OllamaLocal(URI servidor, LongSupplier nanoTempo, long inicio) {
+        this(servidor, nanoTempo, inicio, MetricasOllama.DESATIVADAS);
+    }
+
+    OllamaLocal(URI servidor, LongSupplier nanoTempo, long inicio, MetricasOllama metricas) {
         if (!"http".equals(servidor.getScheme()) || !"127.0.0.1".equals(servidor.getHost())
                 || servidor.getRawUserInfo() != null) {
             throw new IllegalArgumentException("O Ollama deve estar no loopback.");
@@ -40,11 +46,16 @@ final class OllamaLocal implements AutoCloseable {
         this.servidor = servidor;
         this.nanoTempo = nanoTempo;
         this.inicio = inicio;
+        this.metricas = metricas;
         cliente = HttpClient.newBuilder().proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER)
                 .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).build();
     }
 
     JsonNode chamar(String rota, byte[] corpo) throws IOException {
+        return chamar(preparar(rota, corpo));
+    }
+
+    private HttpRequest preparar(String rota, byte[] corpo) throws IOException {
         var pedido = HttpRequest.newBuilder(servidor.resolve(rota)).timeout(Duration.ofNanos(restante()));
         if (corpo != null) {
             // Uma reconexão do cliente HTTP não pode reenviar o corpo de uma geração.
@@ -54,7 +65,11 @@ final class OllamaLocal implements AutoCloseable {
             pedido.header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.fromPublisher(envio, corpo.length));
         }
-        var chamada = cliente.sendAsync(pedido.build(), info -> info.statusCode() == 200
+        return pedido.build();
+    }
+
+    private JsonNode chamar(HttpRequest pedido) throws IOException {
+        var chamada = cliente.sendAsync(pedido, info -> info.statusCode() == 200
                 ? receberCorpoLimitado() : HttpResponse.BodySubscribers.replacing(new byte[0]));
         try {
             var resposta = chamada.get(restante(), TimeUnit.NANOSECONDS);
@@ -76,6 +91,40 @@ final class OllamaLocal implements AutoCloseable {
                 chamada.cancel(true);
             }
         }
+    }
+
+    <T> T inferir(String rota, byte[] corpo, Validador<T> validar) throws IOException {
+        var pedido = preparar(rota, corpo);
+        long inicioInferencia = System.nanoTime();
+        JsonNode resposta = null;
+        String resultado = "falha";
+        metricas.iniciarMedicao();
+        try {
+            resposta = chamar(pedido);
+            resultado = "resposta_invalida";
+            var validada = validar.aplicar(resposta);
+            resultado = "sucesso";
+            return validada;
+        } catch (HttpTimeoutException falha) {
+            resultado = "timeout";
+            throw falha;
+        } catch (JacksonException falha) {
+            resultado = "resposta_invalida";
+            throw falha;
+        } catch (IOException falha) {
+            if (falha.getCause() instanceof ExecutionException envio && envio.getCause() instanceof HttpTimeoutException) {
+                resultado = "timeout";
+            }
+            throw falha;
+        } finally {
+            metricas.registrar("/api/embed".equals(rota) ? "embedding" : "geracao", resultado,
+                    System.nanoTime() - inicioInferencia, resposta);
+        }
+    }
+
+    @FunctionalInterface
+    interface Validador<T> {
+        T aplicar(JsonNode resposta) throws IOException;
     }
 
     void verificarPrazo() throws IOException {

@@ -14,6 +14,7 @@ import br.com.duplicataescritural.regulacao.CatalogoRegulatorio.Evidencia;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
@@ -97,12 +98,20 @@ record ConsultarRegulacaoMcp(ConsultaCatalogo consulta, Semaphore chamadaAtiva) 
         var ferramenta = new ConsultarRegulacaoMcp(consulta, new Semaphore(1));
         McpServer.sync(transporte).serverInfo("duplicata-escritural-regulacao-mcp", "0.0.1")
                 .validateToolInputs(false)
-                .toolCall(contrato, (sessao, pedido) -> ferramenta.executar(pedido.arguments()))
+                .toolCall(contrato, (sessao, pedido) -> ferramenta.executar(pedido))
                 .build();
     }
 
-    private CallToolResult executar(Map<String, Object> args) {
+    private CallToolResult executar(CallToolRequest pedido) {
         long inicio = System.nanoTime();
+        try (var etapa = consulta.metricas().chamadaMcp(pedido.meta())) {
+            var resposta = consultar(pedido.arguments(), inicio);
+            etapa.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
+            return resposta;
+        }
+    }
+
+    private CallToolResult consultar(Map<String, Object> args, long inicio) {
         if (args == null || !McpJsonDefaults.getSchemaValidator().validate(ENTRADA, args).valid()) {
             return erro("Argumentos incompatíveis com o schema da consulta regulatória.");
         }

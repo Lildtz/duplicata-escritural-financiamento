@@ -1,0 +1,1372 @@
+{
+  "uid": "duplicata-observabilidade-ia",
+  "title": "Banco DUP — Observabilidade de IA",
+  "description": "Diagnóstico de inferência, jornadas MCP e RAG a partir de snapshots isolados por processo.",
+  "tags": [
+    "duplicata",
+    "ia",
+    "snapshots"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Banco DUP · Observabilidade de IA",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Evidências de portfólio com dados e modelos simulados.** Cada captura representa uma JVM. Selecione a janela UTC que termina no instante da captura. Os painéis mostram totais e médias da execução."
+      }
+    },
+    {
+      "id": 2,
+      "type": "row",
+      "title": "Inferência e orçamento",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Tentativas",
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Contagens preliminares e gerações são tentativas distintas.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_inferencia_seconds_count)",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Tokens de entrada",
+          "gridPos": {
+            "x": 4,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Uso reportado pelo adapter, sem somar as contagens preliminares.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_tokens_total{direcao=\"entrada\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "Tokens de saída",
+          "gridPos": {
+            "x": 8,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Uso reportado pelo adapter.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_tokens_total{direcao=\"saida\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 6,
+          "type": "stat",
+          "title": "Custo estimado",
+          "gridPos": {
+            "x": 12,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Estimativa em USD calculada sobre o uso reportado pelo adapter OpenAI. Em ensaio simulado, não representa cobrança.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_custo_estimado_dolares_total)",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyUSD",
+              "decimals": 6,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 7,
+          "type": "stat",
+          "title": "Bloqueios de orçamento",
+          "gridPos": {
+            "x": 16,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Recusas antes da chamada de contagem ou geração.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_orcamento_bloqueios_total)",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 25,
+          "type": "stat",
+          "title": "Uso desconhecido",
+          "gridPos": {
+            "x": 20,
+            "y": 4,
+            "w": 4,
+            "h": 5
+          },
+          "description": "Tentativas de inferência sem contagem de tokens disponível. O contador é independente do total de tokens: zero tokens reportados é um valor conhecido.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_uso_indisponivel_total)",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 8,
+          "type": "bargauge",
+          "title": "Latência média por operação",
+          "gridPos": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 8
+          },
+          "description": "Soma das durações dividida pelas tentativas da mesma operação e provedor.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (provedor, operacao) (ia_inferencia_seconds_sum) / sum by (provedor, operacao) (ia_inferencia_seconds_count)",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{provedor}} · {{operacao}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 3,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/geracao/",
+                "renamePattern": "geração"
+              }
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "type": "bargauge",
+          "title": "Tentativas por resultado",
+          "gridPos": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 8
+          },
+          "description": "Resultado na fronteira do adapter de inferência.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (operacao, resultado) (ia_inferencia_seconds_count)",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{operacao}} · {{resultado}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/geracao/",
+                "renamePattern": "geração"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Jornada financeira e decisões do usuário",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 11,
+          "type": "stat",
+          "title": "Confirmações",
+          "gridPos": {
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Operador confirmou as premissas apresentadas.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_jornada_seconds_count{jornada=\"financeira\",etapa=\"confirmacao\",resultado=\"confirmada\"}",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "Cancelamentos",
+          "gridPos": {
+            "x": 6,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Operador recusou ou encerrou a confirmação.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_jornada_seconds_count{jornada=\"financeira\",etapa=\"confirmacao\",resultado=\"cancelada\"}",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "Abstenções",
+          "gridPos": {
+            "x": 12,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Interação encerrada sem proposta de ferramenta.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_jornada_seconds_count{jornada=\"financeira\",etapa=\"turno\",resultado=\"abstencao\"}",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 14,
+          "type": "stat",
+          "title": "Chamadas MCP",
+          "gridPos": {
+            "x": 18,
+            "y": 5,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Execuções da ferramenta após confirmação. Descoberta é medida separadamente.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum(ia_jornada_seconds_count{jornada=\"financeira\",etapa=\"mcp_chamada\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 15,
+          "type": "bargauge",
+          "title": "Tempo médio por etapa financeira",
+          "gridPos": {
+            "x": 0,
+            "y": 10,
+            "w": 14,
+            "h": 9
+          },
+          "description": "Confirmação inclui a espera do usuário. O timeout ativo da simulação exclui essa espera.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (etapa) (ia_jornada_seconds_sum{jornada=\"financeira\"}) / sum by (etapa) (ia_jornada_seconds_count{jornada=\"financeira\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{etapa}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 3,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^turno$",
+                "renamePattern": "Interação"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^confirmacao$",
+                "renamePattern": "Confirmação"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^interpretacao$",
+                "renamePattern": "Interpretação"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^mcp_chamada$",
+                "renamePattern": "Chamada MCP"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^mcp_descoberta$",
+                "renamePattern": "Descoberta MCP"
+              }
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "type": "bargauge",
+          "title": "Resultados das interações",
+          "gridPos": {
+            "x": 14,
+            "y": 10,
+            "w": 10,
+            "h": 9
+          },
+          "description": "Uma ocorrência por interação, com classificação do resultado da jornada.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (resultado) (ia_jornada_seconds_count{jornada=\"financeira\",etapa=\"turno\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{resultado}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^abstencao$",
+                "renamePattern": "Abstenção"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^cancelada$",
+                "renamePattern": "Cancelada"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^rejeitada$",
+                "renamePattern": "Rejeitada"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^sucesso$",
+                "renamePattern": "Sucesso"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "Recuperação e síntese regulatória",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 18,
+          "type": "stat",
+          "title": "Consultas concluídas",
+          "gridPos": {
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Consultas com lista final de evidências regulatórias, incluindo listas vazias.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_recuperacao_fichas_count",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 19,
+          "type": "stat",
+          "title": "Evidências regulatórias recuperadas",
+          "gridPos": {
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Total das listas finais após filtros e limites. Evidências regulatórias preservadas em falha de síntese entram no total.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_recuperacao_fichas_sum",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 20,
+          "type": "stat",
+          "title": "Evidências regulatórias por consulta",
+          "gridPos": {
+            "x": 12,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Total de evidências regulatórias dividido por consultas concluídas, incluindo resultados vazios.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_recuperacao_fichas_sum / ia_recuperacao_fichas_count",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "green"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 21,
+          "type": "stat",
+          "title": "Máximo por consulta",
+          "gridPos": {
+            "x": 18,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          "description": "Maior lista de evidências regulatórias na captura.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "ia_recuperacao_fichas_max",
+              "instant": true,
+              "range": false,
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        },
+        {
+          "id": 22,
+          "type": "bargauge",
+          "title": "Resultados das buscas regulatórias",
+          "gridPos": {
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 8
+          },
+          "description": "A busca lexical pode ser seguida por busca semântica. As etapas podem pertencer à mesma consulta.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (etapa, resultado) (ia_jornada_seconds_count{jornada=\"regulatoria\",etapa=~\"recuperacao_lexical|recuperacao_semantica\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{etapa}} · {{resultado}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/recuperacao_lexical/",
+                "renamePattern": "Busca lexical"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/recuperacao_semantica/",
+                "renamePattern": "Busca semântica"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/sem_cobertura_temporal/",
+                "renamePattern": "sem cobertura temporal"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/sem_evidencias/",
+                "renamePattern": "sem evidências"
+              }
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "type": "bargauge",
+          "title": "Resultados da síntese",
+          "gridPos": {
+            "x": 12,
+            "y": 11,
+            "w": 12,
+            "h": 8
+          },
+          "description": "A síntese pode falhar ou se abster e ainda preservar as evidências regulatórias recuperadas.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (resultado) (ia_jornada_seconds_count{jornada=\"regulatoria\",etapa=\"sintese\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{resultado}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "purple"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^gerada$",
+                "renamePattern": "Gerada"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^indisponivel$",
+                "renamePattern": "Indisponível"
+              }
+            }
+          ]
+        },
+        {
+          "id": 24,
+          "type": "bargauge",
+          "title": "Tempo médio por etapa regulatória",
+          "gridPos": {
+            "x": 0,
+            "y": 19,
+            "w": 24,
+            "h": 7
+          },
+          "description": "O cliente stdio e o subprocesso usam capturas próprias. Apenas as etapas desta JVM aparecem.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (etapa) (ia_jornada_seconds_sum{jornada=\"regulatoria\"}) / sum by (etapa) (ia_jornada_seconds_count{jornada=\"regulatoria\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{etapa}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 3,
+              "noValue": "Sem dados",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "blue"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "showUnfilled": true
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^mcp_servidor$",
+                "renamePattern": "Servidor MCP"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^mcp_chamada$",
+                "renamePattern": "Chamada MCP"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^mcp_descoberta$",
+                "renamePattern": "Descoberta MCP"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^consulta_cliente$",
+                "renamePattern": "Consulta do cliente"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^consulta$",
+                "renamePattern": "Consulta"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^sintese$",
+                "renamePattern": "Síntese"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^recuperacao_lexical$",
+                "renamePattern": "Busca lexical"
+              }
+            },
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "^recuperacao_semantica$",
+                "renamePattern": "Busca semântica"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

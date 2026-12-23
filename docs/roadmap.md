@@ -1456,7 +1456,7 @@ O [ADR 0016](adr/0016-consulta-regulatoria-local.md) aprova a capacidade
 `duplicata-escritural-regulacao-mcp`. O incremento 1 foi aprovado em
 Code Review. A [CLI local](consulta-regulatoria.md) consulta um catálogo
 revisado com notas e referências sobre Opt-in, Opt-out e Agenda Online.
-As oito fichas tiveram seus hashes de origem conferidos. A suíte focada
+As oito evidências regulatórias tiveram seus hashes de origem conferidos. A suíte focada
 aprovou 15 testes após a correção que separa vigência documentada de
 cobertura temporal verificada. [Evidências](adr/0016-consulta-regulatoria-local.md#evidências-do-incremento-1)
 
@@ -1518,13 +1518,23 @@ O ensaio focado do finding P2 passou após explicitar as premissas obrigatórias
 
 Os findings P2 de abstenção e seleção foram encerrados. A matriz offline confirmou que `completo` e `abstencao` selecionam exclusivamente seus próprios roteiros, ambos bloqueados antes do transporte com a autorização desativada. O valor legado `1`, o seletor ausente e os cenários com `CI=true` ou `GITHUB_ACTIONS=true` executaram somente casos simulados. As evidências dos ensaios reais foram reutilizadas. O aceite operacional do limite da janela, o roteiro com Ollama e o ensaio regulatório permanecem pendentes. [Matriz offline e encerramento](adr/0018-ai-evals-reproduziveis.md#encerramento-dos-findings-p2)
 
-Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentativa local com Ollama 0.40.25 iniciou com 2.830 MiB livres e foi interrompida durante a inicialização do Gradle após cinco amostras consecutivas com leituras de página. A RAM mínima foi de 2.120 MiB e ocorreram zero inferências. O ensaio de síntese regulatória foi adiado pelo encerramento da sequência, e a recuperação semântica permanece impedida pela ausência do EmbeddingGemma aprovado. Não houve chamadas OpenAI nem downloads de modelos. O aceite operacional local permanece pendente. [Evidências e impedimentos](adr/0018-ai-evals-reproduziveis.md#retomada-do-aceite-operacional-local)
+Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentativa local com Ollama 0.40.25 iniciou com 2.830 MiB livres e foi interrompida durante a inicialização do Gradle após cinco amostras consecutivas com leituras de página. A RAM mínima foi de 2.120 MiB e ocorreram zero inferências. O ensaio de síntese regulatória foi adiado pelo encerramento da sequência, e a busca semântica permanece impedida pela ausência do EmbeddingGemma aprovado. Não houve chamadas OpenAI nem downloads de modelos. O aceite operacional local permanece pendente. [Evidências e impedimentos](adr/0018-ai-evals-reproduziveis.md#retomada-do-aceite-operacional-local)
 
-**Balanço do ADR 0018.** As avaliações automatizadas cobrem o agente e o RAG regulatório com modelos simulados. Os ensaios OpenAI com dados fictícios verificaram simulação confirmada, retomada, equivalência e, em um ensaio focado, abstenção. A política permanente limita chamadas, tokens de entrada e saída e custo antes da execução. O aceite pendente abrange o limite da janela, o roteiro financeiro com Ollama e a validação real da recuperação semântica e da síntese regulatória. [Resultados e política de custo](adr/0018-ai-evals-reproduziveis.md)
+**Balanço do ADR 0018.** As avaliações automatizadas cobrem o agente e o RAG regulatório com modelos simulados. Os ensaios OpenAI com dados fictícios verificaram simulação confirmada, retomada, equivalência e, em um ensaio focado, abstenção. A política permanente limita chamadas, tokens de entrada e saída e custo antes da execução. O aceite pendente abrange o limite da janela, o roteiro financeiro com Ollama e a validação real da busca semântica e da síntese regulatória. [Resultados e política de custo](adr/0018-ai-evals-reproduziveis.md)
 
 **Integração técnica e publicação do ADR 0018.** A entrega técnica aprovada foi integrada à `main` pelo PR #64 no merge `ed7b0545ba5918f598ce74d18f20226ca7879408`, com **Build e testes** aprovado na CI pós-merge. A publicação no GHCR foi parcial. A API da Signatária concluiu a publicação, enquanto a API do Banco DUP e o Worker da Signatária falharam no `docker push` com `unknown blob`, após aprovação das guardas F01 e F02. A causa no registro segue pendente de diagnóstico. A promoção do par API/Worker depende da confirmação dos dois digests para a mesma revisão e tentativa de CI autorizada. [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51148577197) · [Diagnóstico e evidências de publicação](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
 
 ---
+
+## Observabilidade de IA
+
+O [ADR 0019](adr/0019-observabilidade-de-ia.md) foi aceito em revisão arquitetural. O incremento 1 foi aprovado em Code Review e cobre inferência, tokens, custo estimado e bloqueios de orçamento com snapshots OpenMetrics optativos por JVM. O caminho de importação foi validado com Micrometer Prometheus 1.17.4 e Prometheus 3.13.5. O finding P2 foi encerrado após 94 testes focados com modelos simulados. As regressões confirmaram o isolamento das falhas de telemetria e a supressão de snapshots incompletos.
+
+O incremento 2 instrumenta confirmação, cancelamento, abstenção, falhas MCP, recuperação e síntese do RAG. A correlação usa `traceparent` no HTTPS até a leitura RDE e metadados técnicos no stdio. Passaram 199 testes locais offline com modelos simulados e fixtures do ADR 0018. O incremento foi aceito localmente, com os dois findings P2 aprovados em Code Review após cinco regressões focadas. A verificação confirmou a contagem efetiva de evidências regulatórias, o teto de séries e a preservação da consulta diante de falha de telemetria. [Aceite do incremento 2](adr/0019-observabilidade-de-ia.md#aceite-do-incremento-2)
+
+O incremento 3 provisiona o dashboard de IA e registra três capturas locais com dados fictícios e modelos simulados. As 20 expressões PromQL foram validadas nas três TSDBs isoladas com `promtool`, Prometheus e Grafana. A consulta adicional de uso desconhecido foi validada nos replays de inferência. O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR 0019, incluindo a padronização de nomenclatura e o glossário. [Evidências e reprodução](evidencias/observabilidade/README.md) · [Glossário](glossario.md)
+
+A recuperação do GHCR segue em [Continuous Delivery](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018).
 
 ## Critérios de conclusão
 

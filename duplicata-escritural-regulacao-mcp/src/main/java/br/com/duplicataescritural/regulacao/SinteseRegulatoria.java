@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import br.com.duplicataescritural.regulacao.CatalogoRegulatorio.Evidencia;
+import tools.jackson.databind.JsonNode;
 
 record SinteseRegulatoria(OllamaLocal ollama) {
     static final String MODELO = "qwen2.5:1.5b";
@@ -57,13 +58,15 @@ record SinteseRegulatoria(OllamaLocal ollama) {
                 "texto", Map.of("type", "string", "minLength", 1, "maxLength", MAX_TEXTO),
                 "ids", Map.of("type", "array", "minItems", 1, "maxItems", fichas.size(), "uniqueItems", true,
                         "items", Map.of("type", "string", "enum", contexto.stream().map(Evidencia::id).toList()))));
-        var resposta = ollama.chamar("/api/chat", OllamaLocal.JSON.writeValueAsBytes(Map.of(
+        return ollama.inferir("/api/chat", OllamaLocal.JSON.writeValueAsBytes(Map.of(
                 "model", MODELO, "stream", false, "keep_alive", 0, "format",
                 objeto(Map.of("afirmacoes", Map.of("type", "array", "maxItems", MAX_AFIRMACOES, "items", esquemaAfirmacao))),
                 "options", Map.of("num_gpu", 0, "num_ctx", 4096, "num_predict", 384, "temperature", 0),
                 "messages", List.of(Map.of("role", "system", "content", INSTRUCAO),
-                        Map.of("role", "user", "content", entrada)))));
+                        Map.of("role", "user", "content", entrada)))), resposta -> validar(resposta, fichas));
+    }
 
+    private List<Afirmacao> validar(JsonNode resposta, Map<String, Evidencia> fichas) throws IOException {
         var mensagem = resposta.path("message");
         if (!MODELO.equals(resposta.path("model").asString("")) || !resposta.path("done").asBoolean(false)
                 || !"stop".equals(resposta.path("done_reason").asString(""))

@@ -5,7 +5,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +18,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
+import io.micrometer.prometheusmetrics.PrometheusConfig;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -61,6 +67,95 @@ class JornadaSimulacaoTests {
     private final ClienteMcpFinanciamento.Sessao sessao = mock(ClienteMcpFinanciamento.Sessao.class);
     private final ChatModel modelo = mock(ChatModel.class);
     private final JornadaSimulacao jornada = new JornadaSimulacao(modelo, nanoTempo::get);
+
+    @Test
+    void falhaAoRegistrarJornadaPreservaCancelamentoESuprimeCaptura(@TempDir Path destino) throws Exception {
+        prepararRetomada();
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        registro.config().onMeterAdded(medidor -> {
+            throw new IllegalStateException("Registro de teste indispon?vel.");
+        });
+        var metricas = new MetricasInferencia(registro, true);
+        var instrumentada = new JornadaSimulacao(modelo, nanoTempo::get, metricas);
+
+        assertThatThrownBy(() -> instrumentada.executar(PEDIDO, sessao, proposta -> false))
+                .hasMessage("CANCELADA");
+        verificarSomenteDescoberta();
+        assertThat(MetricasInferencia.traceparent()).isNull();
+        metricas.exportar(destino, Instant.now());
+        try (var arquivos = Files.list(destino)) {
+            assertThat(arquivos.toList()).isEmpty();
+        }
+    }
+
+    @Test
+    void entradasETracesDistintosReutilizamAsSeriesDaJornada(@TempDir Path destino) throws Exception {
+        descobertaEm(0, SCHEMA_RETOMADA);
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasInferencia(registro, true);
+        var instrumentada = new JornadaSimulacao(modelo, nanoTempo::get, metricas);
+        List<String> seriesIniciais = List.of();
+        for (int i = 1; i <= 30; i++) {
+            var agenda = "agenda-privada-" + i;
+            var iud = "%020d".formatted(i + 100);
+            when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(
+                    CENARIO.replace("agenda-fixture", agenda).replace("00000000000000000001", iud), 1));
+            instrumentada.executar("Pedido distinto " + i, sessao, proposta -> true);
+            var scrape = registro.scrape("application/openmetrics-text; version=1.0.0");
+            var series = scrape.lines().filter(linha -> linha.startsWith("ia_jornada_"))
+                    .map(linha -> linha.split(" ", 2)[0]).sorted().toList();
+            if (i == 1) {
+                seriesIniciais = series;
+                assertThat(series).hasSize(5 * 3);
+                for (var sufixo : List.of("count", "sum", "max")) {
+                    assertThat(series.stream().filter(linha -> linha.startsWith("ia_jornada_seconds_" + sufixo + "{")))
+                            .hasSize(5);
+                }
+            }
+            assertThat(series).isEqualTo(seriesIniciais);
+            assertThat(scrape).doesNotContain(agenda, iud, "Pedido distinto", "traceId", "spanId");
+        }
+        metricas.exportar(destino, Instant.now());
+        try (var arquivos = Files.list(destino)) {
+            var captura = arquivos.findFirst().orElseThrow();
+            var spans = Files.readAllLines(captura.resolve("spans.jsonl"));
+            assertThat(spans.stream().filter(linha -> linha.contains("\"etapa\":\"turno\""))
+                    .map(linha -> linha.split("\"traceId\":\"")[1].split("\"")[0]).distinct()).hasSize(30);
+            assertThat(Files.readString(captura.resolve("snapshot.openmetrics")))
+                    .contains("etapa=\"turno\",jornada=\"financeira\",resultado=\"sucesso\"} 30 ");
+        }
+    }
+
+    @Test
+    void confirmaTetoDeSeriesNosDoisModosDoAgente() {
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasInferencia(registro);
+        for (var modo : Map.of(
+                "financeira", Map.of(
+                        "turno", "sucesso rejeitada cancelada abstencao timeout falha",
+                        "mcp_descoberta", "sucesso falha",
+                        "interpretacao", "sucesso rejeitada abstencao timeout falha",
+                        "confirmacao", "confirmada cancelada falha",
+                        "mcp_chamada", "sucesso rejeitada timeout falha"),
+                "regulatoria", Map.of(
+                        "consulta_cliente", "sucesso timeout falha",
+                        "mcp_descoberta", "sucesso falha",
+                        "mcp_chamada", "sucesso falha")).entrySet()) {
+            modo.getValue().forEach((nome, resultados) -> {
+                for (var resultado : resultados.split(" ")) {
+                    try (var etapa = metricas.etapa(modo.getKey(), nome)) {
+                        etapa.resultado(resultado);
+                    }
+                }
+            });
+        }
+        var series = registro.scrape("application/openmetrics-text; version=1.0.0").lines()
+                .filter(linha -> linha.startsWith("ia_jornada_")).toList();
+        assertThat(series).hasSize(81);
+        assertThat(series.stream().filter(linha -> linha.contains("jornada=\"financeira\""))).hasSize(60);
+        assertThat(series.stream().filter(linha -> linha.contains("jornada=\"regulatoria\""))).hasSize(21);
+    }
 
     @Test
     void retomaSomentePorComandoEConfirmaPremissasDaNovaSimulacao() {

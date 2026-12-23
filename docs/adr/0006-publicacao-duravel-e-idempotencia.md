@@ -9,7 +9,7 @@
 ## 1. Contexto
 
 A Escrituração já possui recebimento durável, reserva, retentativas,
-recuperação, idempotência e desfecho consultável. É o primeiro caso em que
+recuperação, idempotência e resultado consultável. É o primeiro caso em que
 um comando Kafka tem um consumidor concreto e efeito verificável sem
 alterar o contrato REST.
 

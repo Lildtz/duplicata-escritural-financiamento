@@ -339,7 +339,7 @@ remover/substituir a impressão e reiniciar revoga o acesso da credencial anteri
 É possível configurar duas impressões diferentes para o mesmo Sacador durante rotação.
 
 Este mecanismo não é autenticação de produção. Use-o somente em ambiente local
-controlado. Ele identifica o Sacador representado, sem individualizar operadores
+controlado. Ele identifica o Sacador representado, sem individualizar usuários
 humanos ou comprovar juridicamente uma ordem de emissão. Não habilite logs de
 cabeçalhos HTTP nem logs TRACE de parâmetros JDBC com dados reais.
 
@@ -386,7 +386,7 @@ e verdadeiras somente em `application-local.yml`. Os filtros de negócio permane
 ativos; fora de `local` as rotas documentais também são bloqueadas por segurança.
 Actuator não integra a especificação de negócio.
 
-Em **Authorize**, informe apenas o token opaco fictício provisionado pelo operador;
+Em **Authorize**, informe apenas o token opaco fictício provisionado pelo administrador local;
 a UI acrescenta o prefixo Bearer. Não há token padrão, JWT, OAuth2, OpenID Connect
 ou endpoint de emissão. O token identifica o participante e seu papel; o Banco DUP
 não define livremente o beneficiário por headers. Aprovação, revogação e consultas
@@ -458,7 +458,7 @@ A inspeção visual foi tentada com Computer Use, mas a ferramenta interrompeu a
 automação por não conseguir determinar com confiança a URL atual do Chrome no
 Windows para aplicar sua política. Não houve inspeção visual efetiva: o carregamento
 da UI e de seus recursos está comprovado pelos testes HTTP. O processo e o container
-adicionais foram encerrados. O comando interativo `bootRun` com arquivo do operador
+adicionais foram encerrados. O comando interativo `bootRun` com arquivo local do usuário
 não foi executado; as configurações locais foram exercitadas pelos testes e pelo JAR.
 
 **Problema → alternativas → decisão → trade-offs → consequências:** manter contratos

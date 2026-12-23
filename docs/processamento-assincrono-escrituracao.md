@@ -58,7 +58,7 @@ O Hibernate 7.4 hidrata o IUD com `@Generated` na instância gerenciada após o
 INSERT. A anotação `@Immutable` na classe impede essa hidratação nessa versão.
 A imutabilidade é preservada nos atributos, com colunas não atualizáveis,
 dados JSONB marcados como imutáveis e ausência de setters. Alterações SQL por
-operadores privilegiados ficam fora dessa garantia.
+administradores privilegiados ficam fora dessa garantia.
 Uma tentativa revertida pode consumir o valor da sequência sem deixar
 duplicata ou conclusão. Após commit, o processamento referencia a mesma
 duplicata pelo UUID, e consulta, replay e recuperação conservam o IUD.

@@ -1,0 +1,11 @@
+gradle.allprojects {
+    tasks.withType(Test).configureEach {
+        def diretorio = System.getProperty('ia.evidencias.diretorio')
+        if (diretorio == null || !new File(diretorio).isDirectory()) {
+            throw new GradleException('Informe um diretório local existente em -Dia.evidencias.diretorio.')
+        }
+        maxHeapSize = '320m'
+        systemProperty 'java.io.tmpdir', diretorio
+        systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'NEVER'
+    }
+}

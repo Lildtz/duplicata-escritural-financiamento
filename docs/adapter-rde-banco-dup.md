@@ -163,7 +163,7 @@ protegida e mantém a mesma resposta para concessão sem efeito e recurso alheio
 ou inexistente.
 
 `202` confirma o recebimento do comando. A consulta do processamento informa
-seu desfecho. Em timeout, falha de transporte, resposta incompatível ou erro
+seu resultado. Em timeout, falha de transporte, resposta incompatível ou erro
 remoto ao enviar um comando, `FalhaRegistradora` sinaliza resultado
 indeterminado. Apenas `400`, `401`, `403`, `404` e `406`, além de
 `415` nos comandos POST com JSON, confirmam rejeição síncrona. Outros

@@ -1,6 +1,11 @@
 package br.com.duplicataescritural.agente;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.Set;
 
 import com.openai.models.responses.ResponseUsage;
@@ -14,7 +19,8 @@ final class OrcamentoOpenAi {
     private static final int PRECO_SAIDA = 500;
     private static final long RESERVA_SAIDA = custoNanodolares(0, JornadaSimulacao.MAX_TOKENS);
 
-    private final Set<String> casos = new HashSet<>();
+    private final Set<String> impressoesDosCasos = new HashSet<>();
+    private final byte[] salDaExecucao = new byte[32];
     private int contagens;
     private int geracoes;
     private int entrada;
@@ -28,6 +34,7 @@ final class OrcamentoOpenAi {
     }
 
     OrcamentoOpenAi(int chamadas, int entrada, int saida, long saldo) {
+        new SecureRandom().nextBytes(salDaExecucao);
         this.contagens = Math.min(chamadas, MAX_CHAMADAS);
         this.geracoes = contagens;
         this.entrada = Math.min(entrada, MAX_CHAMADAS * MAX_ENTRADA);
@@ -38,11 +45,21 @@ final class OrcamentoOpenAi {
     synchronized void iniciarContagem(String pedido) {
         if (encerrado || emCurso || contagens <= 0 || geracoes <= 0 || entrada <= 0
                 || saida < JornadaSimulacao.MAX_TOKENS || saldo < RESERVA_SAIDA + PRECO_ENTRADA
-                || !casos.add(pedido)) {
+                || !impressoesDosCasos.add(impressao(pedido))) {
             throw new IllegalStateException("Caso repetido ou orçamento OpenAI insuficiente.");
         }
         contagens--;
         emCurso = true;
+    }
+
+    private String impressao(String pedido) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            digest.update(salDaExecucao);
+            return HexFormat.of().formatHex(digest.digest(pedido.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException falha) {
+            throw new IllegalStateException("Deduplicação do orçamento indisponível.", falha);
+        }
     }
 
     synchronized void reservarGeracao(long tokens) {

@@ -107,7 +107,9 @@ própria, com MCP stdio e ambiente mínimo.
 
 A chave OpenAI por si só é inerte. Seletor vazio ou desconhecido e configuração incompleta de OpenAI encerram a CLI na inicialização. Falhas do provedor encerram a jornada sem reenvio ou troca automática.
 
-O adapter envia o pedido, as instruções, a definição da ferramenta e as premissas fictícias da retomada na contagem gratuita e na geração. A geração usa `store=false` e depende da reserva monetária e do prazo restante. A chave OpenAI é restrita aos dois POSTs e o Bearer ao MCP. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. O contrato foi validado com HTTP simulado. [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
+Em cada turno OpenAI, a CLI informa o destino e as categorias de dados enviadas. Digite `ENVIAR` para autorizar a contagem de tokens e a geração. Em `:retomar`, o aviso inclui as premissas que serão reaproveitadas. Qualquer outra resposta ou EOF encerra o turno com `ENVIO_OPENAI_RECUSADO` antes de acessar o provedor e limpa as premissas retidas. A espera fica fora do prazo ativo. Após a interpretação, confira o conjunto proposto e digite `SIM` para autorizar a simulação MCP. No Ollama, a CLI pede apenas a confirmação financeira.
+
+A sessão captura o recurso MCP, o Bearer e o provedor na inicialização. Abra outra execução para mudar o recorte de identidade ou o destino. A contagem e a geração recebem o pedido atual, as instruções, a definição local da ferramenta e, quando aplicável, as premissas fictícias retomadas. O Bearer e a chave OpenAI têm destinos distintos e o fluxo bloqueia a inclusão das credenciais configuradas no pedido externo. A classificação do texto livre como fictício depende do operador. A geração mantém `store=false`, a reserva monetária e o prazo restante. O orçamento rejeita repetições por impressões locais com sal por execução. [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-2--envio-externo-e-memória) · [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
 
 ## Verificação
 

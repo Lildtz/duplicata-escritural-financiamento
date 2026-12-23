@@ -49,12 +49,11 @@ public class AgenteFinanciamento {
                     (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
-            var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas);
             var entrada = new BufferedInputStream(System.in);
+            var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas,
+                    "openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))
+                            ? pedido -> confirmarEnvioOpenAi(entrada, System.err, pedido) : null);
             if (interativa) {
-                if ("openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))) {
-                    System.err.println("Na retomada, as premissas fictícias retidas integram a contagem e a geração.");
-                }
                 var tls = SSLContext.getDefault();
                 executarSessao(entrada, System.out, System.err, (pedido, confirmar) ->
                         jornada.executarTurno(pedido, recurso, token, tls, confirmar));
@@ -135,6 +134,16 @@ public class AgenteFinanciamento {
         return "SIM".equals(lerLinha(entrada, 3, consumirLinhaLonga));
     }
 
+    static boolean confirmarEnvioOpenAi(BufferedInputStream entrada, PrintStream mensagens, JornadaSimulacao.Pedido pedido) {
+        mensagens.println("Destino do envio: " + ConfiguracaoOpenAi.DESTINO);
+        mensagens.println("A contagem de tokens e a geração recebem o pedido atual, as instruções e a definição da ferramenta.");
+        if (pedido.premissasAnteriores() != null) {
+            mensagens.println("A retomada também envia Agenda, IUDs, taxa mensal, enquadramento de IOF e tarifa retidos.");
+        }
+        mensagens.println("Use apenas dados fictícios. Digite ENVIAR para autorizar o envio deste turno.");
+        return "ENVIAR".equals(lerLinha(entrada, "ENVIAR".length(), true));
+    }
+
     static String consultarRegulacao(String[] args, BufferedInputStream entrada) throws Exception {
         if (args.length < 2 || args[1].isBlank()) {
             throw new IllegalArgumentException("Informe o diretório da distribuição regulatória.");
@@ -161,9 +170,12 @@ public class AgenteFinanciamento {
                 if (!"1".equals(ambiente.getProperty("AGENTE_LLM_OPENAI_AUTORIZADO"))) {
                     throw new IllegalArgumentException("O ensaio OpenAI exige AGENTE_LLM_OPENAI_AUTORIZADO=1.");
                 }
+                if (chave.equals(ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN"))) {
+                    throw new IllegalArgumentException("Configure credenciais distintas para OpenAI e MCP.");
+                }
                 var modelo = openAi.apply(nomeModelo, chave);
-                System.err.println("OpenAI selecionada. Use apenas dados fictícios. A contagem e a geração enviam o pedido "
-                        + "e a definição da ferramenta antes da confirmação MCP. A inferência pode ser faturada.");
+                System.err.println("OpenAI selecionada. Use apenas dados fictícios. Cada envio exige confirmação "
+                        + "antes da confirmação MCP. A inferência pode ser faturada.");
                 yield modelo;
             }
             default -> throw new IllegalArgumentException("Selecione ollama ou openai em AGENTE_LLM_PROVEDOR.");

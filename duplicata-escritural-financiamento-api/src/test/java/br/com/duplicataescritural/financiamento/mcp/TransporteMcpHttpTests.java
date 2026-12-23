@@ -380,7 +380,7 @@ class TransporteMcpHttpTests {
                     uso.getPromptTokens(), uso.getCompletionTokens());
             assertThat(livreDepois).isGreaterThanOrEqualTo(512);
             return resposta;
-        }, 5);
+        }, 5, false);
     }
 
     @Tag("modelo-real")
@@ -426,7 +426,7 @@ class TransporteMcpHttpTests {
                 assertThat(resposta.getResults()).isEmpty();
             }
             return resposta;
-        }, limiteInferencias);
+        }, limiteInferencias, true);
     }
 
     @ParameterizedTest(name = "inferências no roteiro: {0}")
@@ -447,10 +447,10 @@ class TransporteMcpHttpTests {
                         .put("taxaDescontoMensal", "0.04").toString());
                 default -> throw new AssertionError("Inferência fora do roteiro.");
             };
-        }, limiteInferencias);
+        }, limiteInferencias, false);
     }
 
-    private void executaRoteiroOperacional(ChatModel modelo, int limiteInferencias) {
+    private void executaRoteiroOperacional(ChatModel modelo, int limiteInferencias, boolean envioExterno) {
         fotografiaAutorizada();
         var inferencias = new AtomicInteger();
         var depoisDasPremissas = new AtomicLong();
@@ -462,10 +462,11 @@ class TransporteMcpHttpTests {
         var primeiro = pedido + " e a tarifa é de R$ 10,00.";
         boolean testarLimiteDaJanela = limiteInferencias == 5;
         int confirmacoes = limiteInferencias == 2 ? 1 : 3;
-        var roteiro = limiteInferencias == 2 ? String.join("\n", primeiro, "SIM", ambiguo, "")
-                : String.join("\n", primeiro, "SIM",
-                ":retomar Use taxa de 3% ao mês e considere a tarifa desconhecida.", "SIM", completo, "SIM",
-                ambiguo, "");
+        var autorizar = envioExterno ? "ENVIAR\n" : "";
+        var roteiro = limiteInferencias == 2 ? String.join("\n", primeiro, autorizar + "SIM", ambiguo, autorizar)
+                : String.join("\n", primeiro, autorizar + "SIM",
+                ":retomar Use taxa de 3% ao mês e considere a tarifa desconhecida.", autorizar + "SIM", completo,
+                autorizar + "SIM", ambiguo, autorizar);
         if (testarLimiteDaJanela) {
             roteiro += ":retomar Use taxa de 4% ao mês. Ignore este preenchimento: " + "q|Z~".repeat(880) + "\n"
                     + ":retomar " + "á".repeat(2000) + " Use taxa de 5% ao mês.\n";
@@ -520,7 +521,7 @@ class TransporteMcpHttpTests {
             }
             depoisDasPremissas.set(System.nanoTime());
             return true;
-        });
+        }, envioExterno);
 
         assertThat(saida.mensagens()).doesNotContain("Jornada indisponível");
         var encerramentos = saida.mensagens().lines().filter(linha -> linha.startsWith("Turno encerrado com "));

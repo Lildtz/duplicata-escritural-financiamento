@@ -1538,7 +1538,9 @@ O incremento 3 provisiona o dashboard de IA e registra três capturas locais com
 
 ## Segurança e guardrails de IA
 
-O incremento 1 do ADR 0020 foi aprovado em Code Review, com o P2 encerrado. A CLI valida a consistência dos IUDs por estado e exige custos para resultados calculados, preservando a indeterminação e a ausência justificada de valores. Passaram 103 testes do agente e 38 testes MCP HTTPS offline. Permanecem planejados os incrementos de envio externo e memória, RAG e observabilidade de segurança. [Encerramento do P2](adr/0020-seguranca-e-guardrails-de-ia.md#encerramento-do-p2)
+O incremento 1 do ADR 0020 foi aprovado em Code Review, com o P2 encerrado. A CLI valida a consistência dos IUDs por estado e exige custos para resultados calculados, preservando a indeterminação e a ausência justificada de valores. Passaram 103 testes do agente e 38 testes MCP HTTPS offline. [Encerramento do P2](adr/0020-seguranca-e-guardrails-de-ia.md#encerramento-do-p2)
+
+O incremento 2 foi aprovado em Code Review. A confirmação por turno antecede a contagem OpenAI e a confirmação financeira permanece independente. A recusa descarta as premissas retidas. A verificação offline aprovou 111 testes do agente e 38 testes MCP HTTPS. A recusa e o EOF produziram zero requisições no servidor HTTP simulado. Permanecem planejados os incrementos de RAG e consolidação da observabilidade de segurança. [Incremento 2](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-2--envio-externo-e-memória) · [Capturas e reprodução](evidencias/guardrails/README.md)
 
 ## Critérios de conclusão
 

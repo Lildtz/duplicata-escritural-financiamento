@@ -65,6 +65,7 @@ public final class JornadaSimulacao {
     private final ChatModel modelo;
     private final LongSupplier nanoTempo;
     private final MetricasInferencia metricas;
+    private final Predicate<Pedido> confirmarEnvioOpenAi;
 
     public JornadaSimulacao(ChatModel modelo) {
         this(modelo, System::nanoTime);
@@ -75,9 +76,15 @@ public final class JornadaSimulacao {
     }
 
     JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo, MetricasInferencia metricas) {
+        this(modelo, nanoTempo, metricas, null);
+    }
+
+    JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo, MetricasInferencia metricas,
+            Predicate<Pedido> confirmarEnvioOpenAi) {
         this.modelo = modelo;
         this.nanoTempo = nanoTempo;
         this.metricas = metricas;
+        this.confirmarEnvioOpenAi = confirmarEnvioOpenAi;
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
@@ -87,7 +94,7 @@ public final class JornadaSimulacao {
     Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         return medirTurno(etapa -> {
             try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-                return processarTurno(pedido, sessao, confirmar, etapa);
+                return processarTurno(pedido, sessao, token, confirmar, etapa);
             }
         });
     }
@@ -97,7 +104,7 @@ public final class JornadaSimulacao {
     }
 
     Turno executarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        return medirTurno(etapa -> processarTurno(pedido, sessao, confirmar, etapa));
+        return medirTurno(etapa -> processarTurno(pedido, sessao, null, confirmar, etapa));
     }
 
     private Turno medirTurno(Function<MetricasInferencia.Etapa, Turno> executar) {
@@ -114,7 +121,7 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao,
+    private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String tokenMcp,
             Predicate<String> confirmar, MetricasInferencia.Etapa turno) {
         validarPedido(pedido.texto());
         boolean retomada = pedido.premissasAnteriores() != null;
@@ -122,6 +129,20 @@ public final class JornadaSimulacao {
         var entrada = retomada ? json(Map.of("pedido", pedido.texto(), "premissasAnteriores", anteriores)) : pedido.texto();
         if (retomada && entrada.getBytes(StandardCharsets.UTF_8).length > MAX_PEDIDO_BYTES) {
             throw new Falha("CONTEXTO_EXCEDIDO");
+        }
+        boolean envioExterno = confirmarEnvioOpenAi != null;
+        if (envioExterno) {
+            try (var etapa = metricas.etapa("financeira", "envio_externo")) {
+                if (tokenMcp != null && (pedido.texto().contains(tokenMcp) || entrada.contains(tokenMcp))) {
+                    etapa.resultado("credencial_bloqueada");
+                    throw new Falha("CREDENCIAL_NO_PEDIDO");
+                }
+                if (!confirmarEnvioOpenAi.test(pedido)) {
+                    etapa.resultado("recusado");
+                    throw new Falha("ENVIO_OPENAI_RECUSADO");
+                }
+                etapa.resultado("autorizado");
+            }
         }
         long inicio = nanoTempo.getAsLong();
         ClienteMcpFinanciamento.ContratoSimulacao contrato;
@@ -134,7 +155,7 @@ public final class JornadaSimulacao {
         String apresentacao;
         try (var etapa = metricas.etapa("financeira", "interpretacao")) {
             try {
-                argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio);
+                argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio, envioExterno);
                 if (!McpJsonDefaults.getSchemaValidator().validate(
                         objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
                     throw new Falha("ARGUMENTOS_INVALIDOS");
@@ -205,7 +226,8 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio) {
+    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio,
+            boolean envioExterno) {
         ToolCallback somenteDescricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
@@ -219,9 +241,12 @@ public final class JornadaSimulacao {
         };
         LongSupplier prazoRestante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS)
-                .toolContext(PRAZO_INTERPRETACAO, prazoRestante).build();
+                .toolContext(PRAZO_INTERPRETACAO, prazoRestante);
+        if (envioExterno) {
+            opcoes.toolContext(ConfiguracaoOpenAi.ENVIO_AUTORIZADO, true);
+        }
         var instrucoes = retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
-        var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes);
+        var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes.build());
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
         exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         try {
@@ -454,7 +479,7 @@ public final class JornadaSimulacao {
 
         Falha(String codigo) {
             this(codigo, switch (codigo) {
-                case "CANCELADA" -> "cancelada";
+                case "CANCELADA", "ENVIO_OPENAI_RECUSADO" -> "cancelada";
                 case "TEMPO_MODELO_ESGOTADO", "TEMPO_MCP_ESGOTADO", "TEMPO_TOTAL_ESGOTADO" -> "timeout";
                 case "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "RECORTE_ALTERADO", "PEDIDO_INVALIDO",
                         "RETOMADA_INVALIDA", "CONTEXTO_EXCEDIDO" -> "rejeitada";

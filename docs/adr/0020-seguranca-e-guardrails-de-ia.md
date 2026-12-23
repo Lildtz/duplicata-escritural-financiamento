@@ -1,6 +1,6 @@
 # ADR 0020 — Segurança e guardrails de IA
 
-**Status** — Decisão arquitetural formalizada. Incremento 1 aprovado em Code Review, com P2 encerrado. Incrementos 2 a 4 planejados.
+**Status** — Decisão arquitetural formalizada. Incrementos 1 e 2 aprovados em Code Review, com P2 do incremento 1 encerrado. Incrementos 3 e 4 planejados.
 
 **Base** — `main` em `39570e0a7ec6661f4212e98c420af59e3f1d4d76`.
 
@@ -24,9 +24,9 @@ flowchart LR
     U[Operador] -->|Pedido e confirmação| A[CLI financeira]
     A <-->|Premissas confirmadas da sessão| M[Memória local]
     A -->|Pedido e definição local| O[Ollama local]
-    A -.->|Confirmação do envio e orçamento| E[OpenAI optativa]
+    A -->|ENVIAR antes da contagem e orçamento| E[OpenAI optativa]
     O -->|Proposta de argumentos| A
-    E -.->|Proposta de argumentos| A
+    E -->|Proposta de argumentos| A
     A -->|Contrato local e uma proposta confirmada| D[Banco DUP via MCP HTTPS]
     D -->|Vínculo e leitura RDE| S[Signatária e Opt-in]
     D -->|Resposta estruturada conferida pela CLI| A
@@ -64,6 +64,16 @@ O Gradle offline gerou os bootJARs do agente e do Banco DUP. Os relatórios JUni
 
 O incremento 1 foi aprovado em Code Review após a correção da validação de respostas financeiras. A CLI exige custos em `CALCULADA`, verifica a cobertura do recorte pelas selecionadas e exclusões sem sobreposição e confere os IUDs calculados contra os selecionados. As respostas preservam a indeterminação nominal ou financeira e a ausência justificada de valores. Os cálculos permanecem no Banco DUP. A verificação da correção aprovou 103 testes do agente e 38 testes MCP HTTPS offline, com modelos simulados.
 
+### Incremento 2 — Envio externo e memória
+
+Em cada turno OpenAI, a CLI apresenta `https://api.openai.com/v1` e as categorias enviadas. `ENVIAR` autoriza a contagem e uma geração do mesmo turno. O adapter exige a confirmação no contexto interno antes de iniciar a contagem. A espera do operador ocorre antes do prazo ativo. A confirmação financeira continua exigindo `SIM` após a interpretação. Recusa, entrada inválida na confirmação ou EOF encerram o turno antes de qualquer requisição OpenAI e descartam as premissas da sessão.
+
+As credenciais têm destinos distintos. O fluxo rejeita reutilização da mesma credencial na seleção do provedor e bloqueia a presença do Bearer MCP ou da chave OpenAI no pedido externo. A chave segue no cabeçalho do provedor e o Bearer segue no MCP. O operador continua responsável pelo uso de dados fictícios no texto livre. A retomada recebe só as premissas autorizadas da sessão. O orçamento preserva a deduplicação por impressão SHA-256 com sal efêmero, sem retenção do pedido bruto. A consulta regulatória continua em subprocesso com ambiente mínimo.
+
+A etapa `envio_externo` registra `autorizado`, `recusado` ou `credencial_bloqueada` para o bloqueio do Bearer na CLI. O adapter também recusa a chave OpenAI presente no corpo. Os rótulos são fixos e acrescentam até nove séries à jornada financeira. A decisão de envio fica separada da confirmação financeira. [Guia do agente](../agente-financiamento.md#seleção-do-provedor)
+
+O incremento 2 foi aprovado em Code Review. O build offline do agente passou com 111 testes. A regressão MCP HTTPS passou com 38 testes. No servidor HTTP simulado, a recusa e o EOF produziram zero requisições. O replay confirmou dois envios autorizados, um recusado e uma chamada MCP. [Capturas e reprodução](../evidencias/guardrails/README.md)
+
 ## Plano de evidências visuais
 
 Executar as fixtures do incremento 1 a partir da raiz do repositório.
@@ -84,7 +94,7 @@ $env:CI = 'true'
 
 Capturar os recortes da saída da fixture ou do relatório JUnit, com os valores e estados esperados. O painel com motivos específicos dos bloqueios pertence ao incremento 4.
 
-Registrar revisão, versões, comando, fixture, timestamp do snapshot, consulta PromQL e resultado esperado de cada captura. Publicar apenas recortes com dados fictícios e sem credenciais. Vincular as imagens às asserções automatizadas. As capturas deste ADR estão planejadas.
+Registrar revisão, versões, comando, fixture, timestamp do snapshot, consulta PromQL e resultado esperado de cada captura. Publicar apenas recortes com dados fictícios e sem credenciais. Vincular as imagens às asserções automatizadas. As capturas do incremento 1 estão planejadas. As capturas do incremento 2 estão registradas com o procedimento de reprodução. [Evidências do incremento 2](../evidencias/guardrails/README.md)
 
 ## Impactos documentais
 

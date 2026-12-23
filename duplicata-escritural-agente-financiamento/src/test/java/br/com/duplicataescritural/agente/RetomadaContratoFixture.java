@@ -36,6 +36,10 @@ final class RetomadaContratoFixture {
     }
 
     static void executar(ChatModel modelo, String codigoEsperado) {
+        executar(modelo, codigoEsperado, false);
+    }
+
+    static void executar(ChatModel modelo, String codigoEsperado, boolean envioExterno) {
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
         // O schema permissivo exercita a lista de campos retidos, independentemente da versão do contrato MCP.
         var ferramenta = ToolDefinition.builder().name(TOOL).description("Fixture de simulação.")
@@ -46,13 +50,15 @@ final class RetomadaContratoFixture {
                         "exclusoes", List.of(Map.of("iud", "00000000000000000001", "motivo", "AUSENTE_NA_FOTOGRAFIA",
                                 "motivosElegibilidade", List.of())),
                         "fotografia", Map.of("referencia", "fotografia-descartada"))).build());
-        var jornada = new JornadaSimulacao(modelo);
+        var autorizar = envioExterno ? "ENVIAR\n" : "";
         var entrada = new BufferedInputStream(new ByteArrayInputStream(
-                (INICIAL + "\nSIM\n:retomar " + RETOMADA + "\n").getBytes(StandardCharsets.UTF_8)));
+                (INICIAL + "\n" + autorizar + "SIM\n:retomar " + RETOMADA + "\n" + autorizar).getBytes(StandardCharsets.UTF_8)));
         var resultados = new ByteArrayOutputStream();
         var mensagens = new ByteArrayOutputStream();
         try (var stdout = new PrintStream(resultados, false, StandardCharsets.UTF_8);
                 var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
+            var jornada = new JornadaSimulacao(modelo, System::nanoTime, MetricasInferencia.DESATIVADAS,
+                    envioExterno ? pedido -> AgenteFinanciamento.confirmarEnvioOpenAi(entrada, stderr, pedido) : null);
             AgenteFinanciamento.executarSessao(entrada, stdout, stderr,
                     (pedido, confirmar) -> jornada.executarTurno(pedido, sessao, confirmar));
         }

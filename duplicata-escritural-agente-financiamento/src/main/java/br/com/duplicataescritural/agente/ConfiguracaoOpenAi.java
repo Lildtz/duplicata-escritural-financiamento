@@ -44,6 +44,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 final class ConfiguracaoOpenAi {
+    static final String DESTINO = "https://api.openai.com/v1";
+    static final String ENVIO_AUTORIZADO = "envioOpenAiAutorizado";
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
@@ -60,7 +62,7 @@ final class ConfiguracaoOpenAi {
     }
 
     static ChatModel modelo(String nome, String chave, MetricasInferencia metricas) {
-        return modelo(nome, chave, "https://api.openai.com/v1", Duration.ofSeconds(30), new OrcamentoOpenAi(), metricas);
+        return modelo(nome, chave, DESTINO, Duration.ofSeconds(30), new OrcamentoOpenAi(), metricas);
     }
 
     static ChatModel modeloSimulado(String nome, String chave, int porta, Duration timeout, OrcamentoOpenAi orcamento) {
@@ -103,19 +105,25 @@ final class ConfiguracaoOpenAi {
                     }
                 })
                 .build();
-        return prompt -> interpretar(cliente, orcamento, nome, timeout, prompt, metricas);
+        return prompt -> interpretar(cliente, orcamento, nome, chave, timeout, prompt, metricas);
     }
 
-    private static ChatResponse interpretar(OpenAIClient cliente, OrcamentoOpenAi orcamento, String nome,
+    private static ChatResponse interpretar(OpenAIClient cliente, OrcamentoOpenAi orcamento, String nome, String chave,
             Duration timeout, Prompt prompt, MetricasInferencia metricas) {
         long inicio = System.nanoTime();
         var opcoes = (ToolCallingChatOptions) prompt.getOptions();
         var contexto = opcoes.getToolContext();
+        if (contexto == null || !Boolean.TRUE.equals(contexto.get(ENVIO_AUTORIZADO))) {
+            throw new IllegalArgumentException("Envio OpenAI sem confirmação do turno.");
+        }
         if (contexto == null || !(contexto.get(JornadaSimulacao.PRAZO_INTERPRETACAO) instanceof LongSupplier prazo)) {
             throw new IllegalArgumentException("Prazo da interpretação OpenAI indisponível.");
         }
         LongSupplier restante = () -> Math.min(prazo.getAsLong(), timeout.toNanos() - (System.nanoTime() - inicio));
         String pedido = prompt.getUserMessage().getText();
+        if (pedido.contains(chave)) {
+            throw new IllegalArgumentException("Credencial presente no pedido OpenAI.");
+        }
         String instrucoes = prompt.getSystemMessage().getText();
         var ferramentas = ferramentas(opcoes);
         var contagem = InputTokenCountParams.builder().model(nome).instructions(instrucoes).input(pedido)

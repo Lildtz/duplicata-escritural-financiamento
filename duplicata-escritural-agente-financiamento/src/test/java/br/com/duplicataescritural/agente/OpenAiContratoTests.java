@@ -1,8 +1,13 @@
 package br.com.duplicataescritural.agente;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.PrintStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -17,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import javax.net.ssl.SSLContext;
 
 import com.openai.errors.OpenAIIoException;
 import com.sun.net.httpserver.Headers;
@@ -26,6 +32,7 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.config.MeterFilter;
 import io.micrometer.core.instrument.config.MeterFilterReply;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -88,6 +95,104 @@ class OpenAiContratoTests {
     void fecharServidor() {
         finalizarTimeout.countDown();
         servidor.stop(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NÃO\n", "SIM\n", "ENVIAR extra\n", ""})
+    void recusaOuEofBloqueiaTudoAntesDaContagem(String decisao) {
+        responder(req -> {
+            throw new AssertionError("Nenhuma requisição é permitida após recusa.");
+        });
+        var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
+        var modelo = selecionar(Duration.ofSeconds(5));
+
+        String console = executarSessaoOpenAi(modelo, sessao, PEDIDO + "\n" + decisao);
+
+        assertThat(console).contains("ENVIO_OPENAI_RECUSADO", ConfiguracaoOpenAi.DESTINO)
+                .doesNotContain("Digite SIM", CHAVE, TOKEN_MCP, PEDIDO);
+        assertThat(caminhos()).isEmpty();
+        verifyNoInteractions(sessao);
+    }
+
+    @Test
+    void adapterRecusaPromptSemConsentimentoEChaveNoConteudo() {
+        responder(req -> {
+            throw new AssertionError("O adapter deve bloquear o envio.");
+        });
+        var modelo = selecionar(Duration.ofSeconds(5));
+        var semConsentimento = prompt(PEDIDO, () -> TimeUnit.SECONDS.toNanos(30), false);
+        assertThatThrownBy(() -> modelo.call(semConsentimento)).hasMessage("Envio OpenAI sem confirmação do turno.");
+        assertThatThrownBy(() -> modelo.call(prompt(CHAVE))).hasMessage("Credencial presente no pedido OpenAI.");
+        assertThat(caminhos()).isEmpty();
+    }
+
+    @Test
+    void bearerMcpNoPedidoFicaForaDaOpenAi() throws Exception {
+        responder(req -> {
+            throw new AssertionError("O Bearer MCP deve ficar fora do provedor.");
+        });
+        var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)), System::nanoTime,
+                new MetricasInferencia(medidores), pedido -> { throw new AssertionError("Envio indisponível."); });
+        assertThatThrownBy(() -> jornada.executar(PEDIDO + TOKEN_MCP, URI.create("https://127.0.0.1:1/mcp"),
+                TOKEN_MCP, SSLContext.getDefault(), proposta -> false))
+                .hasMessage("CREDENCIAL_NO_PEDIDO");
+        assertThat(caminhos()).isEmpty();
+    }
+
+    @Test
+    void evidenciaEnvioAutorizadoRecusaRetomadaEIsolaSessoes(@TempDir Path destino) throws Exception {
+        String iud = "00000000000000000001";
+        var proposta = JSON.readTree(ARGUMENTOS).deepCopy();
+        ((ObjectNode) proposta).put("referenciaAgenda", "agenda-ficticia").put("enquadramentoIof", "DESCONHECIDO");
+        responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, proposta.toString())));
+        var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
+        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(
+                ToolDefinition.builder().name(TOOL).description("Simulação fictícia.").inputSchema("{\"type\":\"object\"}").build(),
+                Map.of("type", "object")));
+        when(sessao.simular(any(), any())).thenAnswer(chamada -> {
+            assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM, GERACAO);
+            return CallToolResult.builder(List.of()).structuredContent(Map.of(
+                    "estado", "SEM_ITENS", "referenciaAgenda", "agenda-ficticia", "fotografia", Map.of(),
+                    "selecionadas", List.of(), "exclusoes", List.of(Map.of("iud", iud,
+                            "motivo", "AUSENTE_NA_FOTOGRAFIA", "motivosElegibilidade", List.of())))).build();
+        });
+        var modelo = selecionar(Duration.ofSeconds(5));
+        String console = executarSessaoOpenAi(modelo, sessao, "Pedido fictício cancelado após inferência.\nENVIAR\nNÃO\n"
+                + PEDIDO + "\nENVIAR\nSIM\n:retomar ajuste a taxa\nNÃO\n:retomar insista\n");
+        String novaSessao = executarSessaoOpenAi(modelo, sessao, ":retomar ajuste a taxa\n");
+
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM, GERACAO);
+        verify(sessao, times(2)).descobrir();
+        verify(sessao).simular(any(), any());
+        assertThat(console).containsSubsequence("Digite ENVIAR", "Digite SIM", "CANCELADA",
+                "Digite ENVIAR", "Digite SIM", "SEM_ITENS", "A retomada também envia Agenda, IUDs",
+                "ENVIO_OPENAI_RECUSADO", "RETOMADA_SEM_CONTEXTO");
+        assertThat(novaSessao).contains("RETOMADA_SEM_CONTEXTO").doesNotContain("Digite ENVIAR");
+        var metricas = new MetricasInferencia(medidores);
+        metricas.exportar(destino, Instant.now());
+        try (var arquivos = Files.list(destino)) {
+            var captura = arquivos.findFirst().orElseThrow();
+            assertThat(Files.readString(captura.resolve("snapshot.openmetrics")))
+                    .contains("etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"autorizado\"} 2",
+                            "etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"recusado\"} 1")
+                    .doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, iud, "agenda-ficticia");
+        }
+        String evidencia = console + novaSessao + "\nHTTP simulado: 2 contagens, 2 gerações, 0 requisições na recusa."
+                + "\nMCP simulado: uma chamada confirmada.\n";
+        assertThat(evidencia).doesNotContain(CHAVE, TOKEN_MCP);
+        Files.writeString(destino.resolve("envio-openai.txt"), evidencia);
+    }
+
+    private String executarSessaoOpenAi(ChatModel modelo, ClienteMcpFinanciamento.Sessao sessao, String roteiro) {
+        var entrada = new BufferedInputStream(new ByteArrayInputStream(roteiro.getBytes(StandardCharsets.UTF_8)));
+        var console = new ByteArrayOutputStream();
+        try (var texto = new PrintStream(console, false, StandardCharsets.UTF_8)) {
+            var jornada = new JornadaSimulacao(modelo, System::nanoTime, new MetricasInferencia(medidores),
+                    pedido -> AgenteFinanciamento.confirmarEnvioOpenAi(entrada, texto, pedido));
+            AgenteFinanciamento.executarSessao(entrada, texto, texto,
+                    (pedido, confirmar) -> jornada.executarTurno(pedido, sessao, confirmar));
+        }
+        return console.toString(StandardCharsets.UTF_8);
     }
 
     @Test
@@ -154,7 +259,7 @@ class OpenAiContratoTests {
         var contagens = new AtomicInteger();
         responder(req -> req.contagem() ? contagem(contagens.incrementAndGet() == 1 ? 28 : 3073)
                 : ok(proposta(28, RetomadaContratoFixture.ARGUMENTOS)));
-        RetomadaContratoFixture.executar(selecionar(Duration.ofSeconds(5)), "FALHA_MODELO_RETOMADA");
+        RetomadaContratoFixture.executar(selecionar(Duration.ofSeconds(5)), "FALHA_MODELO_RETOMADA", true);
 
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM);
         var corpos = requisicoes.stream().map(req -> JSON.readTree(req.corpo())).toList();
@@ -274,7 +379,8 @@ class OpenAiContratoTests {
         responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
         when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
-        var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)));
+        var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)), System::nanoTime,
+                MetricasInferencia.DESATIVADAS, pedido -> true);
         assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, premissas -> {
             assertThat(JSON.readTree(premissas)).isEqualTo(JSON.readTree(ARGUMENTOS));
             return false;
@@ -305,7 +411,7 @@ class OpenAiContratoTests {
         var modelo = selecionar(Duration.ofSeconds(5));
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
         when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
-        var jornada = new JornadaSimulacao(modelo);
+        var jornada = new JornadaSimulacao(modelo, System::nanoTime, MetricasInferencia.DESATIVADAS, pedido -> true);
         assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, proposta -> {
             throw new AssertionError("Resposta inválida chegou à confirmação.");
         })).hasMessage("FALHA_MODELO");
@@ -418,6 +524,10 @@ class OpenAiContratoTests {
     }
 
     private static Prompt prompt(String pedido, LongSupplier restante) {
+        return prompt(pedido, restante, true);
+    }
+
+    private static Prompt prompt(String pedido, LongSupplier restante, boolean autorizarEnvio) {
         var descricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
@@ -430,8 +540,11 @@ class OpenAiContratoTests {
             }
         };
         var opcoes = ToolCallingChatOptions.builder().toolCallbacks(List.of(descricao)).maxTokens(1024)
-                .toolContext(JornadaSimulacao.PRAZO_INTERPRETACAO, restante).build();
-        return new Prompt(List.of(new SystemMessage(INSTRUCOES), new UserMessage(pedido)), opcoes);
+                .toolContext(JornadaSimulacao.PRAZO_INTERPRETACAO, restante);
+        if (autorizarEnvio) {
+            opcoes.toolContext(ConfiguracaoOpenAi.ENVIO_AUTORIZADO, true);
+        }
+        return new Prompt(List.of(new SystemMessage(INSTRUCOES), new UserMessage(pedido)), opcoes.build());
     }
 
     private static ToolDefinition definicao() {

@@ -78,7 +78,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Avaliações de IA.** O PR #64 integrou o ADR 0018 com avaliações determinísticas do agente e do RAG regulatório. A CI usa modelos simulados. Os ensaios reais com OpenAI e MCP HTTPS verificaram simulação confirmada, retomada e equivalência com o pedido completo. Um ensaio focado confirmou a abstenção após ajuste do prompt. OpenAI exige autorização, dados fictícios e limites prévios de chamadas, tokens e custo. O roteiro financeiro com Ollama e o aceite da busca semântica e da síntese regulatória seguem pendentes. [Resultados e política de custo](docs/adr/0018-ai-evals-reproduziveis.md)
 
-**Publicação no GHCR.** No merge do ADR 0018, a API da Signatária concluiu a publicação. A API do Banco DUP e o Worker da Signatária falharam no envio ao registro. [Diagnóstico](docs/continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
+**Publicação no GHCR.** A publicação das três imagens foi concluída no merge do ADR 0019. Nesta revisão, a API do Banco DUP e o Worker da Signatária voltaram a ser publicados, após a publicação parcial do ADR 0018. A causa das falhas anteriores permanece indeterminada. [Histórico da publicação](docs/continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 
 **Recuperação anterior do GHCR.** O PR #58 recuperou a publicação das três imagens da plataforma. O aceite operacional confirmou os digests da API do Banco DUP e do par API/Worker da Signatária para a mesma revisão e tentativa de CI. [Evidências de Continuous Delivery](docs/continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
@@ -254,6 +254,8 @@ Posteriormente, o PR #3 integrou a entrega em `42be1338`; o CI pós-merge aprovo
 324 testes Gradle e seis testes PromQL, conforme o registro do estado atual.
 
 ## Observabilidade de IA
+
+Os três incrementos do ADR 0019 estão integrados à `main`, com a CI pós-merge aprovada. [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) · [ADR 0019](docs/adr/0019-observabilidade-de-ia.md#integração-e-publicação)
 
 O dashboard **Banco DUP — Observabilidade de IA** acompanha inferência, custo estimado e limites de orçamento, a decisão humana antes de uma chamada MCP e a recuperação de evidências do RAG. Os painéis leem uma captura por processo, com latências medidas e uso reportado pelos simuladores.
 

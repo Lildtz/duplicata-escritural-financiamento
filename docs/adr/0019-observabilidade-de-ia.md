@@ -1,6 +1,6 @@
 # ADR 0019 — Observabilidade de IA
 
-**Status** — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incremento 2 aceito localmente, com os dois findings P2 aprovados em Code Review. Incremento 3 aprovado em Code Review. Entrega técnica concluída.
+**Status** — Aceito em revisão arquitetural. Incremento 1 aprovado em Code Review, com o finding P2 encerrado. Incremento 2 aceito localmente, com os dois findings P2 aprovados em Code Review. Incremento 3 aprovado em Code Review. Entrega técnica concluída e integrada à `main`, com CI pós-merge aprovada e publicação concluída no GHCR.
 
 ## Contexto e decisão
 
@@ -76,4 +76,8 @@ As três fixtures offline geraram capturas para inferência e orçamento, jornad
 
 A atualização da Wiki permanece condicionada à integração e à autorização de publicação, com prioridade para **Arquitetura**, **Consulta regulatória** e **Estado e roadmap**.
 
-A recuperação da publicação no GHCR tem acompanhamento e aceite próprios. [Publicação parcial após o ADR 0018](../continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
+## Integração e publicação
+
+O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) integrou os três incrementos à `main` por Merge Commit, preservando o histórico incremental. A CI pós-merge foi aprovada para `fb6d5667f927814267df19685fd3a57ef4a1169d`. A publicação no GHCR concluiu para a API de Financiamento do Banco DUP e para a API e o Worker da Signatária.
+
+A publicação nesta revisão recuperou os dois componentes afetados pelas falhas do ADR 0018. A causa do erro anterior `unknown blob` permanece indeterminada. [Registro de Continuous Delivery](../continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)

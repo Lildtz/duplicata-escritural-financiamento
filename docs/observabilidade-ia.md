@@ -4,7 +4,7 @@ O painel **Banco DUP — Observabilidade de IA** é provisionado na pasta **Dupl
 
 As métricas são totais da JVM desde o início da execução. Selecione uma janela UTC que termine no timestamp da amostra importada. Cada painel avalia uma consulta instantânea no fim da janela. A latência média divide a soma pela contagem da mesma operação ou etapa. Os painéis mantêm **Sem dados** quando a captura não contém a série. Custo estimado só existe quando o adapter contabiliza uso OpenAI. O tempo da confirmação inclui a espera do usuário, excluída do prazo ativo da simulação.
 
-Consulte as [capturas do ensaio simulado](evidencias/observabilidade/README.md) e a [semântica dos sinais](adr/0019-observabilidade-de-ia.md).
+A entrega está integrada à `main` pelo [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66). Consulte as [capturas do ensaio simulado](evidencias/observabilidade/README.md), a [correlação sanitizada](evidencias/observabilidade/correlacao.md) e a [semântica dos sinais](adr/0019-observabilidade-de-ia.md).
 
 [Glossário do projeto](glossario.md)
 

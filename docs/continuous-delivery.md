@@ -1409,6 +1409,18 @@ confirmação do digest remoto. A promoção do par API/Worker da Signatária de
 da confirmação dos dois digests para a mesma revisão e tentativa de CI autorizada.
 [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
 
+### Recuperação da publicação no merge do ADR 0019
+
+O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) foi integrado à `main` em `fb6d5667f927814267df19685fd3a57ef4a1169d`. A confirmação do mantenedor para esse SHA é a fonte do registro da CI pós-merge aprovada e da publicação concluída no GHCR para os três executáveis da plataforma.
+
+| Imagem em `ghcr.io/lildtz` | Publicação nesta revisão |
+| --- | --- |
+| `duplicata-escritural-financiamento-api` | Concluída |
+| `duplicata-escritural-signataria-api` | Concluída |
+| `duplicata-escritural-signataria-worker` | Concluída |
+
+A API do Banco DUP e o Worker da Signatária voltaram a ser publicados nesta revisão. O erro `unknown blob` da revisão anterior permanece com causa indeterminada. A identificação por digest e a conferência da revisão e da tentativa autorizada do par API/Worker continuam exigidas para promoção. [ADR 0007](adr/0007-topologia-operacional-api-worker.md) · [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

@@ -1522,7 +1522,7 @@ Em 22/12/2026, na revisão `21a141cfc58f2ab6c7fcbf1c2cb2d2604a104f94`, a tentati
 
 **Balanço do ADR 0018.** As avaliações automatizadas cobrem o agente e o RAG regulatório com modelos simulados. Os ensaios OpenAI com dados fictícios verificaram simulação confirmada, retomada, equivalência e, em um ensaio focado, abstenção. A política permanente limita chamadas, tokens de entrada e saída e custo antes da execução. O aceite pendente abrange o limite da janela, o roteiro financeiro com Ollama e a validação real da busca semântica e da síntese regulatória. [Resultados e política de custo](adr/0018-ai-evals-reproduziveis.md)
 
-**Integração técnica e publicação do ADR 0018.** A entrega técnica aprovada foi integrada à `main` pelo PR #64 no merge `ed7b0545ba5918f598ce74d18f20226ca7879408`, com **Build e testes** aprovado na CI pós-merge. A publicação no GHCR foi parcial. A API da Signatária concluiu a publicação, enquanto a API do Banco DUP e o Worker da Signatária falharam no `docker push` com `unknown blob`, após aprovação das guardas F01 e F02. A causa no registro segue pendente de diagnóstico. A promoção do par API/Worker depende da confirmação dos dois digests para a mesma revisão e tentativa de CI autorizada. [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51148577197) · [Diagnóstico e evidências de publicação](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
+**Integração técnica e publicação do ADR 0018.** A entrega técnica aprovada foi integrada à `main` pelo PR #64 no merge `ed7b0545ba5918f598ce74d18f20226ca7879408`, com **Build e testes** aprovado na CI pós-merge. A publicação no GHCR foi parcial. A API da Signatária concluiu a publicação, enquanto a API do Banco DUP e o Worker da Signatária falharam no `docker push` com `unknown blob`, após aprovação das guardas F01 e F02. A causa no registro permanece indeterminada. A publicação foi recuperada na revisão de merge do ADR 0019. [Recuperação da publicação](continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019) · [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/51148577197) · [Diagnóstico e evidências de publicação](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018)
 
 ---
 
@@ -1534,7 +1534,7 @@ O incremento 2 instrumenta confirmação, cancelamento, abstenção, falhas MCP,
 
 O incremento 3 provisiona o dashboard de IA e registra três capturas locais com dados fictícios e modelos simulados. As 20 expressões PromQL foram validadas nas três TSDBs isoladas com `promtool`, Prometheus e Grafana. A consulta adicional de uso desconhecido foi validada nos replays de inferência. O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR 0019, incluindo a padronização de nomenclatura e o glossário. [Evidências e reprodução](evidencias/observabilidade/README.md) · [Glossário](glossario.md)
 
-A recuperação do GHCR segue em [Continuous Delivery](continuous-delivery.md#publicação-parcial-após-o-merge-do-adr-0018).
+**Integração e publicação do ADR 0019.** O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) integrou os três incrementos à `main` no merge `fb6d5667f927814267df19685fd3a57ef4a1169d`, com CI pós-merge aprovada. A publicação das três imagens no GHCR foi concluída, recuperando nesta revisão a publicação da API do Banco DUP e do Worker da Signatária. [Registro de Continuous Delivery](continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 
 ## Critérios de conclusão
 

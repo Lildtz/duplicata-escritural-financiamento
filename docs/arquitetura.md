@@ -316,6 +316,31 @@ flowchart TB
 [Compose de monitoramento](../infra/local/docker-compose.monitoramento.yml) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
+### Observabilidade de IA e correlação distribuída
+
+As CLIs registram métricas de inferência e de jornada em snapshots OpenMetrics optativos. Cada replay importa o snapshot de uma única JVM em uma TSDB separada. Spans podem acompanhar a captura em JSONL. O contexto W3C correlaciona as interações via MCP HTTPS até as chamadas RDE e via MCP stdio no subprocesso regulatório.
+
+```mermaid
+flowchart LR
+    agente["CLI do agente"]
+    banco["API Banco DUP"]
+    sig["API Signatária"]
+    reg["CLI regulatória"]
+    snap["Snapshot OpenMetrics de uma JVM"]
+    tsdb["Prometheus de replay · TSDB isolada"]
+    gra["Grafana · Observabilidade de IA"]
+
+    agente -->|"MCP HTTPS · traceparent"| banco
+    banco -->|"RDE HTTP · traceparent"| sig
+    agente -->|"MCP stdio · traceparent em params._meta"| reg
+    agente -.->|"Coleta optativa"| snap
+    reg -.->|"Coleta optativa"| snap
+    snap -->|"Importação por promtool"| tsdb
+    tsdb -->|"Datasource Prometheus"| gra
+```
+
+[ADR 0019](adr/0019-observabilidade-de-ia.md) · [Reprodução no Grafana](observabilidade-ia.md) · [Spans sanitizados](evidencias/observabilidade/correlacao.md)
+
 ## Implantação futura
 
 Nível C4 Deployment · **To-Be** · As redes são fronteiras conceituais, ainda

@@ -1536,6 +1536,10 @@ O incremento 3 provisiona o dashboard de IA e registra três capturas locais com
 
 **Integração e publicação do ADR 0019.** O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) integrou os três incrementos à `main` no merge `fb6d5667f927814267df19685fd3a57ef4a1169d`, com CI pós-merge aprovada. A publicação das três imagens no GHCR foi concluída, recuperando nesta revisão a publicação da API do Banco DUP e do Worker da Signatária. [Registro de Continuous Delivery](continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 
+## Segurança e guardrails de IA
+
+O incremento 1 do ADR 0020 foi aprovado em Code Review, com o P2 encerrado. A CLI valida a consistência dos IUDs por estado e exige custos para resultados calculados, preservando a indeterminação e a ausência justificada de valores. Passaram 103 testes do agente e 38 testes MCP HTTPS offline. Permanecem planejados os incrementos de envio externo e memória, RAG e observabilidade de segurança. [Encerramento do P2](adr/0020-seguranca-e-guardrails-de-ia.md#encerramento-do-p2)
+
 ## Critérios de conclusão
 
 Esta é a Definition of Done das entregas. Aplique os critérios pertinentes ao risco e ao escopo e registre a evidência na revisão da entrega. Uma divergência documental relevante impede marcar a entrega como concluída.

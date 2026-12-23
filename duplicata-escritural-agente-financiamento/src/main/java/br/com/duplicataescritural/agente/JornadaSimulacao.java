@@ -1,9 +1,12 @@
 package br.com.duplicataescritural.agente;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,6 +139,8 @@ public final class JornadaSimulacao {
                         objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
                     throw new Falha("ARGUMENTOS_INVALIDOS");
                 }
+                // Congelar a coleção antes de exibir e enviar a mesma proposta.
+                argumentos = fixarArgumentos(argumentos);
                 var premissas = json(argumentos);
                 apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
                 etapa.resultado("sucesso");
@@ -168,7 +173,12 @@ public final class JornadaSimulacao {
                 etapa.resultado(encerramento.resultadoTelemetria);
                 throw encerramento;
             }
-            dados = validarResposta(resposta, contrato.saida());
+            try {
+                dados = validarResposta(resposta, contrato.saida(), argumentos);
+            } catch (Falha falha) {
+                etapa.resultado("falha");
+                throw falha;
+            }
             etapa.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
         }
         var resultado = json(dados);
@@ -233,7 +243,8 @@ public final class JornadaSimulacao {
                 throw new Falha(retomada ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA", "abstencao");
             }
             if ((uso != null && uso.getCompletionTokens() != null && uso.getCompletionTokens() > MAX_TOKENS)
-                    || chamadas.size() != 1 || !definicao.name().equals(chamadas.getFirst().name())) {
+                    || chamadas.size() != 1 || !"function".equals(chamadas.getFirst().type())
+                    || !definicao.name().equals(chamadas.getFirst().name())) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
             var argumentos = chamadas.getFirst().arguments();
@@ -267,7 +278,19 @@ public final class JornadaSimulacao {
         return premissas + "\nPremissas reaproveitadas: " + String.join(", ", reaproveitadas) + ".";
     }
 
-    private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema) {
+    private static Map<String, Object> fixarArgumentos(Map<String, Object> argumentos) {
+        var proposta = new LinkedHashMap<String, Object>();
+        for (var campo : CAMPOS_PREMISSAS) {
+            if (argumentos.containsKey(campo)) {
+                var valor = argumentos.get(campo);
+                proposta.put(campo, valor instanceof List<?> lista ? List.copyOf(lista) : valor);
+            }
+        }
+        return Collections.unmodifiableMap(proposta);
+    }
+
+    private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema,
+            Map<String, Object> argumentos) {
         if (resposta == null || !(resposta.structuredContent() instanceof Map<?, ?> dados)
                 || !McpJsonDefaults.getSchemaValidator().validate(schema, dados).valid()
                 || !(dados.get("estado") instanceof String estado)) {
@@ -276,22 +299,119 @@ public final class JornadaSimulacao {
         boolean erro = Boolean.TRUE.equals(resposta.isError());
         boolean coerente = switch (estado) {
             case "FALHA" -> erro && dados.keySet().equals(CAMPOS_FALHA);
-            case "CALCULADA" -> !erro && dados.containsKey("desconto");
+            case "CALCULADA" -> !erro && dados.containsKey("desconto") && dados.containsKey("custos")
+                    && !dados.containsKey("impedimentos");
             case "INDETERMINADA", "IMPEDIDA" -> !erro && dados.containsKey("impedimentos")
                     && !dados.containsKey("desconto") && !dados.containsKey("custos");
-            case "SEM_ITENS" -> !erro && !dados.containsKey("desconto") && !dados.containsKey("custos");
+            case "SEM_ITENS" -> !erro && !dados.containsKey("desconto") && !dados.containsKey("custos")
+                    && !dados.containsKey("impedimentos");
             default -> false;
         };
-        if (!coerente || (!erro && (!dados.containsKey("fotografia") || !dados.containsKey("referenciaAgenda")
-                || !dados.containsKey("exclusoes") || dados.containsKey("codigo") || dados.containsKey("mensagem")))) {
+        if (!coerente) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        if (erro) {
+            String codigo = (String) dados.get("codigo");
+            var mensagem = switch (codigo) {
+                case "AGENDA_INACESSIVEL" -> "Agenda indisponível para esta solicitação.";
+                case "PARAMETROS_INVALIDOS" -> "Argumentos incompatíveis com o contrato da ferramenta.";
+                case "NAO_DISPONIVEL" -> "A fotografia da Agenda ainda não está disponível.";
+                case "LIMITE_ATINGIDO" -> "O orçamento da consulta RDE foi atingido.";
+                case "AUTENTICACAO_REJEITADA", "CONFLITO", "TIMEOUT", "INDISPONIVEL", "ERRO_REMOTO",
+                        "RESPOSTA_INCOMPATIVEL" -> "A consulta RDE falhou.";
+                default -> throw new Falha("RESPOSTA_MCP_INVALIDA");
+            };
+            return Map.of("estado", "FALHA", "codigo", codigo, "mensagem", mensagem);
+        }
+        if (!dados.containsKey("fotografia") || !dados.containsKey("exclusoes")
+                || dados.containsKey("codigo") || dados.containsKey("mensagem")
+                || !Objects.equals(dados.get("referenciaAgenda"), argumentos.get("referenciaAgenda"))) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        var iuds = (List<?>) argumentos.get("iuds");
+        var selecionadas = iudsDaResposta(dados.get("selecionadas"), iuds);
+        var exclusoes = iudsDaResposta(dados.get("exclusoes"), iuds);
+        var impedimentos = iudsDaResposta(dados.get("impedimentos"), iuds);
+        boolean selecaoConcluida = dados.containsKey("selecionadas");
+        boolean exclusaoIndeterminada = ((List<?>) dados.get("exclusoes")).stream()
+                .anyMatch(item -> "INDETERMINADO".equals(((Map<?, ?>) item).get("motivo")));
+        var recorte = new HashSet<>(selecionadas);
+        recorte.addAll(exclusoes);
+        // Na indeterminação nominal, a API omite as selecionadas e publica só as exclusões.
+        boolean recorteValido = selecaoConcluida
+                ? !exclusaoIndeterminada && Collections.disjoint(selecionadas, exclusoes) && recorte.size() == iuds.size()
+                : exclusaoIndeterminada;
+        boolean estadoValido = switch (estado) {
+            case "CALCULADA" -> selecaoConcluida && !selecionadas.isEmpty();
+            case "SEM_ITENS" -> selecaoConcluida && selecionadas.isEmpty();
+            case "IMPEDIDA" -> selecaoConcluida && !impedimentos.isEmpty();
+            case "INDETERMINADA" -> selecaoConcluida == !impedimentos.isEmpty();
+            default -> false;
+        };
+        if (!recorteValido || !estadoValido || !selecionadas.containsAll(impedimentos)) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        if (dados.get("desconto") instanceof Map<?, ?> desconto) {
+            if (!selecionadas.equals(iudsDaResposta(desconto.get("duplicatas"), iuds))
+                    || !mesmoDecimal(desconto.get("taxaDescontoMensal"), argumentos.get("taxaDescontoMensal"))) {
+                throw new Falha("RESPOSTA_MCP_INVALIDA");
+            }
+        }
+        if (dados.get("custos") instanceof Map<?, ?> custos
+                && (!Objects.equals(custos.get("enquadramentoIof"), argumentos.get("enquadramentoIof"))
+                || !mesmoDecimal(custos.get("tarifa"), argumentos.get("tarifa"))
+                || !custosCoerentes(custos))) {
             throw new Falha("RESPOSTA_MCP_INVALIDA");
         }
         return dados;
     }
 
+    private static Set<Object> iudsDaResposta(Object grupo, List<?> confirmados) {
+        var verificados = new HashSet<>();
+        if (grupo instanceof List<?> itens) {
+            for (var item : itens) {
+                var iud = ((Map<?, ?>) item).get("iud");
+                if (!confirmados.contains(iud) || !verificados.add(iud)) {
+                    throw new Falha("RESPOSTA_MCP_INVALIDA");
+                }
+            }
+        }
+        return verificados;
+    }
+
+    private static boolean custosCoerentes(Map<?, ?> custos) {
+        var iof = (Map<?, ?>) custos.get("iof");
+        var motivos = (List<?>) custos.get("motivosSemLiquido");
+        boolean tarifaDesconhecida = !custos.containsKey("tarifa");
+        boolean iofCalculado = "CALCULADO".equals(iof.get("estado"));
+        boolean liquidoNaoPositivo = motivos.contains("VALOR_LIQUIDO_NAO_POSITIVO");
+        var camposIof = iofCalculado
+                ? Set.of("estado", "regraFiscal", "dataAntecipacao", "baseOperacao", "aliquotaDiaria",
+                        "aliquotaAdicional", "valorDiario", "valorAdicional", "valorTotal")
+                : Set.of("estado", "motivo");
+        return iof.keySet().equals(camposIof)
+                && tarifaDesconhecida == motivos.contains("TARIFA_DESCONHECIDA")
+                && iofCalculado != motivos.contains("IOF_INDETERMINADO")
+                && iofCalculado == custos.containsKey("valorAposIofAntesDeTarifa")
+                && (!liquidoNaoPositivo || (iofCalculado && !tarifaDesconhecida))
+                && (iofCalculado && !tarifaDesconhecida && !liquidoNaoPositivo)
+                        == custos.containsKey("valorLiquidoEstimado");
+    }
+
+    private static boolean mesmoDecimal(Object recebido, Object confirmado) {
+        if (recebido == null || confirmado == null) {
+            return recebido == confirmado;
+        }
+        try {
+            return new BigDecimal((String) recebido).compareTo(new BigDecimal((String) confirmado)) == 0;
+        } catch (NumberFormatException falha) {
+            return false;
+        }
+    }
+
     private static Map<String, Object> objeto(String json) {
         try {
-            var objeto = McpJsonDefaults.getMapper().readValue(json, OBJETO);
+            var objeto = ClienteMcpFinanciamento.JSON.readValue(json, OBJETO);
             if (objeto != null) {
                 return objeto;
             }

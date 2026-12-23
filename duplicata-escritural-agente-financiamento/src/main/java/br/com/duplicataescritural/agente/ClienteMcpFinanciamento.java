@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.agente;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -12,16 +13,23 @@ import io.modelcontextprotocol.client.McpAsyncClient;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.common.McpTransportContext;
-import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.TypeRef;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class ClienteMcpFinanciamento {
     private static final String TOOL = "simular_desconto_duplicatas";
     private static final String REVISAO = "2025-11-25";
+    static final JacksonMcpJsonMapper JSON = new JacksonMcpJsonMapper(JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build());
 
     public ContratoSimulacao descobrir(URI recurso, String token, SSLContext tls) {
         try (var sessao = abrir(recurso, token, tls)) {
@@ -39,13 +47,12 @@ public final class ClienteMcpFinanciamento {
             throw new IllegalArgumentException("Forneça o access token MCP.");
         }
 
-        var mapper = McpJsonDefaults.getMapper();
         var transporte = HttpClientStreamableHttpTransport.builder("https://" + recurso.getRawAuthority())
                 .endpoint("/mcp")
                 .clientBuilder(HttpClient.newBuilder().sslContext(tls)
                         .followRedirects(HttpClient.Redirect.NEVER).version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(2)))
-                .jsonMapper(mapper)
+                .jsonMapper(JSON)
                 .supportedProtocolVersions(List.of(REVISAO))
                 .openConnectionOnStartup(false)
                 .resumableStreams(false)
@@ -74,7 +81,7 @@ public final class ClienteMcpFinanciamento {
             }
         }
 
-        private ContratoSimulacao descobrirContrato() throws java.io.IOException {
+        private ContratoSimulacao descobrirContrato() {
             var prazo = Duration.ofSeconds(5);
             if (!REVISAO.equals(comContexto(cliente.initialize()).block(prazo).protocolVersion())) {
                 throw new IllegalStateException("Revisão MCP incompatível.");
@@ -85,11 +92,7 @@ public final class ClienteMcpFinanciamento {
                 throw new IllegalStateException("Catálogo MCP incompatível.");
             }
             var ferramenta = ferramentas.getFirst();
-            exigirSchema(ferramenta.inputSchema());
-            exigirSchema(ferramenta.outputSchema());
-            var definicao = ToolDefinition.builder().name(ferramenta.name()).description(ferramenta.description())
-                    .inputSchema(McpJsonDefaults.getMapper().writeValueAsString(ferramenta.inputSchema())).build();
-            return new ContratoSimulacao(definicao, Map.copyOf(ferramenta.outputSchema()));
+            return validarContrato(ferramenta.inputSchema(), ferramenta.outputSchema());
         }
 
         CallToolResult simular(Map<String, Object> argumentos, Duration prazo) {
@@ -112,10 +115,22 @@ public final class ClienteMcpFinanciamento {
         return chamada.contextWrite(reativo -> reativo.put(McpTransportContext.KEY, contexto));
     }
 
-    private static void exigirSchema(Map<String, Object> schema) {
-        if (schema == null || !"object".equals(schema.get("type"))
-                || !(schema.get("properties") instanceof Map<?, ?> propriedades) || propriedades.isEmpty()) {
-            throw new IllegalStateException("Schema MCP incompatível.");
+    static ContratoSimulacao validarContrato(Map<String, Object> entrada, Map<String, Object> saida) {
+        try (var recurso = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+            if (recurso == null) {
+                throw new IllegalStateException("Contrato MCP local ausente.");
+            }
+            var schemas = JSON.readValue(recurso.readAllBytes(), new TypeRef<Map<String, Map<String, Object>>>() { });
+            if (!schemas.get("entrada").equals(entrada) || !schemas.get("saida").equals(saida)) {
+                throw new IllegalStateException("Schema MCP incompatível.");
+            }
+            var definicao = ToolDefinition.builder().name(TOOL)
+                    .description("Simula desconto, IOF e tarifa para IUDs de uma fotografia de Agenda autorizada. "
+                            + "O resultado é uma estimativa transitória.")
+                    .inputSchema(JSON.writeValueAsString(schemas.get("entrada"))).build();
+            return new ContratoSimulacao(definicao, schemas.get("saida"));
+        } catch (IOException falha) {
+            throw new IllegalStateException("Contrato MCP local ilegível.", falha);
         }
     }
 

@@ -42,7 +42,9 @@ final class RetomadaContratoFixture {
                 .inputSchema("{\"type\":\"object\",\"additionalProperties\":true}").build();
         when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(ferramenta, Map.of("type", "object")));
         when(sessao.simular(any(), any())).thenReturn(CallToolResult.builder(List.of()).structuredContent(
-                Map.of("estado", "SEM_ITENS", "referenciaAgenda", "agenda-isolada", "exclusoes", List.of(),
+                Map.of("estado", "SEM_ITENS", "referenciaAgenda", "agenda-isolada", "selecionadas", List.of(),
+                        "exclusoes", List.of(Map.of("iud", "00000000000000000001", "motivo", "AUSENTE_NA_FOTOGRAFIA",
+                                "motivosElegibilidade", List.of())),
                         "fotografia", Map.of("referencia", "fotografia-descartada"))).build());
         var jornada = new JornadaSimulacao(modelo);
         var entrada = new BufferedInputStream(new ByteArrayInputStream(

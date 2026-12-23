@@ -20,6 +20,7 @@ import java.util.function.Predicate;
 
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -49,7 +51,6 @@ import static org.mockito.Mockito.when;
 class JornadaSimulacaoTests {
     private static final String FERRAMENTA = "simular_desconto_duplicatas";
     private static final String PEDIDO = "Simule o desconto com tarifa desconhecida.";
-    private static final Map<String, Object> ARGUMENTOS = Collections.singletonMap("tarifa", null);
     private static final String CENARIO = """
             {"referenciaAgenda":"agenda-fixture","iuds":["00000000000000000001","00000000000000000002"],
              "taxaDescontoMensal":"0.02","enquadramentoIof":"REGIME_GERAL_PJ","tarifa":null}
@@ -91,7 +92,6 @@ class JornadaSimulacaoTests {
     @Test
     void entradasETracesDistintosReutilizamAsSeriesDaJornada(@TempDir Path destino) throws Exception {
         descobertaEm(0, SCHEMA_RETOMADA);
-        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
         var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         var metricas = new MetricasInferencia(registro, true);
         var instrumentada = new JornadaSimulacao(modelo, nanoTempo::get, metricas);
@@ -101,6 +101,7 @@ class JornadaSimulacaoTests {
             var iud = "%020d".formatted(i + 100);
             when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(
                     CENARIO.replace("agenda-fixture", agenda).replace("00000000000000000001", iud), 1));
+            when(sessao.simular(any(), any())).thenReturn(respostaSemItens(agenda, iud));
             instrumentada.executar("Pedido distinto " + i, sessao, proposta -> true);
             var scrape = registro.scrape("application/openmetrics-text; version=1.0.0");
             var series = scrape.lines().filter(linha -> linha.startsWith("ia_jornada_"))
@@ -287,7 +288,7 @@ class JornadaSimulacaoTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AGENDA_INACESSIVEL", "FALHA_RDE", "PARAMETROS_INVALIDOS"})
+    @ValueSource(strings = {"AGENDA_INACESSIVEL", "ERRO_REMOTO", "PARAMETROS_INVALIDOS"})
     void sessaoTrataFalhasEstruturadasSemReterPremissasDoTurno(String codigo) {
         prepararSessao();
         var falha = CallToolResult.builder(List.of()).isError(true)
@@ -345,8 +346,21 @@ class JornadaSimulacaoTests {
     }
 
     private static CallToolResult respostaSemItens() {
+        return respostaSemItens("agenda-fixture");
+    }
+
+    private static CallToolResult respostaSemItens(String referenciaAgenda) {
+        return respostaSemItens(referenciaAgenda, "00000000000000000001");
+    }
+
+    private static CallToolResult respostaSemItens(String referenciaAgenda, String primeiroIud) {
         return CallToolResult.builder(List.of()).structuredContent(Map.of("estado", "SEM_ITENS",
-                "fotografia", Map.of(), "referenciaAgenda", "agenda-fixture", "exclusoes", List.of())).build();
+                "fotografia", Map.of(), "referenciaAgenda", referenciaAgenda, "selecionadas", List.of(),
+                "exclusoes", List.of(exclusao(primeiroIud), exclusao("00000000000000000002")))).build();
+    }
+
+    private static Map<String, Object> exclusao(String iud) {
+        return Map.of("iud", iud, "motivo", "AUSENTE_NA_FOTOGRAFIA", "motivosElegibilidade", List.of());
     }
 
     private record SaidaSessao(String resultados, String mensagens) { }
@@ -406,19 +420,19 @@ class JornadaSimulacaoTests {
             avancar(21);
             return respostaComPropostas(1);
         });
-        var resultado = Map.of("estado", "SEM_ITENS", "fotografia", Map.of(),
-                "referenciaAgenda", "agenda-fixture", "exclusoes", List.of());
         var prazoFerramenta = Duration.ofSeconds(23);
-        when(sessao.simular(ARGUMENTOS, prazoFerramenta))
-                .thenReturn(CallToolResult.builder(List.of()).structuredContent(resultado).build());
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens());
 
         assertThat(jornada.executar(PEDIDO, sessao, premissas -> {
-            assertThat(premissas).isEqualTo("{\"tarifa\":null}");
+            assertThat(premissas).startsWith("{\"referenciaAgenda\":\"agenda-fixture\"")
+                    .endsWith("\"enquadramentoIof\":\"REGIME_GERAL_PJ\",\"tarifa\":null}");
             avancar(80);
             return true;
         })).contains("\"estado\":\"SEM_ITENS\"");
 
-        verify(sessao).simular(ARGUMENTOS, prazoFerramenta);
+        var enviados = ArgumentCaptor.<Map<String, Object>>captor();
+        verify(sessao).simular(enviados.capture(), eq(prazoFerramenta));
+        assertThat(enviados.getValue()).containsEntry("referenciaAgenda", "agenda-fixture").containsEntry("tarifa", null);
     }
 
     @ParameterizedTest
@@ -433,10 +447,157 @@ class JornadaSimulacaoTests {
         verificarSomenteDescoberta();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"campo-duplicado", "conteudo-residual", "taxa-ausente"})
+    void propostaInvalidaEncerraAntesDaConfirmacao(String caso) {
+        descobertaEm(0);
+        var proposta = switch (caso) {
+            case "campo-duplicado" -> CENARIO.replace("\"tarifa\":null", "\"tarifa\":null,\"tarifa\":null");
+            case "conteudo-residual" -> CENARIO + "{}";
+            default -> CENARIO.replace("\"taxaDescontoMensal\":\"0.02\",", "");
+        };
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(proposta, 1));
+
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, CONFIRMACAO_INESPERADA))
+                .hasMessage("ARGUMENTOS_INVALIDOS");
+        verificarSomenteDescoberta();
+    }
+
+    @Test
+    void taxaPropostaMasAusenteNoPedidoFicaSujeitaAConfirmacao() {
+        descobertaEm(0);
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComPropostas(1));
+
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, premissas -> {
+            assertThat(premissas).contains("\"taxaDescontoMensal\":\"0.02\"");
+            verificarSomenteDescoberta();
+            return false;
+        })).hasMessage("CANCELADA");
+        verificarSomenteDescoberta();
+    }
+
+    @Test
+    void descartaRespostaDeOutraAgendaAntesDeAtualizarAMemoria() {
+        prepararSessao();
+        when(sessao.simular(any(), any())).thenReturn(respostaSemItens(), respostaSemItens("outra-agenda"));
+
+        var saida = executarSessao("primeiro\nSIM\nsegundo\nSIM\n:limpar\n");
+
+        assertThat(saida.resultados().lines()).hasSize(1);
+        assertThat(saida.resultados()).doesNotContain("outra-agenda");
+        assertThat(saida.mensagens()).contains("RESPOSTA_MCP_INVALIDA", "Memória da sessão vazia.");
+        verify(sessao, times(2)).simular(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"iud", "taxa", "iof", "tarifa", "campo-interno", "sem-custos", "sem-selecionadas",
+            "recorte-incompleto", "exclusao-sobreposta", "calculada-excluida", "iof-incompleto", "liquido-sem-iof"})
+    void rejeitaRespostaQueDivergeDasPremissasOuDoSchema(String caso) throws Exception {
+        try (var arquivo = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+            var schemas = ClienteMcpFinanciamento.JSON.readValue(arquivo.readAllBytes(),
+                    new TypeRef<Map<String, Map<String, Object>>>() { });
+            when(sessao.descobrir()).thenReturn(
+                    ClienteMcpFinanciamento.validarContrato(schemas.get("entrada"), schemas.get("saida")));
+        }
+        when(modelo.call(any(Prompt.class))).thenReturn(respostaComPropostas(1));
+        var dados = """
+                {"estado":"CALCULADA","referenciaAgenda":"agenda-fixture",
+                 "exclusoes":[{"iud":"00000000000000000002","motivo":"AUSENTE_NA_FOTOGRAFIA","motivosElegibilidade":[]}],
+                 "selecionadas":[{"iud":"00000000000000000001","vencimento":"2027-01-23","valorNominal":"100.00"}],
+                 "fotografia":{"referenciaEm":"2026-12-23T12:00:00Z","versao":"VERSIONADA","dataComercial":"2026-12-23"},
+                 "desconto":{"dataAntecipacao":"2026-12-23","taxaDescontoMensal":"0.02","saldoRemanescenteTotal":"100.00",
+                 "encargoFinanceiroTotal":"2.00","valorAntecipadoTotalAntesDeTributosETarifas":"98.00","duplicatas":[
+                 {"iud":"00000000000000000001","vencimento":"2027-01-23","diasCorridos":31,"saldoRemanescente":"100.00",
+                  "encargoFinanceiro":"2.00","valorAntecipadoAntesDeTributosETarifas":"98.00"}]},
+                 "custos":{"enquadramentoIof":"REGIME_GERAL_PJ","motivosSemLiquido":["TARIFA_DESCONHECIDA","IOF_INDETERMINADO"],
+                 "iof":{"estado":"INDETERMINADO","motivo":"VIGENCIA_FISCAL_FORA_DO_RECORTE"}}}
+                 """;
+        var incompativel = switch (caso) {
+            case "iud" -> dados.replace("00000000000000000001", "00000000000000000003");
+            case "taxa" -> dados.replace("\"0.02\"", "\"0.03\"");
+            case "iof" -> dados.replace("REGIME_GERAL_PJ", "SIMPLES_NACIONAL_COMPROVADO");
+            case "tarifa" -> dados.replace("\"enquadramentoIof\"", "\"tarifa\":\"0.00\",\"enquadramentoIof\"");
+            case "sem-custos" -> dados.substring(0, dados.indexOf(",\n \"custos\"")) + "}";
+            case "sem-selecionadas" -> dados.replaceFirst("\"selecionadas\":\\[[^]]+],", "");
+            case "recorte-incompleto" -> dados.replaceFirst("\"exclusoes\":[^\n]+", "\"exclusoes\":[],");
+            case "exclusao-sobreposta" -> dados.replace("00000000000000000002", "00000000000000000001");
+            case "calculada-excluida" -> dados.replace("\"duplicatas\":[\n {\"iud\":\"00000000000000000001\"",
+                    "\"duplicatas\":[\n {\"iud\":\"00000000000000000002\"");
+            case "iof-incompleto" -> dados.replace(",\"motivo\":\"VIGENCIA_FISCAL_FORA_DO_RECORTE\"", "");
+            case "liquido-sem-iof" -> dados.replace("\"enquadramentoIof\"", "\"valorLiquidoEstimado\":\"98.00\",\"enquadramentoIof\"");
+            default -> dados.replace("\"referenciaEm\"", "\"campoExtra\":\"sentinela-ficticia\",\"referenciaEm\"");
+        };
+        assertThat(incompativel).isNotEqualTo(dados);
+        var tipo = new TypeRef<Map<String, Object>>() { };
+        when(sessao.simular(any(), any())).thenReturn(
+                CallToolResult.builder(List.of()).structuredContent(ClienteMcpFinanciamento.JSON.readValue(dados, tipo)).build(),
+                CallToolResult.builder(List.of()).structuredContent(ClienteMcpFinanciamento.JSON.readValue(incompativel, tipo)).build());
+
+        assertThat(jornada.executar(PEDIDO, sessao, proposta -> true)).contains("CALCULADA");
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, proposta -> true))
+                .hasMessage("RESPOSTA_MCP_INVALIDA");
+        verify(sessao, times(2)).simular(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nominal", "financeira", "impedida", "sem-itens"})
+    void preservaEstadosSemCalculoERejeitaInconsistenciaDeIuds(String caso) {
+        prepararSessao();
+        String primeiro = "00000000000000000001";
+        String segundo = "00000000000000000002";
+        var dados = new java.util.HashMap<String, Object>(Map.of(
+                "referenciaAgenda", "agenda-fixture", "fotografia", Map.of()));
+        dados.put("estado", switch (caso) {
+            case "impedida" -> "IMPEDIDA";
+            case "sem-itens" -> "SEM_ITENS";
+            default -> "INDETERMINADA";
+        });
+        if ("nominal".equals(caso)) {
+            dados.put("exclusoes", List.of(Map.of("iud", primeiro, "motivo", "INDETERMINADO")));
+            dados.put("impedimentos", List.of());
+        } else if ("sem-itens".equals(caso)) {
+            dados.put("selecionadas", List.of());
+            dados.put("exclusoes", List.of(exclusao(primeiro), exclusao(segundo)));
+        } else {
+            dados.put("selecionadas", List.of(Map.of("iud", primeiro)));
+            dados.put("exclusoes", List.of(exclusao(segundo)));
+            dados.put("impedimentos", List.of(Map.of("iud", primeiro, "motivos",
+                    List.of("impedida".equals(caso) ? "SALDO_REMANESCENTE_ZERO" : "SALDO_REMANESCENTE_DESCONHECIDO"))));
+        }
+        var invalido = new java.util.HashMap<>(dados);
+        switch (caso) {
+            case "nominal" -> invalido.put("exclusoes", List.of(exclusao(primeiro)));
+            case "sem-itens" -> invalido.put("exclusoes", List.of(exclusao(primeiro)));
+            case "impedida" -> invalido.put("impedimentos", List.of());
+            default -> invalido.put("impedimentos", List.of(Map.of("iud", segundo,
+                    "motivos", List.of("SALDO_REMANESCENTE_DESCONHECIDO"))));
+        }
+        when(sessao.simular(any(), any())).thenReturn(
+                CallToolResult.builder(List.of()).structuredContent(dados).build(),
+                CallToolResult.builder(List.of()).structuredContent(invalido).build());
+
+        assertThat(jornada.executar(PEDIDO, sessao, proposta -> true)).contains((String) dados.get("estado"));
+        assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, proposta -> true))
+                .hasMessage("RESPOSTA_MCP_INVALIDA");
+    }
+
+    @Test
+    void recusaDerivaNosSchemasDescobertos() throws Exception {
+        try (var arquivo = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+            var schemas = ClienteMcpFinanciamento.JSON.readValue(arquivo.readAllBytes(),
+                    new TypeRef<Map<String, Map<String, Object>>>() { });
+            var entrada = schemas.get("entrada");
+            var saida = schemas.get("saida");
+            assertThatThrownBy(() -> ClienteMcpFinanciamento.validarContrato(
+                    Map.of("type", "object", "additionalProperties", true), saida))
+                    .hasMessage("Schema MCP incompatível.");
+            assertThatThrownBy(() -> ClienteMcpFinanciamento.validarContrato(entrada, Map.of("type", "object")))
+                    .hasMessage("Schema MCP incompatível.");
+        }
+    }
+
     private void descobertaEm(long segundos) {
-        descobertaEm(segundos, """
-                        {"type":"object","required":["tarifa"],"properties":{"tarifa":{"type":["string","null"]}}}
-                        """);
+        descobertaEm(segundos, SCHEMA_RETOMADA);
     }
 
     private void descobertaEm(long segundos, String schema) {
@@ -462,7 +623,7 @@ class JornadaSimulacaoTests {
     }
 
     private static ChatResponse respostaComPropostas(int quantidade) {
-        return respostaComArgumentos("{\"tarifa\":null}", quantidade);
+        return respostaComArgumentos(CENARIO, quantidade);
     }
 
     private static ChatResponse respostaComArgumentos(String argumentos, int quantidade) {

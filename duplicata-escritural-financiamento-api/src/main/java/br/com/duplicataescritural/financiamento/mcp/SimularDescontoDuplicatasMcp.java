@@ -36,7 +36,7 @@ final class SimularDescontoDuplicatasMcp {
                             "description", "Fração decimal mensal, por exemplo 0.02 para 2% ao mês."),
                     "enquadramentoIof", Map.of("type", "string", "enum",
                             Arrays.stream(EnquadramentoIof.values()).map(Enum::name).toList()),
-                    "tarifa", Map.of("type", List.of("string", "null"), "pattern", DECIMAL,
+                    "tarifa", Map.of("type", List.of("string", "null"), "pattern", "^[0-9]+(\\.[0-9]{1,2}0*)?$",
                             "description", "Tarifa em BRL com valor exato em centavos. Null indica desconhecida.")));
 
     private final ServicoSimulacaoDescontoRde simulacao;

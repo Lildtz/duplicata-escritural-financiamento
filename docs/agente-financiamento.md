@@ -1,6 +1,6 @@
 # Simulação MCP pelo agente local
 
-A CLI descobre os schemas de `simular_desconto_duplicatas` por HTTPS, fornece o pedido e a definição de entrada ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md)
+A CLI descobre `simular_desconto_duplicatas` por HTTPS e confere os schemas contra o contrato local versionado. Fornece o pedido e a definição local ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md) · [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md)
 
 A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Execute a CLI pelo bootJAR do módulo. O PR #58 recuperou a publicação das três imagens da plataforma após a falha do PR #56. O ADR 0018 registra simulação confirmada, retomada e equivalência com o pedido completo em ensaio real com OpenAI, MCP HTTPS e RDE simulado. Após ajuste no prompt, a abstenção passou em um ensaio focado. Os cenários usam dados fictícios e a confirmação é fornecida pela fixture. A tentativa com Ollama foi interrompida por pressão de memória antes da primeira inferência. O roteiro local e a verificação no limite da janela seguem pendentes. [Evidências dos ensaios](adr/0018-ai-evals-reproduziveis.md#aceite-operacional) · [Evidências da integração](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Aceite da recuperação](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
@@ -16,8 +16,14 @@ A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge
 
 Exemplo de pedido fictício com dados da fixture. “Quero simular o desconto da duplicata de IUD 00000000000000000001 na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é desconhecida.”
 
-A CLI exibe apenas o conteúdo estruturado validado da ferramenta em `stdout`,
-inclusive estados sem cálculo e falhas com código e mensagem do Banco DUP.
+Confira cada premissa exibida. Uma proposta formalmente válida pode conter
+um valor inferido ou inventado pelo modelo. Propostas incompletas ou
+incompatíveis encerram o turno antes do `SIM`.
+
+A CLI exibe o conteúdo estruturado validado em `stdout`. Confere a Agenda,
+os IUDs e as premissas devolvidas contra a proposta confirmada. Falhas usam o
+código do Banco DUP e uma mensagem local. Uma resposta incompatível encerra o
+turno com `RESPOSTA_MCP_INVALIDA` sem saída financeira.
 Avisos e confirmação usam `stderr`. Os limites são 4 KiB de pedido em UTF-8,
 1.024 tokens de saída do modelo, 30 s compartilhados entre a descoberta MCP e
 a interpretação, 23 s para a ferramenta e 70 s de processamento ativo. A
@@ -39,7 +45,7 @@ reaproveitados, e digite um novo `SIM` para executar. A CLI exige a mesma Agenda
 e a mesma lista ordenada de IUDs. Para trocar o recorte, envie um pedido completo.
 Pedidos sem o comando de retomada são interpretados sem as premissas retidas.
 
-Cada interação valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
+Cada interação confere a descoberta MCP e valida os argumentos pelo contrato local. A chamada ao Banco DUP
 revalida o acesso e relê a fotografia autorizada pelo contrato. O limite do
 registro local é 2 KiB UTF-8 e abrange somente Agenda, IUDs, taxa mensal,
 enquadramento de IOF e tarifa. O JSON de pedido e premissas na retomada tem até
@@ -64,7 +70,8 @@ sequenceDiagram
     Operador->>CLI: :retomar com as novas premissas
     CLI->>DUP: Redescobrir schema por MCP HTTPS autenticado
     DUP-->>CLI: Schema da ferramenta
-    CLI->>LLM: Pedido atual e premissas retidas
+    CLI->>CLI: Conferir schemas com o contrato local
+    CLI->>LLM: Pedido atual, premissas retidas e definição local
     LLM-->>CLI: Proposta de argumentos
     CLI->>CLI: Validar schema, Agenda e lista ordenada de IUDs
     CLI-->>Operador: Exibir premissas efetivas e campos reaproveitados
@@ -78,7 +85,7 @@ sequenceDiagram
             SIG-->>DUP: Dados da fotografia ou recusa
         end
         DUP-->>CLI: Resultado estruturado ou falha
-        CLI->>CLI: Atualizar premissas em sucesso ou limpar em recusa
+        CLI->>CLI: Validar resposta e atualizar memória conforme o resultado
         CLI-->>Operador: Resultado estruturado
     else Usuário cancela
         CLI-->>Operador: Interação cancelada

@@ -175,6 +175,9 @@ com modelos reais segue pendente.
 [ADR 0006](adr/0006-publicacao-duravel-e-idempotencia.md) ·
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
+As fronteiras de confiança do agente financeiro e da consulta regulatória,
+com os controles por incremento, estão no [diagrama do ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#fronteiras-de-confiança).
+
 ## Componentes internos
 
 Nível C4 Components · **As-Is** · As setas representam chamadas,

@@ -26,7 +26,7 @@ dependencies {
     implementation("org.springframework.ai:spring-ai-openai:2.0.4")
     implementation("com.openai:openai-java-client-okhttp:4.101.0")
     implementation("io.modelcontextprotocol.sdk:mcp-core:2.1.1")
-    runtimeOnly("io.modelcontextprotocol.sdk:mcp-json-jackson3:2.1.1")
+    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson3:2.1.1")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

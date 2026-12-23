@@ -59,7 +59,6 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -233,7 +232,11 @@ class TransporteMcpHttpTests {
         SessaoAgenteFixture.comTelemetria(destino, modelo, jornada -> {
             var resultado = jornada.executar("Pedido fictício sigiloso", recursoMcp, token, identidade.tls, p -> true);
             assertThat(json.readTree(resultado).path("estado").asString()).isEqualTo("CALCULADA");
-            assertThatThrownBy(() -> jornada.executar("Cancelar", recursoMcp, token, identidade.tls, p -> false))
+            assertThatThrownBy(() -> jornada.executar("Simule para a Agenda e IUD informados, com tarifa desconhecida.",
+                    recursoMcp, token, identidade.tls, p -> {
+                        assertThat(json.readTree(p).path("taxaDescontoMensal").asString()).isEqualTo("0.02");
+                        return false;
+                    }))
                     .hasMessage("CANCELADA");
             assertThatThrownBy(() -> jornada.executar("Sem taxa", recursoMcp, token, identidade.tls, p -> {
                 throw new AssertionError("Abstenção n?o deve pedir confirmação.");
@@ -557,7 +560,7 @@ class TransporteMcpHttpTests {
     }
 
     @Test
-    void entregaSchemaDescobertoPorHttpsAoModeloSimulado(CapturedOutput saida) throws Exception {
+    void entregaContratoLocalConferidoPorHttpsAoModeloSimulado(CapturedOutput saida) throws Exception {
         assertThat(LoggerFactory.getLogger("io.modelcontextprotocol.spec").isDebugEnabled()).isTrue();
         assertThat(LoggerFactory.getLogger("io.modelcontextprotocol.spec.McpClientSession").isDebugEnabled()).isFalse();
         var contrato = new ClienteMcpFinanciamento().descobrir(URI.create(recurso), token, identidade.tls);
@@ -574,19 +577,19 @@ class TransporteMcpHttpTests {
         assertThat(resultado.path("properties").path("estado").path("enum")).extracting(JsonNode::asString)
                 .containsExactly("CALCULADA", "SEM_ITENS", "INDETERMINADA", "IMPEDIDA", "FALHA");
 
-        var callback = mock(ToolCallback.class);
-        when(callback.getToolDefinition()).thenReturn(contrato.entrada());
         ChatModel modelo = pedido -> {
             var opcoes = (ToolCallingChatOptions) pedido.getOptions();
             var definicao = opcoes.getToolCallbacks().getFirst().getToolDefinition();
             assertThat(definicao.name()).isEqualTo("simular_desconto_duplicatas");
             assertThat(json.readTree(definicao.inputSchema())).isEqualTo(entrada);
+            assertThat(definicao.description()).contains("estimativa transitória");
             return new ChatResponse(List.of(new Generation(new AssistantMessage("Schema recebido no teste."))));
         };
-        modelo.call(new Prompt("Pedido fictício", ToolCallingChatOptions.builder()
-                .toolCallbacks(List.of(callback)).build()));
+        var jornada = new JornadaSimulacao(modelo);
+        assertThatThrownBy(() -> jornada.executar("Pedido fictício", URI.create(recurso), token, identidade.tls,
+                proposta -> { throw new AssertionError("O modelo não propôs argumentos."); }))
+                .hasMessage("PROPOSTA_INVALIDA");
 
-        verify(callback, never()).call(anyString());
         verifyNoInteractions(rde);
         assertThat(saida.getAll()).doesNotContain(token, "taxaDescontoMensal", "\"inputSchema\"");
     }
@@ -653,6 +656,11 @@ class TransporteMcpHttpTests {
         assertThat(entrada.path("properties").path("taxaDescontoMensal").path("type").asString()).isEqualTo("string");
         assertThat(entrada.path("properties").path("iuds").path("maxItems").asInt()).isEqualTo(10);
         assertThat(tool.path("outputSchema").path("properties").has("custos")).isTrue();
+        try (var contrato = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+            var local = json.readTree(contrato);
+            assertThat(entrada).isEqualTo(local.path("entrada"));
+            assertThat(tool.path("outputSchema")).isEqualTo(local.path("saida"));
+        }
         verifyNoInteractions(rde);
     }
 
@@ -698,6 +706,21 @@ class TransporteMcpHttpTests {
             assertThat(resultado.toString()).doesNotContain(campoForjado);
         }
         assertThat(logs.getAll()).doesNotContain(campoForjado);
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void rejeitaEnvelopeAmbiguoAntesDeConsultarRde(CapturedOutput logs) throws Exception {
+        var corpo = mensagemMcp("tools/call", json.createObjectNode()
+                .put("name", "simular_desconto_duplicatas").set("arguments", argumentos("agenda-fixture")));
+        var marcador = "campo-ficticio-de-teste";
+        var duplicado = corpo.replace("\"tarifa\":", "\"" + marcador + "\":null,\"" + marcador + "\":null,\"tarifa\":");
+        for (var invalido : List.of(corpo + "{}", duplicado)) {
+            var resposta = enviar(bearer(post(ENDPOINT, invalido)));
+            assertThat(resposta.statusCode()).isEqualTo(400);
+            assertThat(resposta.body()).doesNotContain(marcador, "agenda-fixture");
+        }
+        assertThat(logs.getAll()).doesNotContain(marcador, "agenda-fixture");
         verifyNoInteractions(rde);
     }
 

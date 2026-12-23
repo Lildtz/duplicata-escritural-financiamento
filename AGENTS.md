@@ -137,6 +137,8 @@ Utilize linguagem técnica, objetiva e impessoal em commits, PRs, ADRs, README, 
 
 Identifique páginas da Wiki afetadas e o estado da atualização. A Wiki aponta para docs e ADRs versionados e reflete a `main` publicada. Edição e publicação exigem o escopo autorizado.
 
+Em mudanças de segurança ou operação com comportamento observável, registre evidências visuais dos fluxos válidos e bloqueados e do painel quando houver sinal operacional. Use dados fictícios, exclua conteúdo sensível e associe cada captura à revisão, ao cenário, aos comandos de reprodução e às asserções automatizadas correspondentes. Registre no aceite as capturas pendentes e o procedimento para obtê-las.
+
 No domínio regulado, registre origem, versão ou data e seções das fontes oficiais públicas. Distinga requisitos regulatórios, contratos públicos, hipóteses, simulações e decisões internas. Atribua às instituições reais só características comprovadas publicamente. Exclua informações proprietárias ou confidenciais.
 
 ## Processo de implementação, testes e Code Review

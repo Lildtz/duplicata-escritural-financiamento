@@ -80,6 +80,7 @@ import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ESCOP
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.METADADOS;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.*;
 import static br.com.duplicataescritural.financiamento.planejamento.aplicacao.PlanejamentoFixture.configurarPainel;
+import static br.com.duplicataescritural.financiamento.planejamento.aplicacao.PlanejamentoFixture.configurarPainelComInelegivel;
 import static br.com.duplicataescritural.financiamento.planejamento.aplicacao.PlanejamentoFixture.iudsPainel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -797,17 +798,42 @@ class TransporteMcpHttpTests {
         var credencial = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
         var ferramenta = listarFerramentas(credencial).get(0);
         assertThat(ferramenta.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
-        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+        var vencida = configurarPainelComInelegivel(rde, RECIBO, CNPJ_SACADOR);
 
         var argumentos = argumentosPlanejamento("380.00", "60");
-        var atendido = dadosPlanejamento(credencial, argumentos, ferramenta, false);
+        var argumentosAtendido = argumentos.deepCopy();
+        argumentosAtendido.withArray("iuds").add(vencida);
+        var atendido = dadosPlanejamento(credencial, argumentosAtendido, ferramenta, false);
         assertThat(atendido.path("estado").asString()).isEqualTo("ATENDIDO");
         assertThat(atendido.path("composicao").path("valorLiquidoEstimado").asString()).isEqualTo("387.50");
         assertThat(atendido.path("composicao").path("concentracaoPorSacado"))
                 .extracting(grupo -> grupo.path("participacaoPercentual").asString()).containsExactly("50.00", "25.00", "25.00");
         assertThat(atendido.path("composicao").path("duplicatas")).hasSize(3);
-        assertThat(atendido.path("recorte").path("quantidadeNaCarteira").asInt()).isEqualTo(5);
-        verificarLeiturasDoPainel(iudsPainel());
+        assertThat(atendido.path("recorte").path("quantidadeNaCarteira").asInt()).isEqualTo(6);
+        assertThat(atendido.path("exclusoes").get(0).path("iud").asString()).isEqualTo(vencida);
+        assertThat(atendido.path("exclusoes").get(0).path("motivo").asString()).isEqualTo("INELEGIVEL");
+        assertThat(atendido.path("exclusoes").get(0).path("detalhes").get(0).asString())
+                .isEqualTo("VENCIMENTO_ANTERIOR_A_REFERENCIA");
+        var iuds = new ArrayList<>(iudsPainel());
+        iuds.add(vencida);
+        verificarLeiturasDoPainel(iuds);
+
+        clearInvocations(rde);
+        var ambos = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var natural = "Quero receber ao menos R$ 380 líquidos na agenda-fixture com os IUDs " + String.join(", ", iuds)
+                + ". Taxa mensal 0%, IOF do regime geral PJ, tarifa de R$ 10, teto por Sacado de 60% "
+                + "e vencimento máximo individual de 30 dias corridos.";
+        var resultadoNatural = jornadaComProposta(PlanejarFinanciamentoMcp.NOME, argumentosAtendido.toString())
+                .planejar(natural, URI.create(recurso), ambos, identidade.tls, proposta -> {
+                    assertThat(json.readTree(proposta)).isEqualTo(argumentosAtendido);
+                    verifyNoInteractions(rde);
+                    return true;
+                });
+        assertThat(json.readTree(resultadoNatural)).isEqualTo(atendido);
+        verificarLeiturasDoPainel(iuds);
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
 
         var insuficiente = dadosPlanejamento(credencial, argumentosPlanejamento("800.00", "60"), ferramenta, false);
         assertThat(insuficiente.path("estado").asString()).isEqualTo("INSUFICIENTE_NO_RECORTE");
@@ -881,6 +907,14 @@ class TransporteMcpHttpTests {
                 new TypeRef<Map<String, Object>>() { });
         var validacao = McpJsonDefaults.getSchemaValidator().validate(schema, dados);
         assertThat(validacao.valid()).as("Schema de saída: %s", validacao.errorMessage()).isTrue();
+        clearInvocations(rde);
+        var saidaCli = new JornadaSimulacao(prompt -> { throw new AssertionError("JSON não usa modelo."); })
+                .planejar(entrada.toString(), URI.create(recurso), credencial, identidade.tls, proposta -> {
+                    assertThat(json.readTree(proposta)).isEqualTo(entrada);
+                    verifyNoInteractions(rde);
+                    return true;
+                });
+        assertThat(json.readTree(saidaCli)).isEqualTo(dados);
         return dados;
     }
 

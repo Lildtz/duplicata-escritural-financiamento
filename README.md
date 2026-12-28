@@ -41,6 +41,14 @@ A Signatária recebe e processa Escrituração Manual de forma durável, atribui
 
 O Banco DUP possui [elegibilidade experimental](docs/elegibilidade-duplicatas.md), [concentração nominal por Sacado](docs/concentracao-nominal-por-sacado.md), [Histórico de Liquidações](docs/historico-liquidacoes.md) e [exposição de crédito contratada](docs/exposicao-credito-contratada.md). Concentração, liquidações e exposição usam posições simuladas. A disponibilidade permanece uma avaliação interna da Signatária. Valor de face, disponibilidade registral e decisão de crédito têm significados distintos.
 
+### Planejamento de financiamento
+
+O Banco DUP busca uma composição que atinja o líquido solicitado, considerando desconto, IOF e tarifa. O operador informa até dez IUDs de uma fotografia autorizada e pode limitar a concentração nominal por Sacado e o vencimento por Duplicata.
+
+![Objetivo atingido na fotografia fictícia de 10/06/2026, com líquido de R$ 387,50 para uma meta de R$ 380,00](docs/evidencias/planejamento-financiamento/atendido.png)
+
+O exemplo seleciona três das cinco Duplicatas consultadas. A Carteira da fotografia contém seis. A evidência distingue a Duplicata inelegível por vencimento da elegível que ficou fora da composição. [Cinco cenários e reprodução](docs/evidencias/planejamento-financiamento/README.md) · [Execução da CLI](docs/agente-financiamento.md#planejamento-de-financiamento)
+
 ## Recrutadores e gestores
 
 - **Integração entre aplicações independentes.** Contrato REST legado com identidade provisionada, timeouts, falhas tipadas e testes verticais com API e Worker da Signatária em JVMs próprias.

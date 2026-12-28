@@ -1,6 +1,6 @@
 # ADR 0021 — Planejamento inteligente de financiamento
 
-**Status** — Arquitetura aprovada. Incrementos 1 e 2 aprovados em Code Review. Incremento 3 planejado.
+**Status** — Entrega técnica concluída. Os três incrementos foram aprovados em Code Review e os dois P2 do incremento 3 foram encerrados. Integração à `main` pendente.
 
 ## Contexto e decisão
 
@@ -24,9 +24,9 @@ Ausência em busca autorizada, inelegibilidade, prazo excedido ou impedimento fi
 
 ### Prazo máximo individual e prazo médio ponderado
 
-O prazo máximo individual limita o vencimento de cada Duplicata a um número inclusivo de dias corridos desde a data comercial da fotografia. É a restrição do piloto e será exibida como **Vencimento máximo por Duplicata**. O painel exibe o maior prazo observado na composição.
+O prazo máximo individual limita o vencimento de cada Duplicata a um número inclusivo de dias corridos desde a data comercial da fotografia. É a restrição do piloto, exibida como **Vencimento máximo por Duplicata**. O painel exibe o maior prazo observado na composição.
 
-O prazo médio ponderado descreve a carteira agregada. Para eventual caso de uso de prazo do principal simulado, propõe-se ponderar cada prazo pelo saldo remanescente. Com 90% do saldo a 10 dias e 10% a 90 dias, a média é de 18 dias e um vencimento continua a 90 dias. Uma solicitação de prazo médio exige esclarecimento antes da confirmação na futura CLI. Uma restrição de média depende de caso de uso e base de ponderação aprovados.
+O prazo médio ponderado descreve a carteira agregada. Para eventual caso de uso de prazo do principal simulado, propõe-se ponderar cada prazo pelo saldo remanescente. Com 90% do saldo a 10 dias e 10% a 90 dias, a média é de 18 dias e um vencimento continua a 90 dias. Uma solicitação de prazo médio exige esclarecimento antes da confirmação na CLI. Uma restrição de média depende de caso de uso e base de ponderação aprovados.
 
 ## Evolução do MCP e da CLI
 
@@ -96,22 +96,29 @@ insuficiência, concentração excedida, indeterminação e consulta bloqueada.
 A captura bloqueada usa uma recusa RDE simulada. A fixture vertical
 verifica a efetivação do Opt-out na Signatária.
 
-Execute a partir da raiz, com Java 21 e as dependências no cache.
+A reprodução parte da raiz com Java 21 e usa as dependências em cache. [Comandos e asserções por cenário](../evidencias/planejamento-financiamento/README.md#reprodução)
 
-```powershell
-$env:CI = 'true'
-$env:PLANEJAMENTO_EVIDENCIAS_DIR = Join-Path (Get-Location) 'build/adr-0021-incremento-2/respostas'
-.\gradlew.bat --offline :duplicata-escritural-financiamento-api:test --rerun --tests '*TransporteMcpHttpTests.evidenciaPlanejamentoParaPainel'
-```
+### Verificação local do incremento 3
+
+A CLI oferece `--planejar` para um pedido independente em texto ou JSON. O texto recebe a definição local da ferramenta e admite uma única proposta. O JSON passa direto à validação de entrada. A abstenção e a entrada rejeitada encerram o pedido antes de abrir a descoberta. A confirmação exibe a proposta imutável, incluindo objetivo, custos e tetos. A CLI publica somente a resposta estruturada após conferir estado, premissas, recorte e consistência da composição. O cálculo da composição permanece no Banco DUP.
+
+A fixture de negócio confere a equivalência do pedido natural e JSON para os mesmos argumentos, inclusive com o catálogo dos dois escopos. Os outros cenários também passam pela CLI com JSON. O bootJAR e 248 testes focados passaram offline com modelos simulados. A regressão cobre cancelamento, abstenção, proposta múltipla, alteração de schema ou catálogo e adulteração do resultado. O adapter de provedor simulado confirma a exigência de consentimento e a correspondência entre a ferramenta esperada e a devolvida. [Guia da CLI](../agente-financiamento.md#planejamento-de-financiamento) · [Evidências de execução](../evidencias/planejamento-financiamento/README.md)
+
+### Encerramento dos P2 e aceite técnico
+
+A interpretação e a descoberta MCP compartilham o orçamento de 30 segundos. A inicialização e a listagem usam o tempo restante. A CLI rejeita motivos de insuficiência incompatíveis com as premissas confirmadas e com as evidências do recorte.
+
+A regressão final aprovou 173 testes focados offline com modelos simulados. As cinco respostas HTTPS mantiveram o mesmo conteúdo estruturado e as capturas foram reutilizadas. O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR.
 
 ## Painel visual de negócio
 
-Uma tarefa local de evidências renderizará um **relatório HTML estático** com a resposta estruturada retornada pelas fixtures fictícias. Os valores esperados ficam nas asserções. Indicadores, gráficos e tabela usam os resultados retornados, e a geração falha se a execução ou a validação falhar. O relatório usa os recursos locais de testes e captura, sem aplicação frontend adicional.
+
+O gerador local renderiza um **relatório HTML estático** a partir das respostas estruturadas retornadas pelas fixtures fictícias. Os valores esperados ficam nas asserções. Indicadores, gráficos e tabelas usam os resultados retornados. A reprodução exige a aprovação da fixture antes da renderização.
 
 O painel apresenta o valor solicitado, o líquido estimado e a diferença para o objetivo. Discrimina saldo remanescente, desconto, IOF e tarifa. Exibe barras de concentração nominal em reais e em percentual por Sacado, com o teto visível quando informado e o denominador identificado. A tabela mostra IUD fictício, Sacado, vencimento, prazo, nominal, saldo e antecipação por Duplicata. O quadro de restrições associa o valor observado ao limite e mostra **Atendida**, **Excedida** ou **Sem limite informado**. A data da fotografia e as contagens de IUDs solicitados, encontrados e selecionados contextualizam a cobertura.
 
 As capturas distinguem objetivo atingido, valor insuficiente entre as Duplicatas consultadas, nenhuma composição admissível, dados insuficientes para concluir e consulta bloqueada. O cenário de insuficiência exibe a melhor composição admissível e a diferença para a meta quando calculáveis. A indeterminação e o bloqueio apresentam o motivo com os indicadores financeiros indisponíveis omitidos. Os rótulos e os valores são legíveis independentemente das cores.
 
-`PlanejamentoFixture` prepara a fotografia fictícia com quatro IUDs solicitados e um IUD adicional fora do lote. O sucesso verifica R$ 387,50 de líquido para uma meta de R$ 380,00, com participações de 50%, 25% e 25%. A insuficiência verifica R$ 486,87 admissíveis para uma meta de R$ 800,00, com diferença de R$ 313,13. O teto de 40%, a evidência desconhecida e a falha de leitura após o primeiro IUD completam os cenários.
+`PlanejamentoFixture` prepara a fotografia fictícia com quatro IUDs solicitados e um IUD adicional fora do lote. O sucesso inclui ainda um quinto IUD solicitado para evidenciar a exclusão por vencimento. Esse cenário verifica R$ 387,50 de líquido para uma meta de R$ 380,00, com participações de 50%, 25% e 25%. A insuficiência verifica R$ 486,87 admissíveis para uma meta de R$ 800,00, com diferença de R$ 313,13. O teto de 40%, a evidência desconhecida e a falha de leitura após o primeiro IUD completam os cenários.
 
-Após o aceite visual, versionar PNGs e guia em `docs/evidencias/planejamento-financiamento/`, associando cenário, SHA, data fixa, comando Gradle offline, asserções, versão do navegador, tamanho da janela e localização do JSON e HTML em `build/`. O README usa a captura do objetivo atingido com legenda de cobertura. A Wiki agrega insuficiência e bloqueio com referências às evidências versionadas. Páginas afetadas **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**. A publicação na Wiki depende de autorização própria. O Grafana segue como evidência operacional agregada. [Roteiro de captura e replay](../evidencias/guardrails/consolidacao.md)
+Os PNGs e o guia de reprodução estão em `docs/evidencias/planejamento-financiamento/`. O README usa a captura do objetivo atingido com legenda de cobertura. As páginas **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** da Wiki aguardam atualização após a integração e a autorização de publicação. O Grafana segue como evidência operacional agregada. [Capturas e reprodução](../evidencias/planejamento-financiamento/README.md) · [Replay dos guardrails](../evidencias/guardrails/consolidacao.md)

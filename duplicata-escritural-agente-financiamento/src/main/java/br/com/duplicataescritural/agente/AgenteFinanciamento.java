@@ -44,12 +44,19 @@ public class AgenteFinanciamento {
                 .run()) {
             var ambiente = contexto.getEnvironment();
             boolean interativa = args.length == 1 && "--sessao".equals(args[0]);
+            boolean planejamento = args.length == 1 && "--planejar".equals(args[0]);
             var metricas = MetricasInferencia.iniciar(() -> ambiente.getProperty(MetricasInferencia.DIRETORIO));
-            var modelo = selecionarModelo(ambiente, () -> ConfiguracaoOllama.modeloLocal(metricas),
+            var entrada = new BufferedInputStream(System.in);
+            String pedidoPlanejamento = null;
+            if (planejamento) {
+                System.err.println("Digite o pedido de planejamento em uma linha de texto ou JSON.");
+                pedidoPlanejamento = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
+            }
+            var modelo = JornadaSimulacao.pedidoEstruturado(pedidoPlanejamento) ? null
+                    : selecionarModelo(ambiente, () -> ConfiguracaoOllama.modeloLocal(metricas),
                     (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
-            var entrada = new BufferedInputStream(System.in);
             var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas,
                     "openai".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR"))
                             ? pedido -> confirmarEnvioOpenAi(entrada, System.err, pedido) : null);
@@ -59,13 +66,21 @@ public class AgenteFinanciamento {
                         jornada.executarTurno(pedido, recurso, token, tls, confirmar));
                 return;
             }
-            System.err.println("Digite o pedido de simulação em uma linha.");
-            var pedido = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
-            var resultado = jornada.executar(pedido, recurso, token, SSLContext.getDefault(),
-                    premissas -> confirmar(entrada, System.err, premissas, false));
+            if (!planejamento) {
+                System.err.println("Digite o pedido de simulação em uma linha.");
+            }
+            var linha = planejamento ? pedidoPlanejamento : lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
+            var tls = SSLContext.getDefault();
+            Predicate<String> confirmacao = premissas -> confirmar(entrada, System.err, premissas, false, planejamento);
+            var resultado = planejamento ? jornada.planejar(linha, recurso, token, tls, confirmacao)
+                    : jornada.executar(linha, recurso, token, tls, confirmacao);
             System.out.println(resultado);
         } catch (JornadaSimulacao.Falha falha) {
             System.err.println("Jornada encerrada com " + falha.getMessage());
+            if (args.length == 1 && "--planejar".equals(args[0]) && "PROPOSTA_INVALIDA".equals(falha.getMessage())) {
+                System.err.println("Informe Agenda, IUDs, objetivo líquido, taxa mensal, regime de IOF e tarifa. "
+                        + "Se houver limite de prazo, indique o vencimento máximo por Duplicata em dias corridos.");
+            }
             System.exit(1);
         } catch (Exception falha) {
             System.err.println(JORNADA_INDISPONIVEL);
@@ -87,7 +102,7 @@ public class AgenteFinanciamento {
             }
             try {
                 var turno = executar.apply(pedidoDaSessao(pedido, premissasRetidas),
-                        premissas -> confirmar(entrada, mensagens, premissas, true));
+                        premissas -> confirmar(entrada, mensagens, premissas, true, false));
                 if (turno.atualizarMemoria()) {
                     premissasRetidas = turno.premissas();
                 }
@@ -127,8 +142,9 @@ public class AgenteFinanciamento {
     }
 
     private static boolean confirmar(BufferedInputStream entrada, PrintStream mensagens, String premissas,
-            boolean consumirLinhaLonga) {
-        mensagens.println("Premissas propostas (tarifa null significa desconhecida).");
+            boolean consumirLinhaLonga, boolean planejamento) {
+        mensagens.println(planejamento ? "Premissas propostas para planejamento (taxa mensal em fração)."
+                : "Premissas propostas (tarifa null significa desconhecida).");
         mensagens.println(premissas);
         mensagens.println("Digite SIM para confirmar exatamente estas premissas.");
         return "SIM".equals(lerLinha(entrada, 3, consumirLinhaLonga));

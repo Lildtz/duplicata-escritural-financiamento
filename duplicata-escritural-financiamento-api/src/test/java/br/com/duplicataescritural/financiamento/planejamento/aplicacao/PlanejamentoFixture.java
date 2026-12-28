@@ -41,6 +41,7 @@ public final class PlanejamentoFixture {
     static final Duplicata B_100 = duplicata(3, SACADO_B, "100.00", 30);
     static final Duplicata C_100 = duplicata(4, SACADO_C, "100.00", 30);
     static final Duplicata FORA_DO_LOTE = duplicata(5, SACADO_C, "200.02", 30);
+    private static final Duplicata VENCIDA = duplicata(6, SACADO_C, "50.00", -1);
 
     final GatewayRde gateway = mock(GatewayRde.class);
     private final ServicoJornadaRde jornada = new ServicoJornadaRde(gateway);
@@ -88,6 +89,12 @@ public final class PlanejamentoFixture {
                 : C_100;
         configurar(gateway, recibo, sacador, new Fotografia(REFERENCIA, REFERENCIA.plusSeconds(1), VersaoFotografia.VERSIONADA),
                 List.of(A_300, A_200, B_100, quarto, FORA_DO_LOTE));
+    }
+
+    public static String configurarPainelComInelegivel(GatewayRde gateway, String recibo, String sacador) {
+        configurar(gateway, recibo, sacador, new Fotografia(REFERENCIA, REFERENCIA.plusSeconds(1), VersaoFotografia.VERSIONADA),
+                List.of(A_300, A_200, B_100, C_100, FORA_DO_LOTE, VENCIDA));
+        return VENCIDA.iud();
     }
 
     ServicoPlanejamentoFinanciamento servico() {

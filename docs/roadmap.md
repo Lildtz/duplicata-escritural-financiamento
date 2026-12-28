@@ -1213,9 +1213,19 @@ planejador. [Evidências do incremento 1](adr/0021-planejamento-inteligente-de-f
 O incremento 2 foi aprovado em Code Review. O MCP HTTPS anuncia e executa simulação
 e planejamento conforme o escopo do token, com autorização da Agenda
 e revalidação do Opt-in. As fixtures HTTPS geram os resultados estruturados
-para o painel previsto no incremento 3. A suíte local aprovou 97 testes,
+para o painel do incremento 3. A suíte local aprovou 97 testes,
 incluindo os dois fluxos verticais.
 [Contrato MCP](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-2) · [Respostas fictícias](adr/0021-planejamento-inteligente-de-financiamento.md#respostas-fictícias-para-as-evidências-visuais)
+
+O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR 0021.
+Os dois P2 foram encerrados após 173 testes focados offline com modelos simulados.
+A interpretação e a descoberta MCP compartilham o prazo de 30 segundos e a CLI
+rejeita motivos de insuficiência incompatíveis com as premissas e as evidências.
+A integração à main está pendente. A CLI aceita planejamento em
+texto ou JSON com confirmação explícita e validação da resposta estruturada.
+O relatório HTML é reproduzível com as fixtures HTTPS e as cinco capturas PNG
+mostram objetivo atingido, insuficiência, concentração excedida, indeterminação
+e consulta bloqueada. [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-3) · [Guia e imagens](evidencias/planejamento-financiamento/README.md)
 
 ## Evoluções previstas
 

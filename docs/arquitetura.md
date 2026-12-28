@@ -19,7 +19,7 @@ flowchart TB
     fin["Financiador no fluxo RDE local"] -->|"REST local · informe de Opt-in, Opt-out<br/>e solicitação e consulta da Agenda"| sig
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
     banco -->|"REST RDE local · operações individuais"| sig
-    agente["Agente de Financiamento · CLI local<br/>Sessão financeira optativa"] -->|"MCP HTTPS · simulação confirmada"| banco
+    agente["Agente de Financiamento · CLI local<br/>Sessão de simulação optativa"] -->|"MCP HTTPS · simulação e planejamento confirmados"| banco
     agente -->|"inferência financeira local"| ollama["Ollama local"]
     agente -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
     agente -->|"MCP stdio · modo regulatório independente"| regulacao["Consulta regulatória local"]
@@ -48,8 +48,8 @@ flowchart TB
     accTitle: Containers atuais do Banco DUP e da Signatária
     subgraph banco["Banco DUP"]
         dup["Financiamento API<br/>Spring Boot · JAR"]
-        cli["Agente de Financiamento<br/>CLI local · bootJAR<br/>Premissas em memória no modo financeiro"]
-        cli -->|"MCP HTTPS local · simulação após validação e confirmação"| dup
+        cli["Agente de Financiamento<br/>CLI local · bootJAR<br/>Premissas em memória na sessão de simulação"]
+        cli -->|"MCP HTTPS local · simulação e planejamento após confirmação"| dup
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
@@ -92,7 +92,7 @@ abrange o ensaio local e a entrega pós-merge.
 flowchart TB
     accTitle: Containers alvo com mensageria isolada por instituição
     subgraph banco["Banco DUP"]
-        ba["E · Banco DUP API<br/>MCP · Transporte e ferramenta de simulação integrados"]
+        ba["E · Banco DUP API<br/>MCP · Simulação e planejamento por escopo"]
         bw["C · Papel Worker"]
         br["E · Adapter RDE<br/>componente interno"]
         bp[("C · PostgreSQL próprio")]
@@ -115,7 +115,7 @@ flowchart TB
         sk -->|"consumo Kafka"| sw
     end
     subgraph ia["Agente e capacidades de IA"]
-        agente["E · Agente de Financiamento · CLI local<br/>Premissas em memória no modo financeiro"]
+        agente["E · Agente de Financiamento · CLI local<br/>Premissas em memória na sessão de simulação"]
         ollama["E · Ollama local"]
         agente -->|"inferência financeira local"| ollama
         openai["E · OpenAI"]
@@ -125,7 +125,7 @@ flowchart TB
         regulacao -->|"RAG optativo · embeddings e síntese"| ollama
         regulacao -->|"busca semântica optativa"| indice["E · Índice vetorial local"]
     end
-    agente -->|"MCP HTTPS · simulação após validação e confirmação"| ba
+    agente -->|"MCP HTTPS · simulação e planejamento após confirmação"| ba
     fontes["Documentação pública oficial"] -->|"curadoria fora da consulta"| catalogo["E · Catálogo local"]
     regulacao -->|"busca lexical offline"| catalogo
     br -->|"REST/HTTPS RDE"| sa
@@ -145,7 +145,10 @@ o caso de uso diretamente em Java.
 No incremento 2 do ADR 0021, o mesmo transporte expõe o planejamento a
 clientes MCP com escopo próprio. A descoberta filtra as ferramentas e
 cada execução valida o escopo antes de resolver o vínculo provisionado.
-[ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli)
+No incremento 3, a CLI confere os schemas locais, fixa as premissas
+confirmadas e valida a resposta estruturada. As fixtures HTTPS exportam
+o conteúdo estruturado para o relatório de negócio estático.
+[ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Sequência da CLI](agente-financiamento.md#planejamento-de-financiamento)
 
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização

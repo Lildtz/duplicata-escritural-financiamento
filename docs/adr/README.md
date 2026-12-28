@@ -26,7 +26,7 @@
 
 - [ADR 0020 — Segurança e guardrails de IA](0020-seguranca-e-guardrails-de-ia.md) — Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 aprovado em Code Review. Entrega integrada à `main` pelo [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68), com CI pós-merge aprovada e publicação das três imagens no GHCR concluída.
 
-- [ADR 0021 — Planejamento inteligente de financiamento](0021-planejamento-inteligente-de-financiamento.md) — Incrementos 1 e 2 aprovados em Code Review. CLI e painel visual planejados.
+- [ADR 0021 — Planejamento inteligente de financiamento](0021-planejamento-inteligente-de-financiamento.md) — Entrega técnica concluída. Três incrementos aprovados em Code Review, com os dois P2 do incremento 3 encerrados. Integração à main pendente.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

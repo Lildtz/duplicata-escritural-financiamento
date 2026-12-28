@@ -16,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,7 +45,7 @@ final class RetomadaContratoFixture {
         // O schema permissivo exercita a lista de campos retidos, independentemente da versão do contrato MCP.
         var ferramenta = ToolDefinition.builder().name(TOOL).description("Fixture de simulação.")
                 .inputSchema("{\"type\":\"object\",\"additionalProperties\":true}").build();
-        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(ferramenta, Map.of("type", "object")));
+        when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(ferramenta, Map.of("type", "object")));
         when(sessao.simular(any(), any())).thenReturn(CallToolResult.builder(List.of()).structuredContent(
                 Map.of("estado", "SEM_ITENS", "referenciaAgenda", "agenda-isolada", "selecionadas", List.of(),
                         "exclusoes", List.of(Map.of("iud", "00000000000000000001", "motivo", "AUSENTE_NA_FOTOGRAFIA",

@@ -8,8 +8,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 
+import br.com.duplicataescritural.financiamento.planejamento.aplicacao.ServicoPlanejamentoFinanciamento;
 import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -17,6 +21,8 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
@@ -41,6 +47,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.converter.RsaKeyConverters;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -71,6 +78,11 @@ public class ConfiguracaoMcp {
     public static final String ENDPOINT = "/mcp";
     public static final String METADADOS = "/.well-known/oauth-protected-resource" + ENDPOINT;
     static final String ESCOPO = "financiamento.simular_desconto";
+    public static final String ESCOPO_PLANEJAMENTO = "financiamento.planejar_financiamento";
+    private static final Map<String, String> AUTORIDADES_POR_FERRAMENTA = Map.of(
+            SimularDescontoDuplicatasMcp.NOME, "SCOPE_" + ESCOPO,
+            PlanejarFinanciamentoMcp.NOME, "SCOPE_" + ESCOPO_PLANEJAMENTO);
+    private static final String AUTORIDADES = ConfiguracaoMcp.class.getName() + ".autoridades";
     private static final int MAX_BYTES = 16 * 1024;
     private static final int MAX_REQUISICOES = 2;
     private static final String ATRIBUTO_CADEIA = ConfiguracaoMcp.class.getName() + ".cadeia";
@@ -116,6 +128,8 @@ public class ConfiguracaoMcp {
                         var chamador = new VinculosSimulacaoMcp.Chamador(jwt.getIssuer().toString(), jwt.getSubject());
                         var contexto = new HashMap<String, Object>();
                         contexto.put(VinculosSimulacaoMcp.CHAMADOR, chamador);
+                        contexto.put(AUTORIDADES, autenticacao.getAuthorities().stream()
+                                .map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet()));
                         try {
                             var observacao = observacoes.getCurrentObservation();
                             if (observacao != null) {
@@ -133,26 +147,44 @@ public class ConfiguracaoMcp {
 
     @Bean
     McpStatelessSyncServer servidorMcp(WebMvcStatelessServerTransport transporte, Environment ambiente,
-            ServicoSimulacaoDescontoRde simulacao) {
-        var tool = new SimularDescontoDuplicatasMcp(simulacao, new VinculosSimulacaoMcp(ambiente, emissor.toString()));
+            ServicoSimulacaoDescontoRde simulacao, ServicoPlanejamentoFinanciamento planejamento) {
+        var vinculos = new VinculosSimulacaoMcp(ambiente, emissor.toString());
+        var ferramentaSimulacao = new SimularDescontoDuplicatasMcp(simulacao, vinculos);
+        var ferramentaPlanejamento = new PlanejarFinanciamentoMcp(planejamento, vinculos);
         return McpServer.sync(transporte).serverInfo("duplicata-escritural-financiamento-api", "0.0.1")
                 // O adapter valida o schema para responder sem dados da requisição nas mensagens de erro.
                 .validateToolInputs(false)
-                .toolCall(tool.contrato(), (contexto, pedido) -> {
-                    var escopo = abrirEscopoHttp(contexto);
-                    try {
-                        return tool.executar(contexto, pedido);
-                    } finally {
-                        if (escopo != null) {
-                            try {
-                                escopo.close();
-                            } catch (RuntimeException | LinkageError falha) {
-                                // A telemetria preserva a resposta e a exceção originais.
-                            }
-                        }
-                    }
-                })
+                .addToolFilter((contexto, ferramenta) -> temEscopo(contexto, ferramenta.name()))
+                .toolCall(ferramentaSimulacao.contrato(), (contexto, pedido) ->
+                        executarComEscopo(contexto, pedido, ferramentaSimulacao::executar))
+                .toolCall(ferramentaPlanejamento.contrato(), (contexto, pedido) ->
+                        executarComEscopo(contexto, pedido, ferramentaPlanejamento::executar))
                 .build();
+    }
+
+    private static boolean temEscopo(McpTransportContext contexto, String ferramenta) {
+        var autoridade = AUTORIDADES_POR_FERRAMENTA.get(ferramenta);
+        return autoridade != null && contexto.get(AUTORIDADES) instanceof Set<?> autoridades
+                && autoridades.contains(autoridade);
+    }
+
+    private static CallToolResult executarComEscopo(McpTransportContext contexto, CallToolRequest pedido,
+            BiFunction<McpTransportContext, CallToolRequest, CallToolResult> executar) {
+        if (!temEscopo(contexto, pedido.name())) {
+            return RespostaFerramentaMcp.erro("ESCOPO_INSUFICIENTE", "Escopo insuficiente para esta ferramenta.");
+        }
+        var escopo = abrirEscopoHttp(contexto);
+        try {
+            return executar.apply(contexto, pedido);
+        } finally {
+            if (escopo != null) {
+                try {
+                    escopo.close();
+                } catch (RuntimeException | LinkageError falha) {
+                    // A telemetria preserva a resposta e a exceção originais.
+                }
+            }
+        }
     }
 
     private static Observation.Scope abrirEscopoHttp(McpTransportContext contexto) {
@@ -225,7 +257,8 @@ public class ConfiguracaoMcp {
                 .authorizeHttpRequests(acesso -> acesso
                         .requestMatchers(metadados).permitAll()
                         .requestMatchers(caminhos.matcher(HttpMethod.GET, ENDPOINT),
-                                caminhos.matcher(HttpMethod.POST, ENDPOINT)).hasAuthority("SCOPE_" + ESCOPO)
+                                caminhos.matcher(HttpMethod.POST, ENDPOINT))
+                        .hasAnyAuthority("SCOPE_" + ESCOPO, "SCOPE_" + ESCOPO_PLANEJAMENTO)
                         .anyRequest().denyAll())
                 .exceptionHandling(erros -> erros.authenticationEntryPoint(autenticar)
                         .accessDeniedHandler((requisicao, resposta, falha) -> {
@@ -236,7 +269,7 @@ public class ConfiguracaoMcp {
                         .authenticationEntryPoint(autenticar)
                         .protectedResourceMetadata(prm -> prm.protectedResourceMetadataCustomizer(documento -> documento
                                 .resource(recurso.toString()).authorizationServer(emissor.toString())
-                                .scope(ESCOPO).bearerMethod("header")))
+                                .scope(ESCOPO).scope(ESCOPO_PLANEJAMENTO).bearerMethod("header")))
                         .jwt(jwt -> jwt.decoder(decoder)))
                 .build();
     }

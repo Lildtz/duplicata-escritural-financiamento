@@ -1206,11 +1206,16 @@ O incremento 1 do ADR 0021 foi aprovado em Code Review. O caso de uso interno do
 busca uma composição para atingir um valor líquido estimado, respeitando o
 teto de concentração nominal por Sacado e o vencimento máximo individual
 quando informados. A busca usa até dez IUDs informados de uma fotografia
-autorizada. As fixtures fictícias preparam os cenários do painel de negócio.
-O MCP está planejado para o incremento 2, seguido pela CLI e pelas evidências
-visuais no incremento 3. O build local passou com 716 testes. Após o ajuste
+autorizada. O build local do incremento 1 passou com 716 testes. Após o ajuste
 final das fixtures, a rodada focada passou com 124 testes, incluindo 14 do
 planejador. [Evidências do incremento 1](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-1)
+
+O incremento 2 foi aprovado em Code Review. O MCP HTTPS anuncia e executa simulação
+e planejamento conforme o escopo do token, com autorização da Agenda
+e revalidação do Opt-in. As fixtures HTTPS geram os resultados estruturados
+para o painel previsto no incremento 3. A suíte local aprovou 97 testes,
+incluindo os dois fluxos verticais.
+[Contrato MCP](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-2) · [Respostas fictícias](adr/0021-planejamento-inteligente-de-financiamento.md#respostas-fictícias-para-as-evidências-visuais)
 
 ## Evoluções previstas
 

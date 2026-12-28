@@ -142,6 +142,11 @@ durável. O transporte MCP stateless e a cadeia de segurança dedicada do
 mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
+No incremento 2 do ADR 0021, o mesmo transporte expõe o planejamento a
+clientes MCP com escopo próprio. A descoberta filtra as ferramentas e
+cada execução valida o escopo antes de resolver o vínculo provisionado.
+[ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli)
+
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
 independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente

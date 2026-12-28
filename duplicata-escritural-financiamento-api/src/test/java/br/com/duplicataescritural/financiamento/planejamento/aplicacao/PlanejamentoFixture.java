@@ -22,7 +22,7 @@ import static br.com.duplicataescritural.financiamento.simulacao.dominio.Calculo
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-final class PlanejamentoFixture {
+public final class PlanejamentoFixture {
     static final Recibo RECIBO = new Recibo("processamento");
     static final String AGENDA = "agenda";
     static final String CARTEIRA = "carteira";
@@ -54,25 +54,40 @@ final class PlanejamentoFixture {
 
     PlanejamentoFixture(Instant referencia, Duplicata... itens) {
         fotografia = new Fotografia(referencia, referencia.plusSeconds(1), VersaoFotografia.VERSIONADA);
-        var duplicatas = List.of(itens);
+        configurar(gateway, RECIBO.idProcessamento(), SACADOR, fotografia, List.of(itens));
+    }
+
+    private static void configurar(GatewayRde gateway, String recibo, String sacador, Fotografia fotografia,
+            List<Duplicata> duplicatas) {
         var total = duplicatas.stream().map(Duplicata::valorFace).reduce(BigDecimal.ZERO, BigDecimal::add);
         var sacados = duplicatas.stream().map(Duplicata::cnpjSacado).distinct().toList();
-        var carteira = new Carteira(CARTEIRA, SACADOR, itens.length, sacados);
+        var carteira = new Carteira(CARTEIRA, sacador, duplicatas.size(), sacados);
         when(gateway.listarAgendas(PRIMEIRA)).thenReturn(pagina(
-                List.of(new Agenda(AGENDA, RECIBO.idProcessamento(), "Agenda fictícia", EstadoAgenda.DISPONIVEL, referencia))));
+                List.of(new Agenda(AGENDA, recibo, "Agenda fictícia", EstadoAgenda.DISPONIVEL, fotografia.referenciaEm())), fotografia));
         when(gateway.consultarAgenda(AGENDA, PRIMEIRA))
-                .thenReturn(new DetalheAgenda(AGENDA, RECIBO.idProcessamento(), "Agenda fictícia", pagina(List.of(carteira))));
+                .thenReturn(new DetalheAgenda(AGENDA, recibo, "Agenda fictícia", pagina(List.of(carteira), fotografia)));
         when(gateway.consultarCarteira(AGENDA, CARTEIRA)).thenReturn(new ResumoCarteira(
-                AGENDA, CARTEIRA, SACADOR, itens.length, itens.length, total, DESCONHECIDAS, fotografia));
-        for (var item : itens) responderPorIud(item.iud(), List.of(item));
+                AGENDA, CARTEIRA, sacador, duplicatas.size(), duplicatas.size(), total, DESCONHECIDAS, fotografia));
+        for (var item : duplicatas) {
+            when(gateway.consultarDuplicata(AGENDA, CARTEIRA, item.iud(), null, PRIMEIRA))
+                    .thenReturn(new BuscaDuplicata(pagina(List.of(item), fotografia), fotografia));
+        }
     }
 
     static PlanejamentoFixture painel(Duplicata quartoItem) {
         return new PlanejamentoFixture(A_300, A_200, B_100, quartoItem, FORA_DO_LOTE);
     }
 
-    static List<String> iudsPainel() {
+    public static List<String> iudsPainel() {
         return List.of(A_300.iud(), A_200.iud(), B_100.iud(), C_100.iud());
+    }
+
+    public static void configurarPainel(GatewayRde gateway, String recibo, String sacador, boolean saldoDesconhecido) {
+        var quarto = saldoDesconhecido
+                ? new Duplicata(C_100.iud(), C_100.cnpjSacado(), C_100.valorFace(), C_100.unidade(), DESCONHECIDAS)
+                : C_100;
+        configurar(gateway, recibo, sacador, new Fotografia(REFERENCIA, REFERENCIA.plusSeconds(1), VersaoFotografia.VERSIONADA),
+                List.of(A_300, A_200, B_100, quarto, FORA_DO_LOTE));
     }
 
     ServicoPlanejamentoFinanciamento servico() {
@@ -85,10 +100,10 @@ final class PlanejamentoFixture {
 
     void responderPorIud(String iud, List<Duplicata> itens) {
         when(gateway.consultarDuplicata(AGENDA, CARTEIRA, iud, null, PRIMEIRA))
-                .thenReturn(new BuscaDuplicata(pagina(itens), fotografia));
+                .thenReturn(new BuscaDuplicata(pagina(itens, fotografia), fotografia));
     }
 
-    private <T> Pagina<T> pagina(List<T> itens) {
+    private static <T> Pagina<T> pagina(List<T> itens, Fotografia fotografia) {
         return new Pagina<>(itens, PRIMEIRA, itens.size(), itens.isEmpty() ? 0 : 1, fotografia.consultadaEm());
     }
 

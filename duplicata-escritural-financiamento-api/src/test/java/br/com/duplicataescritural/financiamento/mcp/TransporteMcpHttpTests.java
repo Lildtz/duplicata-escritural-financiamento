@@ -76,8 +76,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ENDPOINT;
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ESCOPO;
+import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.ESCOPO_PLANEJAMENTO;
 import static br.com.duplicataescritural.financiamento.mcp.ConfiguracaoMcp.METADADOS;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.*;
+import static br.com.duplicataescritural.financiamento.planejamento.aplicacao.PlanejamentoFixture.configurarPainel;
+import static br.com.duplicataescritural.financiamento.planejamento.aplicacao.PlanejamentoFixture.iudsPainel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -664,6 +667,8 @@ class TransporteMcpHttpTests {
         assertThat(documento.path("resource").asString()).isEqualTo(recurso);
         assertThat(documento.path("authorization_servers").path(0).asString()).isEqualTo(EMISSOR);
         assertThat(documento.path("scopes_supported").path(0).asString()).isEqualTo(ESCOPO);
+        assertThat(documento.path("scopes_supported")).extracting(JsonNode::asString)
+                .containsExactlyInAnyOrder(ESCOPO, ESCOPO_PLANEJAMENTO);
         assertThat(documento.path("bearer_methods_supported").path(0).asString()).isEqualTo("header");
 
         var resposta = enviar(bearer(post(ENDPOINT, INICIALIZAR)).header("Origin", origem));
@@ -717,6 +722,189 @@ class TransporteMcpHttpTests {
         }
         assertThat(enviar(chamada(argumentos).header("X-Subject", SUJEITO)).statusCode()).isEqualTo(401);
         verifyNoInteractions(rde);
+    }
+
+    @Test
+    void filtraDescobertaEProtegeChamadasDiretasComEscoposIndependentes() throws Exception {
+        var futuro = Instant.now().plusSeconds(600);
+        var planejamento = assinar(EMISSOR, recurso, futuro, ESCOPO_PLANEJAMENTO);
+        var ambos = assinar(EMISSOR, recurso, futuro, ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var nenhum = assinar(EMISSOR, recurso, futuro, "outro");
+        assertThat(listarFerramentas(token)).extracting(tool -> tool.path("name").asString())
+                .containsExactly(SimularDescontoDuplicatasMcp.NOME);
+        assertThat(listarFerramentas(planejamento)).extracting(tool -> tool.path("name").asString())
+                .containsExactly(PlanejarFinanciamentoMcp.NOME);
+        assertThat(listarFerramentas(ambos)).extracting(tool -> tool.path("name").asString())
+                .containsExactlyInAnyOrder(SimularDescontoDuplicatasMcp.NOME, PlanejarFinanciamentoMcp.NOME);
+        String listar = mensagemMcp("tools/list", json.createObjectNode());
+        assertThat(enviar(post(ENDPOINT, listar).header("Authorization", "Bearer " + nenhum)).statusCode()).isEqualTo(403);
+        assertThat(enviar(chamadaPlanejamento(argumentosPlanejamento("380.00", "60"))
+                .header("Authorization", "Bearer " + nenhum)).statusCode()).isEqualTo(403);
+        assertThat(enviar(chamada(argumentos("agenda-fixture"))
+                .header("Authorization", "Bearer " + nenhum)).statusCode()).isEqualTo(403);
+        assertThat(codigo(resultadoMcp(bearer(chamadaPlanejamento(argumentosPlanejamento("380.00", "60"))))))
+                .isEqualTo("ESCOPO_INSUFICIENTE");
+        assertThat(codigo(resultadoMcp(chamada(argumentos("agenda-fixture"))
+                .header("Authorization", "Bearer " + planejamento)))).isEqualTo("ESCOPO_INSUFICIENTE");
+        var desconhecida = post(ENDPOINT, mensagemMcp("tools/call", json.createObjectNode().put("name", "desconhecida")
+                .set("arguments", argumentosPlanejamento("380.00", "60")))).header("Authorization", "Bearer " + ambos);
+        assertThat(json.readTree(enviar(desconhecida).body()).has("error")).isTrue();
+        verifyNoInteractions(rde);
+
+        fotografiaAutorizada();
+        assertThat(resultadoMcp(chamada(argumentos("agenda-fixture")).header("Authorization", "Bearer " + ambos))
+                .path("structuredContent").path("estado").asString()).isEqualTo("CALCULADA");
+        var pedido = argumentosPlanejamento("380.00", "100");
+        pedido.putArray("iuds").add(IUD);
+        pedido.remove("prazoMaximoDiasCorridos");
+        assertThat(resultadoMcp(chamadaPlanejamento(pedido).header("Authorization", "Bearer " + ambos))
+                .path("structuredContent").path("estado").asString()).isEqualTo("ATENDIDO");
+    }
+
+    @Test
+    void planejamentoRecusaTokenExpiradoEVinculoInvalidoAntesDoRde() throws Exception {
+        var argumentos = argumentosPlanejamento("380.00", "60");
+        var expirado = assinar(EMISSOR, recurso, Instant.now().minusSeconds(300), ESCOPO_PLANEJAMENTO);
+        assertThat(enviar(chamadaPlanejamento(argumentos).header("Authorization", "Bearer " + expirado)).statusCode())
+                .isEqualTo(401);
+        var semVinculo = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO, "sacador-fixture");
+        var negada = resultadoMcp(chamadaPlanejamento(argumentos).header("Authorization", "Bearer " + semVinculo)
+                .header("X-Subject", SUJEITO).header("X-CNPJ-Sacador", CNPJ_SACADOR));
+        assertThat(codigo(negada)).isEqualTo("AGENDA_INACESSIVEL");
+        for (var referencia : List.of("agenda-alheia", "agenda-inexistente")) {
+            var resposta = resultadoMcp(comEscopoPlanejamento(chamadaPlanejamento(argumentos.put("referenciaAgenda", referencia))));
+            assertThat(resposta).isEqualTo(negada);
+        }
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void planejamentoRejeitaParametrosInvalidosSemLeituraRde() throws Exception {
+        for (var argumentos : List.of(
+                argumentosPlanejamento("0", "60"), argumentosPlanejamento("380.001", "60"), argumentosPlanejamento("380", "101"),
+                argumentosPlanejamento("380", "60").putNull("tarifa"),
+                argumentosPlanejamento("380", "60").put("enquadramentoIof", "DESCONHECIDO"),
+                argumentosPlanejamento("380", "60").put("cnpjSacador", CNPJ_SACADOR),
+                argumentosPlanejamento("380", "60").put("prazoMaximoDiasCorridos", 2.5))) {
+            assertThat(codigo(resultadoMcp(comEscopoPlanejamento(chamadaPlanejamento(argumentos)))))
+                    .isEqualTo("PARAMETROS_INVALIDOS");
+        }
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void evidenciaPlanejamentoParaPainel(@TempDir Path destino) throws Exception {
+        var credencial = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
+        var ferramenta = listarFerramentas(credencial).get(0);
+        assertThat(ferramenta.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+
+        var argumentos = argumentosPlanejamento("380.00", "60");
+        var atendido = dadosPlanejamento(credencial, argumentos, ferramenta, false);
+        assertThat(atendido.path("estado").asString()).isEqualTo("ATENDIDO");
+        assertThat(atendido.path("composicao").path("valorLiquidoEstimado").asString()).isEqualTo("387.50");
+        assertThat(atendido.path("composicao").path("concentracaoPorSacado"))
+                .extracting(grupo -> grupo.path("participacaoPercentual").asString()).containsExactly("50.00", "25.00", "25.00");
+        assertThat(atendido.path("composicao").path("duplicatas")).hasSize(3);
+        assertThat(atendido.path("recorte").path("quantidadeNaCarteira").asInt()).isEqualTo(5);
+        verificarLeiturasDoPainel(iudsPainel());
+
+        var insuficiente = dadosPlanejamento(credencial, argumentosPlanejamento("800.00", "60"), ferramenta, false);
+        assertThat(insuficiente.path("estado").asString()).isEqualTo("INSUFICIENTE_NO_RECORTE");
+        assertThat(insuficiente.path("diagnostico").path("melhorComposicao").path("valorLiquidoEstimado").asString()).isEqualTo("486.87");
+        assertThat(insuficiente.path("diagnostico").path("faltaParaAlvo").asString()).isEqualTo("313.13");
+
+        var concentracao = dadosPlanejamento(credencial, argumentosPlanejamento("380.00", "40"), ferramenta, false);
+        assertThat(concentracao.path("motivo").asString()).isEqualTo("CONCENTRACAO_EXCEDIDA");
+        assertThat(concentracao.has("diagnostico")).isFalse();
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, true);
+        var indeterminado = dadosPlanejamento(credencial, argumentos, ferramenta, false);
+        assertThat(indeterminado.path("estado").asString()).isEqualTo("INDETERMINADO");
+        assertThat(indeterminado.has("composicao")).isFalse();
+        assertThat(indeterminado.path("exclusoes").get(0).path("detalhes"))
+                .extracting(JsonNode::asString).contains("SALDO_REMANESCENTE_DESCONHECIDO");
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+        when(rde.consultarDuplicata("agenda", "carteira", OUTRO_IUD, null, PRIMEIRA_PAGINA))
+                .thenThrow(new FalhaRegistradora(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
+        var bloqueado = dadosPlanejamento(credencial, argumentos, ferramenta, true);
+        assertThat(bloqueado.path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+        assertThat(bloqueado.propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+        verificarLeiturasDoPainel(iudsPainel().subList(0, 2));
+        var diretorio = System.getenv("PLANEJAMENTO_EVIDENCIAS_DIR");
+        var saida = diretorio == null ? destino : Files.createDirectories(Path.of(diretorio));
+        var cenarios = Map.of("atendido", atendido, "insuficiente", insuficiente, "concentracao-excedida", concentracao,
+                "indeterminado", indeterminado, "consulta-bloqueada", bloqueado);
+        for (var cenario : cenarios.entrySet()) {
+            Files.writeString(saida.resolve("planejamento-" + cenario.getKey() + ".json"),
+                    json.writerWithDefaultPrettyPrinter().writeValueAsString(cenario.getValue()));
+        }
+    }
+
+    @Test
+    void planejamentoPreservaIndisponibilidadeERejeitaFotografiaDivergente() throws Exception {
+        var pedido = argumentosPlanejamento("380.00", "60");
+        when(rde.listarAgendas(PRIMEIRA_PAGINA)).thenReturn(pagina(
+                List.of(new Agenda("agenda", RECIBO, "Fixture", EstadoAgenda.EM_PROCESSAMENTO, REFERENCIA))));
+        assertThat(codigo(resultadoMcp(comEscopoPlanejamento(chamadaPlanejamento(pedido))))).isEqualTo("NAO_DISPONIVEL");
+        verify(rde).listarAgendas(PRIMEIRA_PAGINA);
+        verifyNoMoreInteractions(rde);
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+        when(rde.consultarDuplicata("agenda", "carteira", OUTRO_IUD, null, PRIMEIRA_PAGINA)).thenReturn(
+                new BuscaDuplicata(pagina(List.of()), new Fotografia(REFERENCIA, REFERENCIA, VersaoFotografia.VERSIONADA)));
+        var divergente = resultadoMcp(comEscopoPlanejamento(chamadaPlanejamento(pedido)));
+        assertThat(codigo(divergente)).isEqualTo("RESPOSTA_INCOMPATIVEL");
+        assertThat(divergente.path("structuredContent").propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+        verificarLeiturasDoPainel(iudsPainel().subList(0, 2));
+    }
+
+    private void verificarLeiturasDoPainel(List<String> iuds) {
+        var ordem = inOrder(rde);
+        ordem.verify(rde).listarAgendas(PRIMEIRA_PAGINA);
+        ordem.verify(rde).consultarAgenda("agenda", PRIMEIRA_PAGINA);
+        ordem.verify(rde).consultarCarteira("agenda", "carteira");
+        for (var iud : iuds) ordem.verify(rde).consultarDuplicata("agenda", "carteira", iud, null, PRIMEIRA_PAGINA);
+        verifyNoMoreInteractions(rde);
+    }
+
+    private JsonNode dadosPlanejamento(String credencial, ObjectNode entrada, JsonNode ferramenta, boolean erro) throws Exception {
+        var resposta = resultadoMcp(chamadaPlanejamento(entrada).header("Authorization", "Bearer " + credencial));
+        assertThat(resposta.path("isError").asBoolean()).isEqualTo(erro);
+        var dados = resposta.path("structuredContent");
+        assertThat(json.readTree(resposta.path("content").get(0).path("text").asString())).isEqualTo(dados);
+        var schema = McpJsonDefaults.getMapper().readValue(ferramenta.path("outputSchema").toString(),
+                new TypeRef<Map<String, Object>>() { });
+        var validacao = McpJsonDefaults.getSchemaValidator().validate(schema, dados);
+        assertThat(validacao.valid()).as("Schema de saída: %s", validacao.errorMessage()).isTrue();
+        return dados;
+    }
+
+    private JsonNode listarFerramentas(String credencial) throws Exception {
+        return resultadoMcp(post(ENDPOINT, mensagemMcp("tools/list", json.createObjectNode()))
+                .header("Authorization", "Bearer " + credencial)).path("tools");
+    }
+
+    private HttpRequest.Builder comEscopoPlanejamento(HttpRequest.Builder pedido) throws JOSEException {
+        return pedido.header("Authorization", "Bearer " + assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO));
+    }
+
+    private ObjectNode argumentosPlanejamento(String alvo, String teto) {
+        var pedido = json.createObjectNode().put("referenciaAgenda", "agenda-fixture").put("valorAlvoLiquido", alvo)
+                .put("taxaDescontoMensal", "0").put("enquadramentoIof", "REGIME_GERAL_PJ").put("tarifa", "10.00")
+                .put("concentracaoNominalMaximaPorSacado", teto).put("prazoMaximoDiasCorridos", 30);
+        var iuds = pedido.putArray("iuds");
+        iudsPainel().forEach(iuds::add);
+        return pedido;
+    }
+
+    private HttpRequest.Builder chamadaPlanejamento(ObjectNode argumentos) {
+        return post(ENDPOINT, mensagemMcp("tools/call", json.createObjectNode()
+                .put("name", PlanejarFinanciamentoMcp.NOME).set("arguments", argumentos)));
     }
 
     @Test

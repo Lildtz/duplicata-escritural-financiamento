@@ -43,7 +43,9 @@ O Banco DUP possui [elegibilidade experimental](docs/elegibilidade-duplicatas.md
 
 ### Planejamento de financiamento
 
-O Banco DUP busca uma composição que atinja o líquido solicitado, considerando desconto, IOF e tarifa. O operador informa até dez IUDs de uma fotografia autorizada e pode limitar a concentração nominal por Sacado e o vencimento por Duplicata.
+Integrado à `main` pelo PR #70, o planejamento compara em Java combinações de até dez Duplicatas identificadas pelo usuário em uma única fotografia autorizada. Estima o líquido após desconto, IOF e tarifa e aplica os limites informados de concentração nominal por Sacado e vencimento individual. O resultado é uma simulação histórica para apoiar a análise financeira. [ADR 0021](docs/adr/0021-planejamento-inteligente-de-financiamento.md)
+
+**Objetivo financeiro atingido no exemplo fictício.** Líquido estimado de **R$ 387,50** para uma meta de **R$ 380,00**, com excedente de **R$ 7,50**.
 
 ![Objetivo atingido na fotografia fictícia de 10/06/2026, com líquido de R$ 387,50 para uma meta de R$ 380,00](docs/evidencias/planejamento-financiamento/atendido.png)
 
@@ -86,7 +88,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Avaliações de IA.** O PR #64 integrou o ADR 0018 com avaliações determinísticas do agente e do RAG regulatório. A CI usa modelos simulados. Os ensaios reais com OpenAI e MCP HTTPS verificaram simulação confirmada, retomada e equivalência com o pedido completo. Um ensaio focado confirmou a abstenção após ajuste do prompt. OpenAI exige autorização, dados fictícios e limites prévios de chamadas, tokens e custo. O roteiro financeiro com Ollama e o aceite da busca semântica e da síntese regulatória seguem pendentes. [Resultados e política de custo](docs/adr/0018-ai-evals-reproduziveis.md)
 
-**Publicação no GHCR.** A CI pós-merge do ADR 0020 passou e as três imagens da plataforma foram publicadas com sucesso. [Registro de publicação](docs/continuous-delivery.md#publicação-no-merge-do-adr-0020)
+**Publicação no GHCR.** A CI pós-merge do ADR 0021 passou e as três imagens da plataforma foram publicadas. [Registro de publicação](docs/continuous-delivery.md#publicação-no-merge-do-adr-0021)
 
 **Histórico da recuperação no GHCR.** A publicação das três imagens foi concluída no merge do ADR 0019. Nesta revisão, a API do Banco DUP e o Worker da Signatária voltaram a ser publicados, após a publicação parcial do ADR 0018. A causa das falhas anteriores permanece indeterminada. [Histórico da publicação](docs/continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 

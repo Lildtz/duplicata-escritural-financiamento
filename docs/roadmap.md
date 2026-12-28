@@ -68,6 +68,7 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | Agente de Financiamento | Integrado pelo PR #54, com CI pós-merge aprovada. Aceite operacional com LLM real pendente por limitação de RAM. [Entrega e publicação](#agente-de-financiamento) |
 | Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite parcial do ensaio OpenAI. Aceite operacional completo pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
 | Manutenção | Recuperação da publicação no GHCR | Correção da F01 integrada no PR #58. Aceite operacional concluído com as três imagens publicadas. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
+| Após 5.4 | Planejamento inteligente de financiamento | Integrado pelo PR #70 em `f32fa71`. CI pós-merge aprovada e três imagens publicadas no GHCR. Ensaios com modelos reais pendentes. [Entrega e evidências](#planejamento-inteligente-de-financiamento) |
 
 ---
 
@@ -1221,11 +1222,15 @@ O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR 0
 Os dois P2 foram encerrados após 173 testes focados offline com modelos simulados.
 A interpretação e a descoberta MCP compartilham o prazo de 30 segundos e a CLI
 rejeita motivos de insuficiência incompatíveis com as premissas e as evidências.
-A integração à main está pendente. A CLI aceita planejamento em
+A CLI aceita planejamento em
 texto ou JSON com confirmação explícita e validação da resposta estruturada.
 O relatório HTML é reproduzível com as fixtures HTTPS e as cinco capturas PNG
 mostram objetivo atingido, insuficiência, concentração excedida, indeterminação
 e consulta bloqueada. [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-3) · [Guia e imagens](evidencias/planejamento-financiamento/README.md)
+
+**Integração e publicação.** O [PR #70](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/70) integrou os três incrementos à `main` no merge `f32fa71c0ea2df4b6cbb7fc61e1548ee6a47a0d1`. A CI pós-merge passou e as três imagens foram publicadas no GHCR. O deployment remoto permanece postergado. Os ensaios de planejamento com modelos reais seguem pendentes. [Aceite técnico e pendências](adr/0021-planejamento-inteligente-de-financiamento.md#integração-e-publicação) · [Publicação](continuous-delivery.md#publicação-no-merge-do-adr-0021)
+
+**Wiki.** Proposta preparada para **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**, com as cinco capturas versionadas no merge do PR #70. A publicação aguarda autorização própria.
 
 ## Evoluções previstas
 

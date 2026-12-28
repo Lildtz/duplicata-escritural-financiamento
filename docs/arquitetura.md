@@ -47,7 +47,7 @@ e acessam o mesmo primário PostgreSQL. Os agendadores ficam no Worker.
 flowchart TB
     accTitle: Containers atuais do Banco DUP e da Signatária
     subgraph banco["Banco DUP"]
-        dup["Financiamento API<br/>Spring Boot · JAR"]
+        dup["Financiamento API<br/>Spring Boot · JAR<br/>Simulação e planejamento em Java"]
         cli["Agente de Financiamento<br/>CLI local · bootJAR<br/>Premissas em memória na sessão de simulação"]
         cli -->|"MCP HTTPS local · simulação e planejamento após confirmação"| dup
     end
@@ -142,10 +142,10 @@ durável. O transporte MCP stateless e a cadeia de segurança dedicada do
 mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
-No incremento 2 do ADR 0021, o mesmo transporte expõe o planejamento a
-clientes MCP com escopo próprio. A descoberta filtra as ferramentas e
+O ADR 0021, integrado à `main` pelo PR #70, usa o mesmo transporte para
+expor o planejamento a clientes MCP com escopo próprio. A descoberta filtra as ferramentas e
 cada execução valida o escopo antes de resolver o vínculo provisionado.
-No incremento 3, a CLI confere os schemas locais, fixa as premissas
+A CLI confere os schemas locais, fixa as premissas
 confirmadas e valida a resposta estruturada. As fixtures HTTPS exportam
 o conteúdo estruturado para o relatório de negócio estático.
 [ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Sequência da CLI](agente-financiamento.md#planejamento-de-financiamento)

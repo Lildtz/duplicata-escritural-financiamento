@@ -1,10 +1,10 @@
 # ADR 0021 — Planejamento inteligente de financiamento
 
-**Status** — Entrega técnica concluída. Os três incrementos foram aprovados em Code Review e os dois P2 do incremento 3 foram encerrados. Integração à `main` pendente.
+**Status** — Integrado à `main` pelo PR #70. Os três incrementos foram aprovados em Code Review e os dois P2 do incremento 3 foram encerrados. CI pós-merge e publicação no GHCR concluídas. Ensaios do planejador com modelos reais pendentes.
 
 ## Contexto e decisão
 
-O operador informa quanto precisa receber e quais condições a carteira deve atender. O Banco DUP compõe uma operação simulada a partir de uma única fotografia autorizada de Agenda e de 1 a 10 IUDs explícitos. A meta é o líquido estimado mínimo em BRL após desconto, IOF e tarifa. As restrições opcionais são concentração nominal máxima por Sacado e vencimento máximo individual em dias corridos.
+O usuário informa quanto precisa receber e quais condições a carteira deve atender. O Banco DUP compõe uma operação simulada a partir de uma única fotografia autorizada de Agenda e de 1 a 10 IUDs explícitos. A meta é o líquido estimado mínimo em BRL após desconto, IOF e tarifa. As restrições opcionais são concentração nominal máxima por Sacado e vencimento máximo individual em dias corridos.
 
 O planejamento é síncrono e transitório no Banco DUP. A Signatária mantém a autoridade sobre a fotografia e revalida o Opt-in original ativo e vigente em cada leitura protegida. O Banco DUP usa o recorte já autorizado, via jornada RDE, com os CNPJs completos e a data comercial da fotografia em `America/Sao_Paulo`. Os resultados têm finalidade de simulação histórica. Disponibilidade jurídica atual, exposição contratada, precificação, limites de crédito e contratação exigem decisões e evidências próprias. A enumeração integral da Carteira depende de contrato que comprove cobertura. [ADR 0008](0008-imutabilidade-da-fotografia-financeira-da-agenda.md) · [ADR 0009](0009-contrato-rde-local-e-limites-de-interoperabilidade.md) · [Roadmap](../roadmap.md#evoluções-previstas)
 
@@ -110,8 +110,13 @@ A interpretação e a descoberta MCP compartilham o orçamento de 30 segundos. A
 
 A regressão final aprovou 173 testes focados offline com modelos simulados. As cinco respostas HTTPS mantiveram o mesmo conteúdo estruturado e as capturas foram reutilizadas. O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR.
 
-## Painel visual de negócio
+## Integração e publicação
 
+O [PR #70](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/70) integrou os três incrementos à `main` no merge `f32fa71c0ea2df4b6cbb7fc61e1548ee6a47a0d1`. O check **Build e testes** passou na CI pós-merge e a publicação das três imagens no GHCR foi concluída para a mesma revisão. O deployment remoto permanece postergado. [Registro de Continuous Delivery](../continuous-delivery.md#publicação-no-merge-do-adr-0021)
+
+O aceite técnico do planejador usa modelos simulados. Os ensaios com modelos reais para planejamento permanecem pendentes. O roteiro financeiro com Ollama, o limite da janela e a validação regulatória com modelos reais seguem como pendências próprias do ADR 0018. Ensaios futuros priorizam Ollama local. O uso de OpenAI exige autorização explícita, dados fictícios e orçamento prévio de chamadas, tokens e custo. [Aceite operacional e política de custo](0018-ai-evals-reproduziveis.md#aceite-operacional)
+
+## Painel visual de negócio
 
 O gerador local renderiza um **relatório HTML estático** a partir das respostas estruturadas retornadas pelas fixtures fictícias. Os valores esperados ficam nas asserções. Indicadores, gráficos e tabelas usam os resultados retornados. A reprodução exige a aprovação da fixture antes da renderização.
 
@@ -121,4 +126,4 @@ As capturas distinguem objetivo atingido, valor insuficiente entre as Duplicatas
 
 `PlanejamentoFixture` prepara a fotografia fictícia com quatro IUDs solicitados e um IUD adicional fora do lote. O sucesso inclui ainda um quinto IUD solicitado para evidenciar a exclusão por vencimento. Esse cenário verifica R$ 387,50 de líquido para uma meta de R$ 380,00, com participações de 50%, 25% e 25%. A insuficiência verifica R$ 486,87 admissíveis para uma meta de R$ 800,00, com diferença de R$ 313,13. O teto de 40%, a evidência desconhecida e a falha de leitura após o primeiro IUD completam os cenários.
 
-Os PNGs e o guia de reprodução estão em `docs/evidencias/planejamento-financiamento/`. O README usa a captura do objetivo atingido com legenda de cobertura. As páginas **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** da Wiki aguardam atualização após a integração e a autorização de publicação. O Grafana segue como evidência operacional agregada. [Capturas e reprodução](../evidencias/planejamento-financiamento/README.md) · [Replay dos guardrails](../evidencias/guardrails/consolidacao.md)
+Os PNGs e o guia de reprodução estão em `docs/evidencias/planejamento-financiamento/`. O README usa a captura do objetivo atingido com legenda de cobertura. A proposta de atualização da Wiki inclui as cinco capturas em **Capacidades e contratos** e referências nas páginas **Arquitetura** e **Estado e roadmap**. A publicação aguarda autorização própria. O Grafana segue como evidência operacional agregada. [Capturas e reprodução](../evidencias/planejamento-financiamento/README.md) · [Replay dos guardrails](../evidencias/guardrails/consolidacao.md)

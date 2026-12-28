@@ -37,7 +37,7 @@ A descoberta usa apenas o Bearer MCP. A configuração desabilita os logs do SDK
 
 ## Planejamento de financiamento
 
-Use `java -jar JAR_DO_AGENTE --planejar` para um pedido independente. O token para a audiência MCP precisa do escopo `financiamento.planejar_financiamento`. O token com ambos os escopos pode ser usado nos dois modos. Cada execução verifica todos os schemas do catálogo localmente e seleciona a ferramenta pelo nome.
+O modo de planejamento está integrado à `main` pelo PR #70. Use `java -jar JAR_DO_AGENTE --planejar` para um pedido independente. O token para a audiência MCP precisa do escopo `financiamento.planejar_financiamento`. O token com ambos os escopos pode ser usado nos dois modos. Cada execução verifica todos os schemas do catálogo localmente e seleciona a ferramenta pelo nome.
 
 Informe a referência provisionada da Agenda, 1 a 10 IUDs, o objetivo líquido mínimo em BRL, a taxa mensal, o regime de IOF e a tarifa, inclusive zero. Os limites opcionais são concentração nominal por Sacado em percentual e vencimento máximo individual em dias corridos. Para uma solicitação de prazo médio, esclareça o requisito antes de confirmar.
 
@@ -53,27 +53,35 @@ O JSON em uma linha passa direto à validação local e dispensa configuração 
 
 O texto passa pelo provedor escolhido e propõe uma única chamada. A abstenção encerra o turno com orientação sobre as premissas a completar, antes da descoberta MCP. Antes de digitar `SIM`, confira o objetivo, os IUDs e os custos e limites exibidos. A CLI valida o schema e a relação entre resposta, premissas e recorte antes de imprimir JSON em stdout. O planejamento é transitório. `:retomar` pertence à sessão de simulação.
 
-O fluxo mantém os tempos e os guardrails da simulação. Texto com envio externo exige `ENVIAR` e orçamento de inferência conforme o ADR 0020. As evidências do incremento usam modelos simulados. [Contrato e estados](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Relatório e reprodução](evidencias/planejamento-financiamento/README.md)
+O fluxo mantém os tempos e os guardrails da simulação. Texto com envio externo exige `ENVIAR` e orçamento de inferência conforme o ADR 0020. As evidências usam modelos simulados. Os ensaios de planejamento com modelos reais seguem pendentes. [Contrato e estados](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Relatório e reprodução](evidencias/planejamento-financiamento/README.md)
 
 ```mermaid
 sequenceDiagram
-    actor Operador
+    actor Usuario as Usuário
     participant CLI
     participant Modelo
     participant DUP as Banco DUP
-    Operador->>CLI: Pedido com --planejar
+    participant SIG as Signatária simulada
+    Usuario->>CLI: Pedido com --planejar
     opt Pedido em texto
         CLI->>Modelo: Interpretar com schema local
         Modelo-->>CLI: Proposta única ou abstenção
     end
     CLI->>CLI: Validar argumentos e fixar premissas
     CLI->>DUP: Descobrir e conferir catálogo MCP HTTPS
-    CLI-->>Operador: Exibir premissas propostas
-    Operador->>CLI: SIM
+    CLI-->>Usuario: Exibir premissas propostas
+    Usuario->>CLI: SIM
     CLI->>DUP: Chamar planejar_financiamento
-    DUP-->>CLI: Resposta estruturada
+    DUP->>DUP: Validar escopo e vínculo provisionado
+    DUP->>SIG: Consultar fotografia pelos IUDs via RDE
+    SIG->>SIG: Revalidar Opt-in em cada leitura protegida
+    SIG-->>DUP: Dados da fotografia ou falha da leitura
+    opt Recorte autorizado e leitura concluída
+        DUP->>DUP: Avaliar composições em Java
+    end
+    DUP-->>CLI: Resultado estruturado ou falha sanitizada
     CLI->>CLI: Conferir recorte, premissas e consistência
-    CLI-->>Operador: Exibir resultado validado
+    CLI-->>Usuario: Exibir resultado validado
 ```
 
 ## Sessão financeira interativa

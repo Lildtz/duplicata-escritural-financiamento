@@ -1,6 +1,6 @@
 # Evidências de planejamento de financiamento
 
-Incremento 3 do ADR 0021 sobre a base `f39e3581333209d57c832b28f734ec6ce197d046` aprovado em Code Review. A fotografia fictícia tem referência em **10/06/2026**, data comercial em São Paulo derivada de `2026-06-11T02:59:59Z`. O cenário bloqueado usa uma recusa na leitura RDE simulada. A regressão vertical do incremento 2 cobre separadamente o Opt-out efetivo na Signatária. [ADR 0021](../../adr/0021-planejamento-inteligente-de-financiamento.md)
+As cinco capturas do incremento 3 foram geradas com dados fictícios e modelos simulados e integradas à `main` pelo PR #70 no merge `f32fa71c0ea2df4b6cbb7fc61e1548ee6a47a0d1`. Os cenários ilustram a leitura do planejamento no recorte informado de uma fotografia histórica. A fotografia fictícia tem referência em **10/06/2026**, data comercial em São Paulo derivada de `2026-06-11T02:59:59Z`. O cenário bloqueado usa uma recusa na leitura RDE simulada. A regressão vertical do incremento 2 cobre separadamente o Opt-out efetivo na Signatária. [ADR 0021](../../adr/0021-planejamento-inteligente-de-financiamento.md)
 
 | Cenário | Asserções e leitura de negócio | Janela |
 | --- | --- | --- |

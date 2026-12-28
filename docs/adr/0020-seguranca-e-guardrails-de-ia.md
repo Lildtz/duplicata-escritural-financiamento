@@ -1,6 +1,6 @@
 # ADR 0020 — Segurança e guardrails de IA
 
-**Status** — Decisão arquitetural formalizada. Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 aprovado em Code Review. Entrega técnica concluída.
+**Status** — Decisão arquitetural formalizada. Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 aprovado em Code Review. Entrega integrada à `main`, com CI pós-merge aprovada e publicação das três imagens no GHCR concluída.
 
 **Base** — `main` em `39570e0a7ec6661f4212e98c420af59e3f1d4d76`.
 
@@ -94,6 +94,10 @@ Cada controle instrumentado incrementa `ia_guardrails_bloqueios_total` uma vez p
 
 O check **Build e testes** cobre os cenários com os testes JUnit do build completo. O passo PromQL confere a expressão provisionada e a executa com amostras de múltiplas fixtures e com vetor vazio. As capturas pendentes do incremento 1 e o painel consolidado foram gerados com dados fictícios, MCP HTTPS local, RDE simulado e modelos simulados. [Vocabulário e painel](../observabilidade-ia.md#motivos-de-bloqueio) · [Capturas, asserções e reprodução](../evidencias/guardrails/consolidacao.md)
 
+## Integração e publicação
+
+O [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68) integrou os quatro commits aprovados à `main` no merge `47e377eae05c033fc787466fd160416b45c8d87b`. O check **Build e testes** passou na CI pós-merge. As imagens da API do Banco DUP, da API da Signatária e do Worker da Signatária foram publicadas no GHCR para essa revisão. [Registro de Continuous Delivery](../continuous-delivery.md#publicação-no-merge-do-adr-0020)
+
 ## Impactos documentais
 
-Atualizar o índice de ADRs, o roadmap, a arquitetura e o guia do agente com o incremento 1. Atualizar os guias de consulta regulatória e observabilidade conforme os incrementos correspondentes. A diretriz permanente de evidências visuais consta no [AGENTS.md](../../AGENTS.md#governança-documental). As páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** da Wiki ficam pendentes de integração e autorização própria.
+Atualizar o índice de ADRs, o roadmap, a arquitetura e o guia do agente com o incremento 1. Atualizar os guias de consulta regulatória e observabilidade conforme os incrementos correspondentes. A diretriz permanente de evidências visuais consta no [AGENTS.md](../../AGENTS.md#governança-documental). As páginas **Arquitetura**, **Capacidades e contratos**, **Consulta regulatória** e **Estado e roadmap** da Wiki têm proposta preparada para revisão. A publicação exige autorização própria.

@@ -1421,6 +1421,18 @@ O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66)
 
 A API do Banco DUP e o Worker da Signatária voltaram a ser publicados nesta revisão. O erro `unknown blob` da revisão anterior permanece com causa indeterminada. A identificação por digest e a conferência da revisão e da tentativa autorizada do par API/Worker continuam exigidas para promoção. [ADR 0007](adr/0007-topologia-operacional-api-worker.md) · [ADR 0011](adr/0011-reaproveitamento-dos-bootjars-da-ci-na-publicacao-ghcr.md)
 
+### Publicação no merge do ADR 0020
+
+O [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68) integrou o ADR 0020 à `main` no merge `47e377eae05c033fc787466fd160416b45c8d87b`. O mantenedor confirmou a aprovação do check **Build e testes** na CI pós-merge e a publicação bem-sucedida das três imagens dessa revisão no GHCR.
+
+| Executável | Imagem no GHCR |
+| --- | --- |
+| API do Banco DUP | `ghcr.io/lildtz/duplicata-escritural-financiamento-api` |
+| API da Signatária | `ghcr.io/lildtz/duplicata-escritural-signataria-api` |
+| Worker da Signatária | `ghcr.io/lildtz/duplicata-escritural-signataria-worker` |
+
+O deployment remoto permanece postergado. [Registro de integração](adr/0020-seguranca-e-guardrails-de-ia.md#integração-e-publicação) · [Evidências dos guardrails](evidencias/guardrails/consolidacao.md)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

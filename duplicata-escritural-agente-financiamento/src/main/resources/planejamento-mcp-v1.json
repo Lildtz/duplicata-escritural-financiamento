@@ -1,0 +1,115 @@
+{
+  "entrada": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["referenciaAgenda","iuds","valorAlvoLiquido","taxaDescontoMensal","enquadramentoIof","tarifa"],
+    "properties": {
+      "referenciaAgenda": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+      "iuds": {"type":"array","minItems":1,"maxItems":10,"uniqueItems":true,"items":{"type":"string","pattern":"^[0-9]{20}$"}},
+      "valorAlvoLiquido": {"type":"string","pattern":"^[0-9]+(\\.[0-9]{1,2}0*)?$"},
+      "taxaDescontoMensal": {"type":"string","pattern":"^[0-9]+(\\.[0-9]+)?$"},
+      "enquadramentoIof": {"type":"string","enum":["REGIME_GERAL_PJ","SIMPLES_NACIONAL_COMPROVADO"]},
+      "tarifa": {"type":"string","pattern":"^[0-9]+(\\.[0-9]{1,2}0*)?$"},
+      "concentracaoNominalMaximaPorSacado": {"type":"string","pattern":"^[0-9]+(\\.[0-9]+)?$"},
+      "prazoMaximoDiasCorridos": {"type":"integer","minimum":1,"maximum":2147483647}
+    }
+  },
+  "saida": {
+    "type": "object", "additionalProperties": false, "required": ["estado"],
+    "properties": {
+      "estado": {"enum": ["ATENDIDO", "INSUFICIENTE_NO_RECORTE", "INDETERMINADO", "FALHA"]},
+      "codigo": {"$ref": "#/$defs/codigo"},
+      "mensagem": {"type": "string"},
+      "referenciaAgenda": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+      "fotografia": {"type": "object", "additionalProperties": false,
+        "required": ["referenciaEm", "versao", "dataComercial"], "properties": {
+          "referenciaEm": {"type": "string", "format": "date-time"},
+          "versao": {"enum": ["LEGADA", "VERSIONADA"]},
+          "dataComercial": {"type": "string", "format": "date"}
+        }},
+      "pedido": {"type": "object", "additionalProperties": false,
+        "required": ["valorAlvoLiquido", "taxaDescontoMensal", "enquadramentoIof", "tarifa"], "properties": {
+          "valorAlvoLiquido": {"$ref": "#/$defs/decimal"}, "taxaDescontoMensal": {"$ref": "#/$defs/decimal"},
+          "enquadramentoIof": {"enum": ["REGIME_GERAL_PJ", "SIMPLES_NACIONAL_COMPROVADO"]},
+          "tarifa": {"$ref": "#/$defs/decimal"}, "concentracaoNominalMaximaPorSacado": {"$ref": "#/$defs/decimal"},
+          "prazoMaximoDiasCorridos": {"type": "integer", "minimum": 1}
+        }},
+      "recorte": {"type": "object", "additionalProperties": false,
+        "required": ["iudsSolicitados", "quantidadeEncontrada", "quantidadeSelecionada", "quantidadeNaCarteira"],
+        "properties": {
+          "iudsSolicitados": {"type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true,
+            "items": {"$ref": "#/$defs/iud"}},
+          "quantidadeEncontrada": {"type": "integer", "minimum": 0, "maximum": 10},
+          "quantidadeSelecionada": {"type": "integer", "minimum": 0, "maximum": 10},
+          "quantidadeNaCarteira": {"type": "integer", "minimum": 0}
+        }},
+      "exclusoes": {"type": "array", "maxItems": 10, "items": {"type": "object", "additionalProperties": false,
+        "required": ["iud", "motivo", "detalhes"], "properties": {
+          "iud": {"$ref": "#/$defs/iud"}, "motivo": {"$ref": "#/$defs/codigo"},
+          "detalhes": {"type": "array", "items": {"$ref": "#/$defs/codigo"}},
+          "diasCorridos": {"type": "integer", "minimum": 1}
+        }}},
+      "composicao": {"$ref": "#/$defs/composicao"},
+      "excedente": {"$ref": "#/$defs/decimal"},
+      "motivo": {"$ref": "#/$defs/codigo"},
+      "diagnostico": {"type": "object", "additionalProperties": false,
+        "required": ["melhorComposicao", "faltaParaAlvo"], "properties": {
+          "melhorComposicao": {"$ref": "#/$defs/composicao"}, "faltaParaAlvo": {"$ref": "#/$defs/decimal"}
+        }}
+    },
+    "allOf": [
+      {"if": {"properties": {"estado": {"const": "FALHA"}}},
+       "then": {"required": ["codigo", "mensagem"], "maxProperties": 3},
+       "else": {"required": ["referenciaAgenda", "fotografia", "pedido", "recorte", "exclusoes"],
+         "not": {"anyOf": [{"required": ["codigo"]}, {"required": ["mensagem"]}]}}},
+      {"if": {"properties": {"estado": {"const": "ATENDIDO"}}},
+       "then": {"required": ["composicao", "excedente"],
+         "not": {"anyOf": [{"required": ["diagnostico"]}, {"required": ["motivo"]}]}},
+       "else": {"not": {"anyOf": [{"required": ["composicao"]}, {"required": ["excedente"]}]}}},
+      {"if": {"properties": {"estado": {"const": "INSUFICIENTE_NO_RECORTE"}}},
+       "then": {"required": ["motivo"], "properties": {"motivo": {"enum": [
+         "SEM_CANDIDATAS", "CONCENTRACAO_EXCEDIDA", "LIQUIDO_NAO_POSITIVO", "ALVO_NAO_ATINGIDO"]}},
+         "if": {"properties": {"motivo": {"const": "ALVO_NAO_ATINGIDO"}}},
+         "then": {"required": ["diagnostico"]}, "else": {"not": {"required": ["diagnostico"]}}},
+       "else": {"not": {"required": ["diagnostico"]}}},
+      {"if": {"properties": {"estado": {"const": "INDETERMINADO"}}}, "then": {"required": ["motivo"]}}
+    ],
+    "$defs": {
+      "iud": {"type": "string", "pattern": "^[0-9]{20}$"},
+      "codigo": {"type": "string", "pattern": "^[A-Z0-9_]+$", "maxLength": 80},
+      "decimal": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$"},
+      "cnpj": {"type": "string", "pattern": "^[A-Z0-9]{12}[0-9]{2}$"},
+      "composicao": {"type": "object", "additionalProperties": false,
+        "required": ["duplicatas", "concentracaoPorSacado", "totalNominal", "prazoMaximoObservadoDiasCorridos",
+          "saldoRemanescenteTotal", "encargoFinanceiroTotal", "valorAntecipadoAntesDeTributosETarifas",
+          "iofDiario", "iofAdicional", "iofTotal", "tarifa", "valorLiquidoEstimado"],
+        "properties": {
+          "totalNominal": {"$ref": "#/$defs/decimal"},
+          "prazoMaximoObservadoDiasCorridos": {"type": "integer", "minimum": 1},
+          "saldoRemanescenteTotal": {"$ref": "#/$defs/decimal"},
+          "encargoFinanceiroTotal": {"$ref": "#/$defs/decimal"},
+          "valorAntecipadoAntesDeTributosETarifas": {"$ref": "#/$defs/decimal"},
+          "iofDiario": {"$ref": "#/$defs/decimal"}, "iofAdicional": {"$ref": "#/$defs/decimal"},
+          "iofTotal": {"$ref": "#/$defs/decimal"}, "tarifa": {"$ref": "#/$defs/decimal"},
+          "valorLiquidoEstimado": {"$ref": "#/$defs/decimal"},
+          "duplicatas": {"type": "array", "minItems": 1, "maxItems": 10,
+            "items": {"type": "object", "additionalProperties": false,
+              "required": ["iud", "cnpjSacado", "vencimento", "diasCorridos", "valorNominal",
+                "saldoRemanescente", "encargoFinanceiro", "valorAntecipadoAntesDeTributosETarifas"],
+              "properties": {
+                "iud": {"$ref": "#/$defs/iud"}, "cnpjSacado": {"$ref": "#/$defs/cnpj"},
+                "vencimento": {"type": "string", "format": "date"}, "diasCorridos": {"type": "integer", "minimum": 1},
+                "valorNominal": {"$ref": "#/$defs/decimal"}, "saldoRemanescente": {"$ref": "#/$defs/decimal"},
+                "encargoFinanceiro": {"$ref": "#/$defs/decimal"},
+                "valorAntecipadoAntesDeTributosETarifas": {"$ref": "#/$defs/decimal"}
+              }}},
+          "concentracaoPorSacado": {"type": "array", "minItems": 1, "maxItems": 10,
+            "items": {"type": "object", "additionalProperties": false,
+              "required": ["cnpjSacado", "totalNominal", "participacaoPercentual", "quantidadeDuplicatas"],
+              "properties": {"cnpjSacado": {"$ref": "#/$defs/cnpj"}, "totalNominal": {"$ref": "#/$defs/decimal"},
+                "participacaoPercentual": {"$ref": "#/$defs/decimal"}, "quantidadeDuplicatas": {"type": "integer", "minimum": 1}
+              }}}
+        }}
+    }
+  }
+}

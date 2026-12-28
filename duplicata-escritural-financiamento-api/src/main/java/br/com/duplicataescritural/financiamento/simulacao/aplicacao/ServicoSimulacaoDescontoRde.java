@@ -109,7 +109,7 @@ public final class ServicoSimulacaoDescontoRde {
         }
     }
 
-    private static List<MotivoFinanceiro> avaliarMedidas(VersaoFotografia versao, MedidasFinanceiras medidas) {
+    public static List<MotivoFinanceiro> avaliarMedidas(VersaoFotografia versao, MedidasFinanceiras medidas) {
         if (versao == VersaoFotografia.LEGADA) {
             return List.of(FOTOGRAFIA_LEGADA);
         }
@@ -180,7 +180,7 @@ public final class ServicoSimulacaoDescontoRde {
         PRINCIPAL_COMPROMETIDO_CONTRADITORIO, PRINCIPAL_PAGO_CONTRADITORIO, MEDIDAS_COMPROVADAS_INCOMPATIVEIS,
         SALDO_REMANESCENTE_ZERO, PRINCIPAL_SOB_EFEITOS_POSITIVO, VALOR_ANTECIPADO_NAO_POSITIVO;
 
-        private boolean indetermina() {
+        public boolean indetermina() {
             return switch (this) {
                 case SALDO_REMANESCENTE_ZERO, PRINCIPAL_SOB_EFEITOS_POSITIVO, VALOR_ANTECIPADO_NAO_POSITIVO -> false;
                 default -> true;

@@ -1200,6 +1200,33 @@ remoto permanece postergado.
 aponta para o ADR, o contrato interno e as evidências desta seção. A publicação
 depende da integração desta consolidação documental e de autorização específica.
 
+## Planejamento inteligente de financiamento
+
+O incremento 1 do ADR 0021 foi aprovado em Code Review. O caso de uso interno do Banco DUP
+busca uma composição para atingir um valor líquido estimado, respeitando o
+teto de concentração nominal por Sacado e o vencimento máximo individual
+quando informados. A busca usa até dez IUDs informados de uma fotografia
+autorizada. O build local do incremento 1 passou com 716 testes. Após o ajuste
+final das fixtures, a rodada focada passou com 124 testes, incluindo 14 do
+planejador. [Evidências do incremento 1](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-1)
+
+O incremento 2 foi aprovado em Code Review. O MCP HTTPS anuncia e executa simulação
+e planejamento conforme o escopo do token, com autorização da Agenda
+e revalidação do Opt-in. As fixtures HTTPS geram os resultados estruturados
+para o painel do incremento 3. A suíte local aprovou 97 testes,
+incluindo os dois fluxos verticais.
+[Contrato MCP](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-2) · [Respostas fictícias](adr/0021-planejamento-inteligente-de-financiamento.md#respostas-fictícias-para-as-evidências-visuais)
+
+O incremento 3 foi aprovado em Code Review e conclui a entrega técnica do ADR 0021.
+Os dois P2 foram encerrados após 173 testes focados offline com modelos simulados.
+A interpretação e a descoberta MCP compartilham o prazo de 30 segundos e a CLI
+rejeita motivos de insuficiência incompatíveis com as premissas e as evidências.
+A integração à main está pendente. A CLI aceita planejamento em
+texto ou JSON com confirmação explícita e validação da resposta estruturada.
+O relatório HTML é reproduzível com as fixtures HTTPS e as cinco capturas PNG
+mostram objetivo atingido, insuficiência, concentração excedida, indeterminação
+e consulta bloqueada. [Verificação local](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-3) · [Guia e imagens](evidencias/planejamento-financiamento/README.md)
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.

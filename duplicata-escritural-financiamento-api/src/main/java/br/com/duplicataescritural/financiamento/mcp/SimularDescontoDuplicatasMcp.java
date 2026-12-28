@@ -1,6 +1,5 @@
 package br.com.duplicataescritural.financiamento.mcp;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Arrays;
@@ -8,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.EstadoBusca;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.Limites;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.FalhaRegistradora;
 import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimulacaoDescontoRde;
@@ -17,9 +17,10 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
+
+import static br.com.duplicataescritural.financiamento.mcp.RespostaFerramentaMcp.*;
 
 final class SimularDescontoDuplicatasMcp {
     static final String NOME = "simular_desconto_duplicatas";
@@ -86,34 +87,10 @@ final class SimularDescontoDuplicatasMcp {
 
         try {
             var busca = simulacao.simularComCustos(agenda.recibo(), agenda.cnpjSacador(), iuds, taxa, premissas, LIMITES);
-            return switch (busca.estado()) {
-                case ENCONTRADO -> resposta(ResultadoSimulacaoMcp.converter(referencia, busca.valor()), false);
-                case NAO_ENCONTRADO -> agendaInacessivel();
-                case NAO_DISPONIVEL -> erro("NAO_DISPONIVEL", "A fotografia da Agenda ainda não está disponível.");
-                case LIMITE_ATINGIDO -> erro("LIMITE_ATINGIDO", "O orçamento da consulta RDE foi atingido.");
-            };
+            return busca.estado() == EstadoBusca.ENCONTRADO
+                    ? resposta(ResultadoSimulacaoMcp.converter(referencia, busca.valor()), false) : falhaBusca(busca.estado());
         } catch (FalhaRegistradora falha) {
-            return switch (falha.motivo()) {
-                case RECURSO_NAO_ENCONTRADO, ACESSO_NEGADO -> agendaInacessivel();
-                default -> erro(falha.motivo().name(), "A consulta RDE falhou.");
-            };
-        }
-    }
-
-    private static CallToolResult agendaInacessivel() {
-        return erro("AGENDA_INACESSIVEL", "Agenda indisponível para esta solicitação.");
-    }
-
-    private static CallToolResult erro(String codigo, String mensagem) {
-        return resposta(Map.of("estado", "FALHA", "codigo", codigo, "mensagem", mensagem), true);
-    }
-
-    private static CallToolResult resposta(Map<String, Object> resultado, boolean erro) {
-        try {
-            var texto = TextContent.builder(McpJsonDefaults.getMapper().writeValueAsString(resultado)).build();
-            return CallToolResult.builder(List.of(texto)).isError(erro).structuredContent(resultado).build();
-        } catch (IOException falha) {
-            throw new IllegalStateException("Falha ao serializar resultado MCP", falha);
+            return falhaRegistradora(falha);
         }
     }
 }

@@ -1,4 +1,4 @@
-# Simulação MCP pelo agente local
+# Agente local de financiamento por MCP
 
 A CLI descobre `simular_desconto_duplicatas` por HTTPS e confere os schemas contra o contrato local versionado. Fornece o pedido e a definição local ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md) · [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md)
 
@@ -34,6 +34,47 @@ até uma chamada ao modelo e até um `tools/call`,
 sem reenvio automático.
 
 A descoberta usa apenas o Bearer MCP. A configuração desabilita os logs do SDK MCP e fixa `McpSchema` e `McpClientSession` em `OFF`, inclusive quando o pacote `io.modelcontextprotocol.spec` opera em DEBUG. O teste identificou que `McpClientSession` também pode registrar o schema recebido. A CLI usa mensagens fixas para falhas, pois exceções do SDK podem conter conteúdo remoto.
+
+## Planejamento de financiamento
+
+Use `java -jar JAR_DO_AGENTE --planejar` para um pedido independente. O token para a audiência MCP precisa do escopo `financiamento.planejar_financiamento`. O token com ambos os escopos pode ser usado nos dois modos. Cada execução verifica todos os schemas do catálogo localmente e seleciona a ferramenta pelo nome.
+
+Informe a referência provisionada da Agenda, 1 a 10 IUDs, o objetivo líquido mínimo em BRL, a taxa mensal, o regime de IOF e a tarifa, inclusive zero. Os limites opcionais são concentração nominal por Sacado em percentual e vencimento máximo individual em dias corridos. Para uma solicitação de prazo médio, esclareça o requisito antes de confirmar.
+
+Exemplo de pedido em texto com modelo local.
+
+> Quero receber no mínimo R$ 380 líquidos na agenda-fixture, usando os IUDs 00000000000000000002, 00000000000000000003 e 00000000000000000004. Use taxa mensal de 0%, IOF do regime geral PJ e tarifa de R$ 10. Limite cada Sacado a 60% do nominal da composição e cada vencimento a 30 dias corridos.
+
+O JSON em uma linha passa direto à validação local e dispensa configuração de modelo.
+
+```json
+{"referenciaAgenda":"agenda-fixture","iuds":["00000000000000000002","00000000000000000003","00000000000000000004"],"valorAlvoLiquido":"380.00","taxaDescontoMensal":"0","enquadramentoIof":"REGIME_GERAL_PJ","tarifa":"10.00","concentracaoNominalMaximaPorSacado":"60","prazoMaximoDiasCorridos":30}
+```
+
+O texto passa pelo provedor escolhido e propõe uma única chamada. A abstenção encerra o turno com orientação sobre as premissas a completar, antes da descoberta MCP. Antes de digitar `SIM`, confira o objetivo, os IUDs e os custos e limites exibidos. A CLI valida o schema e a relação entre resposta, premissas e recorte antes de imprimir JSON em stdout. O planejamento é transitório. `:retomar` pertence à sessão de simulação.
+
+O fluxo mantém os tempos e os guardrails da simulação. Texto com envio externo exige `ENVIAR` e orçamento de inferência conforme o ADR 0020. As evidências do incremento usam modelos simulados. [Contrato e estados](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Relatório e reprodução](evidencias/planejamento-financiamento/README.md)
+
+```mermaid
+sequenceDiagram
+    actor Operador
+    participant CLI
+    participant Modelo
+    participant DUP as Banco DUP
+    Operador->>CLI: Pedido com --planejar
+    opt Pedido em texto
+        CLI->>Modelo: Interpretar com schema local
+        Modelo-->>CLI: Proposta única ou abstenção
+    end
+    CLI->>CLI: Validar argumentos e fixar premissas
+    CLI->>DUP: Descobrir e conferir catálogo MCP HTTPS
+    CLI-->>Operador: Exibir premissas propostas
+    Operador->>CLI: SIM
+    CLI->>DUP: Chamar planejar_financiamento
+    DUP-->>CLI: Resposta estruturada
+    CLI->>CLI: Conferir recorte, premissas e consistência
+    CLI-->>Operador: Exibir resultado validado
+```
 
 ## Sessão financeira interativa
 

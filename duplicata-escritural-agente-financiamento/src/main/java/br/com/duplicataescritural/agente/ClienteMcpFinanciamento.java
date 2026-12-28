@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 import javax.net.ssl.SSLContext;
 
@@ -25,7 +27,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class ClienteMcpFinanciamento {
-    private static final String TOOL = "simular_desconto_duplicatas";
+    static final String SIMULAR = "simular_desconto_duplicatas";
+    static final String PLANEJAR = "planejar_financiamento";
     private static final String REVISAO = "2025-11-25";
     static final JacksonMcpJsonMapper JSON = new JacksonMcpJsonMapper(JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -33,7 +36,7 @@ public final class ClienteMcpFinanciamento {
 
     public ContratoSimulacao descobrir(URI recurso, String token, SSLContext tls) {
         try (var sessao = abrir(recurso, token, tls)) {
-            return sessao.descobrir();
+            return sessao.descobrir(SIMULAR, () -> Duration.ofSeconds(5).toNanos());
         }
     }
 
@@ -72,33 +75,55 @@ public final class ClienteMcpFinanciamento {
     }
 
     record Sessao(McpAsyncClient cliente) implements AutoCloseable {
-        ContratoSimulacao descobrir() {
+        ContratoSimulacao descobrir(String nome, LongSupplier restante) {
             try {
-                return descobrirContrato();
+                return descobrirContrato(nome, restante);
+            } catch (JornadaSimulacao.Falha falha) {
+                throw falha;
             } catch (ContratoIncompativel falha) {
                 throw new ContratoIncompativel("Falha na inicialização ou na descoberta MCP.");
             } catch (Exception falha) {
+                restante.getAsLong();
                 // O SDK pode incluir JSON ou respostas remotas na mensagem da exceção.
                 throw new IllegalStateException("Falha na inicialização ou na descoberta MCP.");
             }
         }
 
-        private ContratoSimulacao descobrirContrato() {
-            var prazo = Duration.ofSeconds(5);
+        private ContratoSimulacao descobrirContrato(String nome, LongSupplier restante) {
+            var prazo = prazoDescoberta(restante);
             if (!REVISAO.equals(comContexto(cliente.initialize()).block(prazo).protocolVersion())) {
                 throw new ContratoIncompativel("Revisão MCP incompatível.");
             }
+            prazo = prazoDescoberta(restante);
             var pagina = comContexto(cliente.listTools()).block(prazo);
-            var ferramentas = pagina.tools();
-            if (pagina.nextCursor() != null || ferramentas.size() != 1 || !TOOL.equals(ferramentas.getFirst().name())) {
+            if (pagina.nextCursor() != null) {
                 throw new ContratoIncompativel("Catálogo MCP incompatível.");
             }
-            var ferramenta = ferramentas.getFirst();
-            return validarContrato(ferramenta.inputSchema(), ferramenta.outputSchema());
+            var contratos = new HashMap<String, ContratoSimulacao>();
+            for (var ferramenta : pagina.tools()) {
+                var chave = ferramenta.name();
+                if (contratos.containsKey(chave)) {
+                    throw new ContratoIncompativel("Ferramenta MCP duplicada.");
+                }
+                contratos.put(chave, contrato(chave, ferramenta.inputSchema(), ferramenta.outputSchema()));
+            }
+            var selecionado = contratos.get(nome);
+            if (selecionado == null) {
+                throw new ContratoIncompativel("Ferramenta MCP esperada ausente.");
+            }
+            return selecionado;
+        }
+
+        private static Duration prazoDescoberta(LongSupplier restante) {
+            return Duration.ofNanos(Math.min(Duration.ofSeconds(5).toNanos(), restante.getAsLong()));
         }
 
         CallToolResult simular(Map<String, Object> argumentos, Duration prazo) {
-            return comContexto(cliente.callTool(CallToolRequest.builder().name(TOOL).arguments(argumentos).build()))
+            return chamar(SIMULAR, argumentos, prazo);
+        }
+
+        CallToolResult chamar(String nome, Map<String, Object> argumentos, Duration prazo) {
+            return comContexto(cliente.callTool(CallToolRequest.builder().name(nome).arguments(argumentos).build()))
                     .block(prazo);
         }
 
@@ -118,17 +143,37 @@ public final class ClienteMcpFinanciamento {
     }
 
     static ContratoSimulacao validarContrato(Map<String, Object> entrada, Map<String, Object> saida) {
-        try (var recurso = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+        return contrato(SIMULAR, entrada, saida);
+    }
+
+    static ContratoSimulacao contratoPlanejamentoLocal() {
+        return contrato(PLANEJAR, null, null, false);
+    }
+
+    private static ContratoSimulacao contrato(String nome, Map<String, Object> entrada, Map<String, Object> saida) {
+        return contrato(nome, entrada, saida, true);
+    }
+
+    private static ContratoSimulacao contrato(String nome, Map<String, Object> entrada, Map<String, Object> saida,
+            boolean validarDescoberta) {
+        var arquivo = switch (nome) {
+            case SIMULAR -> "/simulacao-mcp-v1.json";
+            case PLANEJAR -> "/planejamento-mcp-v1.json";
+            default -> throw new ContratoIncompativel("Ferramenta MCP desconhecida.");
+        };
+        try (var recurso = ClienteMcpFinanciamento.class.getResourceAsStream(arquivo)) {
             if (recurso == null) {
                 throw new IllegalStateException("Contrato MCP local ausente.");
             }
             var schemas = JSON.readValue(recurso.readAllBytes(), new TypeRef<Map<String, Map<String, Object>>>() { });
-            if (!schemas.get("entrada").equals(entrada) || !schemas.get("saida").equals(saida)) {
+            if (validarDescoberta && (!schemas.get("entrada").equals(entrada) || !schemas.get("saida").equals(saida))) {
                 throw new ContratoIncompativel("Schema MCP incompatível.");
             }
-            var definicao = ToolDefinition.builder().name(TOOL)
-                    .description("Simula desconto, IOF e tarifa para IUDs de uma fotografia de Agenda autorizada. "
-                            + "O resultado é uma estimativa transitória.")
+            var definicao = ToolDefinition.builder().name(nome)
+                    .description(PLANEJAR.equals(nome)
+                            ? "Busca uma composição entre os IUDs informados para atingir o líquido mínimo em BRL."
+                            : "Simula desconto, IOF e tarifa para IUDs de uma fotografia de Agenda autorizada. "
+                                    + "O resultado é uma estimativa transitória.")
                     .inputSchema(JSON.writeValueAsString(schemas.get("entrada"))).build();
             return new ContratoSimulacao(definicao, schemas.get("saida"));
         } catch (IOException falha) {

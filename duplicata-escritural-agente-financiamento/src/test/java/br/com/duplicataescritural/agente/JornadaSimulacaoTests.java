@@ -204,7 +204,7 @@ class JornadaSimulacaoTests {
         verify(sessao, times(2)).simular(argumentos.capture(), any());
         assertThat(argumentos.getAllValues()).extracting(mapa -> mapa.get("taxaDescontoMensal"))
                 .containsExactly("0.02", "0.021");
-        verify(sessao, times(3)).descobrir();
+        verify(sessao, times(3)).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
     }
 
     @ParameterizedTest
@@ -220,7 +220,7 @@ class JornadaSimulacaoTests {
         if ("schema-incompativel".equals(caso)) {
             var novoSchema = SCHEMA_RETOMADA.replace("\"tarifa\":{\"type\":[\"string\",\"null\"]}",
                     "\"tarifa\":{\"type\":\"string\"}");
-            when(sessao.descobrir()).thenReturn(contrato(SCHEMA_RETOMADA), contrato(novoSchema));
+            when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(contrato(SCHEMA_RETOMADA), contrato(novoSchema));
         }
         when(modelo.call(any(Prompt.class))).thenReturn(respostaComArgumentos(CENARIO, 1),
                 respostaComArgumentos(proposta, "ambigua".equals(caso) ? 0 : 1));
@@ -256,7 +256,7 @@ class JornadaSimulacaoTests {
 
         assertThat(saida.mensagens()).contains("RETOMADA_INVALIDA", "CONTEXTO_EXCEDIDO");
         verify(modelo).call(any(Prompt.class));
-        verify(sessao).descobrir();
+        verify(sessao).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
         verify(sessao).simular(any(), any());
     }
 
@@ -534,7 +534,7 @@ class JornadaSimulacaoTests {
         try (var arquivo = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
             var schemas = ClienteMcpFinanciamento.JSON.readValue(arquivo.readAllBytes(),
                     new TypeRef<Map<String, Map<String, Object>>>() { });
-            when(sessao.descobrir()).thenReturn(
+            when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(
                     ClienteMcpFinanciamento.validarContrato(schemas.get("entrada"), schemas.get("saida")));
         }
         when(modelo.call(any(Prompt.class))).thenReturn(respostaComPropostas(1));
@@ -631,7 +631,7 @@ class JornadaSimulacaoTests {
                     .hasMessage("Schema MCP incompatível.");
             assertThatThrownBy(() -> ClienteMcpFinanciamento.validarContrato(entrada, Map.of("type", "object")))
                     .hasMessage("Schema MCP incompatível.");
-            when(sessao.descobrir()).thenAnswer(chamada ->
+            when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenAnswer(chamada ->
                     ClienteMcpFinanciamento.validarContrato(entrada, Map.of("type", "object")));
             assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, CONFIRMACAO_INESPERADA))
                     .hasMessage("Schema MCP incompatível.");
@@ -648,7 +648,7 @@ class JornadaSimulacaoTests {
     }
 
     private void descobertaEm(long segundos, String schema) {
-        when(sessao.descobrir()).thenAnswer(chamada -> {
+        when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenAnswer(chamada -> {
             avancar(segundos);
             return contrato(schema);
         });
@@ -665,7 +665,7 @@ class JornadaSimulacaoTests {
     }
 
     private void verificarSomenteDescoberta() {
-        verify(sessao).descobrir();
+        verify(sessao).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
         verifyNoMoreInteractions(sessao);
     }
 

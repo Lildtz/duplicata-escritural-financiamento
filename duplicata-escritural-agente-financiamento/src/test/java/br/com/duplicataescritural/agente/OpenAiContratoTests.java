@@ -157,7 +157,7 @@ class OpenAiContratoTests {
         ((ObjectNode) proposta).put("referenciaAgenda", "agenda-ficticia").put("enquadramentoIof", "DESCONHECIDO");
         responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, proposta.toString())));
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
-        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(
+        when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(
                 ToolDefinition.builder().name(TOOL).description("Simulação fictícia.").inputSchema("{\"type\":\"object\"}").build(),
                 Map.of("type", "object")));
         when(sessao.simular(any(), any())).thenAnswer(chamada -> {
@@ -173,7 +173,7 @@ class OpenAiContratoTests {
         String novaSessao = executarSessaoOpenAi(modelo, sessao, ":retomar ajuste a taxa\n");
 
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO, CONTAGEM, GERACAO);
-        verify(sessao, times(2)).descobrir();
+        verify(sessao, times(2)).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
         verify(sessao).simular(any(), any());
         assertThat(console).containsSubsequence("Digite ENVIAR", "Digite SIM", "CANCELADA",
                 "Digite ENVIAR", "Digite SIM", "SEM_ITENS", "A retomada também envia Agenda, IUDs",
@@ -390,15 +390,40 @@ class OpenAiContratoTests {
     void propostaValidaSemConfirmacaoNaoExecutaFerramenta() {
         responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
-        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
+        when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
         var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)), System::nanoTime,
                 MetricasInferencia.DESATIVADAS, pedido -> true);
         assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, premissas -> {
             assertThat(JSON.readTree(premissas)).isEqualTo(JSON.readTree(ARGUMENTOS));
             return false;
         })).hasMessage("CANCELADA");
-        verify(sessao).descobrir();
+        verify(sessao).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
         verifyNoMoreInteractions(sessao);
+        assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void planejamentoMantemConsentimentoEFerramentaExata(boolean mesmaFerramenta) {
+        var definicao = ClienteMcpFinanciamento.contratoPlanejamentoLocal().entrada();
+        var corpo = proposta(28, "{}");
+        if (mesmaFerramenta) {
+            ((ObjectNode) corpo.path("output").get(0)).put("name", definicao.name());
+        }
+        responder(req -> req.contagem() ? contagem(28) : ok(corpo));
+        var modelo = selecionar(Duration.ofSeconds(5));
+        LongSupplier restante = () -> TimeUnit.SECONDS.toNanos(30);
+        assertThatThrownBy(() -> modelo.call(prompt(PEDIDO, restante, false, definicao)))
+                .hasMessage("Envio OpenAI sem confirmação do turno.");
+        assertThat(caminhos()).isEmpty();
+
+        var autorizado = prompt(PEDIDO, restante, true, definicao);
+        if (mesmaFerramenta) {
+            var chamadas = modelo.call(autorizado).getResult().getOutput().getToolCalls();
+            assertThat(chamadas).extracting(chamada -> chamada.name()).containsExactly(definicao.name());
+        } else {
+            assertThatThrownBy(() -> modelo.call(autorizado)).hasMessage("Proposta OpenAI inválida ou incompleta.");
+        }
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
     }
 
@@ -422,12 +447,12 @@ class OpenAiContratoTests {
         responder(req -> req.contagem() ? contagem(28) : ok(corpo));
         var modelo = selecionar(Duration.ofSeconds(5));
         var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
-        when(sessao.descobrir()).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
+        when(sessao.descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any())).thenReturn(new ClienteMcpFinanciamento.ContratoSimulacao(definicao(), Map.of("type", "object")));
         var jornada = new JornadaSimulacao(modelo, System::nanoTime, MetricasInferencia.DESATIVADAS, pedido -> true);
         assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, proposta -> {
             throw new AssertionError("Resposta inválida chegou à confirmação.");
         })).hasMessage("FALHA_MODELO");
-        verify(sessao).descobrir();
+        verify(sessao).descobrir(eq(ClienteMcpFinanciamento.SIMULAR), any());
         verifyNoMoreInteractions(sessao);
         assertThatThrownBy(() -> modelo.call(prompt("Outro caso fictício"))).isInstanceOf(RuntimeException.class);
         assertThat(caminhos()).containsExactly(CONTAGEM, GERACAO);
@@ -540,10 +565,14 @@ class OpenAiContratoTests {
     }
 
     private static Prompt prompt(String pedido, LongSupplier restante, boolean autorizarEnvio) {
+        return prompt(pedido, restante, autorizarEnvio, definicao());
+    }
+
+    private static Prompt prompt(String pedido, LongSupplier restante, boolean autorizarEnvio, ToolDefinition ferramenta) {
         var descricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
-                return definicao();
+                return ferramenta;
             }
 
             @Override

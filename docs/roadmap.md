@@ -1200,6 +1200,18 @@ remoto permanece postergado.
 aponta para o ADR, o contrato interno e as evidências desta seção. A publicação
 depende da integração desta consolidação documental e de autorização específica.
 
+## Planejamento inteligente de financiamento
+
+O incremento 1 do ADR 0021 foi aprovado em Code Review. O caso de uso interno do Banco DUP
+busca uma composição para atingir um valor líquido estimado, respeitando o
+teto de concentração nominal por Sacado e o vencimento máximo individual
+quando informados. A busca usa até dez IUDs informados de uma fotografia
+autorizada. As fixtures fictícias preparam os cenários do painel de negócio.
+O MCP está planejado para o incremento 2, seguido pela CLI e pelas evidências
+visuais no incremento 3. O build local passou com 716 testes. Após o ajuste
+final das fixtures, a rodada focada passou com 124 testes, incluindo 14 do
+planejador. [Evidências do incremento 1](adr/0021-planejamento-inteligente-de-financiamento.md#verificação-local-do-incremento-1)
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.

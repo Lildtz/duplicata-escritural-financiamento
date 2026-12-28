@@ -216,6 +216,11 @@ flowchart TB
         simulacao -->|"fotografia consultada"| selecao
         simulacao --> desconto["Motor de<br/>desconto"]
         simulacao --> custos["IOF e tarifa<br/>por operação"]
+        planejamento["Planejamento interno<br/>de financiamento"] -->|"uma leitura em lote"| jornada
+        planejamento -->|"fotografia consultada"| selecao
+        planejamento --> analisador
+        planejamento --> desconto
+        planejamento --> custos
         liquidacoes["Histórico de<br/>liquidações"]
         exposicao["Exposição<br/>de crédito"]
     end
@@ -248,6 +253,12 @@ A jornada vertical verifica o cálculo completo pela fronteira HTTP da
 Signatária e o bloqueio da simulação pelo Opt-out durante a leitura.
 [ADR 0012](adr/0012-simulacao-de-desconto-de-duplicatas.md) ·
 [Evidências](roadmap.md#simulação-de-desconto-de-duplicatas-escriturais)
+
+O planejamento interno compara composições de até dez IUDs informados para
+atingir um valor líquido estimado dentro dos limites do pedido. O serviço
+avalia a evidência financeira pelos critérios da simulação e calcula os
+custos por composição na mesma fotografia autorizada.
+[ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md)
 
 ### Signatária
 

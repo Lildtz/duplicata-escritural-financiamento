@@ -50,7 +50,7 @@ fica na jornada regulatória. A CLI inicia o subprocesso com ambiente mínimo, e
 a memória da sessão financeira pertence ao modo `--sessao`.
 [Transportes e fronteiras](arquitetura.md#containers-atuais) · [Sessão financeira](agente-financiamento.md#sessão-financeira-interativa)
 
-O contador da CLI regulatória usa quatro motivos fixos. A cobertura temporal é medida quando a consulta termina em `SEM_COBERTURA_TEMPORAL`. A validação distingue formato ou conteúdo inválido de referência inexistente no contexto ou duplicada. [Motivos de bloqueio e coleta](observabilidade-ia.md#motivos-de-bloqueio)
+O [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68) integrou à `main` os controles de catálogo, cobertura e síntese do ADR 0020. O contador da CLI regulatória usa quatro motivos fixos. A cobertura temporal é medida quando a consulta termina em `SEM_COBERTURA_TEMPORAL`. A validação distingue formato ou conteúdo inválido de referência inexistente no contexto ou duplicada. [Motivos de bloqueio e coleta](observabilidade-ia.md#motivos-de-bloqueio)
 
 ## Execução
 

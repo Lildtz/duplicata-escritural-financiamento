@@ -176,7 +176,7 @@ com modelos reais segue pendente.
 [ADR 0007](adr/0007-topologia-operacional-api-worker.md)
 
 As fronteiras de confiança do agente financeiro e da consulta regulatória,
-com os controles por incremento, estão no [diagrama do ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#fronteiras-de-confiança).
+integradas à `main` pelo PR #68, estão no [diagrama do ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#fronteiras-de-confiança).
 
 ## Componentes internos
 
@@ -330,7 +330,7 @@ flowchart LR
     sig["API Signatária"]
     reg["CLI regulatória"]
     snap["Snapshots OpenMetrics por JVM"]
-    consolidado["Contadores de bloqueio das fixtures simuladas"]
+    consolidado["Contadores por jornada e motivo das fixtures simuladas"]
     tsdb["Prometheus de replay · TSDB isolada"]
     gra["Grafana · Observabilidade de IA"]
 

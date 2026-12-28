@@ -120,7 +120,7 @@ A sessão captura o recurso MCP, o Bearer e o provedor na inicialização. Abra 
 
 A validação vertical completa inclui a Signatária real da fixture e a fronteira RDE. As evidências desse fluxo constam no [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical).
 
-Com a coleta optativa ativa, os bloqueios financeiros do ADR 0020 publicam motivos fixos. A confirmação da proposta e o consentimento de envio externo têm motivos distintos. As capturas verificam as premissas exibidas e o efeito de cada decisão sobre a chamada financeira. [Motivos de bloqueio](observabilidade-ia.md#motivos-de-bloqueio) · [Capturas financeiras](evidencias/guardrails/consolidacao.md#capturas-do-incremento-1)
+Os guardrails financeiros do ADR 0020 foram integrados à `main` pelo [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68). Com a coleta optativa ativa, os bloqueios publicam motivos fixos. A confirmação da proposta e o consentimento de envio externo têm motivos distintos. As capturas verificam as premissas exibidas e o efeito de cada decisão sobre a chamada financeira. [Motivos de bloqueio](observabilidade-ia.md#motivos-de-bloqueio) · [Capturas financeiras](evidencias/guardrails/consolidacao.md#capturas-do-incremento-1)
 
 ## Consulta regulatória
 

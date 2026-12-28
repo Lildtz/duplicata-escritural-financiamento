@@ -44,6 +44,18 @@ class SelecaoProvedorTests {
                 .withMessageContaining("AGENTE_LLM_OPENAI_AUTORIZADO=1");
     }
 
+    @Test
+    void recusaCredencialCompartilhadaAntesDeConstruirOpenAi() {
+        var ambiente = new MockEnvironment().withProperty("AGENTE_LLM_PROVEDOR", "openai")
+                .withProperty("AGENTE_LLM_OPENAI_MODELO", OrcamentoOpenAi.MODELO)
+                .withProperty("AGENTE_LLM_OPENAI_AUTORIZADO", "1")
+                .withProperty("OPENAI_API_KEY", "credencial-ficticia")
+                .withProperty("AGENTE_MCP_ACCESS_TOKEN", "credencial-ficticia");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> AgenteFinanciamento.selecionarModelo(ambiente, OLLAMA_INESPERADO, OPENAI_INESPERADA))
+                .withMessage("Configure credenciais distintas para OpenAI e MCP.");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "provedor-desconhecido"})
     void recusaProvedorInvalidoAntesDeConstruirCliente(String provedor) {

@@ -111,23 +111,36 @@ class ConsultaRegulatoriaTests {
     void filtraPeloIntervaloVerificadoMesmoQuandoADataCabeNaVigenciaDocumentada() throws IOException {
         String texto = catalogoOriginal().replace("2019-04-20\t-\t2019-04-20\t2019-04-20",
                 "2019-04-20\t2020-12-31\t2019-12-01\t2020-01-01");
-        gravar(texto);
-        assertTrue(executar("lei art. 3", "--em", "2020-01-01", "--catalogo", diretorio.toString())
+        String digestAprovado = gravar(texto);
+        assertTrue(executar("lei art. 3", "--em", "2020-01-01", "--catalogo", diretorio.toString(),
+                "--catalogo-sha256", digestAprovado)
                 .saida().contains("lei-13775-art-3"));
-        assertTrue(executar("lei art. 3", "--em", "2020-01-02", "--catalogo", diretorio.toString())
+        assertTrue(executar("lei art. 3", "--em", "2020-01-02", "--catalogo", diretorio.toString(),
+                "--catalogo-sha256", digestAprovado)
                 .saida().contains("sem cobertura temporal verificada"));
     }
 
     @Test
     void rejeitaCatalogoAdulteradoEPreservaEdicaoEmpacotada() throws IOException {
         String texto = catalogoOriginal();
-        gravar(texto);
-        Files.writeString(diretorio.resolve("catalogo.tsv"), texto.replace("Agenda Online", "Agenda modificada"));
-        Resultado resultado = executar("agenda online", "--catalogo", diretorio.toString());
+        String digestAprovado = gravar(texto);
+        gravar(texto.replace("Agenda Online", "Agenda modificada"));
+        Resultado resultado = executar("agenda online", "--catalogo", diretorio.toString(),
+                "--catalogo-sha256", digestAprovado);
         assertEquals(3, resultado.codigo());
         assertTrue(resultado.saida().isEmpty());
         assertTrue(resultado.erros().contains("Catálogo indisponível ou inválido"));
         assertTrue(executar("agenda online").saida().contains("b3-mo-agenda-online"));
+    }
+
+    @Test
+    void aceitaEdicaoComDigestAprovadoSemManifestoNoDiretorio() throws IOException {
+        String digestAprovado = gravar(catalogoOriginal());
+        Files.delete(diretorio.resolve("catalogo.sha256"));
+        Resultado resultado = executar("agenda online", "--catalogo", diretorio.toString(),
+                "--catalogo-sha256", digestAprovado);
+        assertEquals(0, resultado.codigo());
+        assertTrue(resultado.saida().contains("b3-mo-agenda-online"));
     }
 
     @ParameterizedTest
@@ -143,8 +156,8 @@ class ConsultaRegulatoriaTests {
                     "2019-04-20\t-\t2019-04-20\t-");
             default -> throw new AssertionError(alteracao);
         };
-        gravar(alterado);
-        Resultado resultado = executar("agenda", "--catalogo", diretorio.toString());
+        String digestAprovado = gravar(alterado);
+        Resultado resultado = executar("agenda", "--catalogo", diretorio.toString(), "--catalogo-sha256", digestAprovado);
         assertEquals(3, resultado.codigo());
         assertTrue(resultado.saida().isEmpty());
     }
@@ -154,13 +167,17 @@ class ConsultaRegulatoriaTests {
         assertEquals(2, executar("de e para").codigo());
         assertEquals(2, executar("agenda", "--em", "2026-02-30").codigo());
         assertEquals(2, executar("agenda", "--em").codigo());
+        assertEquals(2, executar("agenda", "--catalogo", diretorio.toString()).codigo());
+        assertEquals(2, executar("agenda", "--catalogo-sha256", "0".repeat(64)).codigo());
         assertEquals(0, executar("--ajuda").codigo());
     }
 
-    private void gravar(String texto) throws IOException {
+    private String gravar(String texto) throws IOException {
         byte[] dados = texto.getBytes(StandardCharsets.UTF_8);
         Files.write(diretorio.resolve("catalogo.tsv"), dados);
-        Files.writeString(diretorio.resolve("catalogo.sha256"), CatalogoRegulatorio.sha256(dados) + "\n");
+        String digest = CatalogoRegulatorio.sha256(dados);
+        Files.writeString(diretorio.resolve("catalogo.sha256"), digest + "\n");
+        return digest;
     }
 
     private static String catalogoOriginal() throws IOException {

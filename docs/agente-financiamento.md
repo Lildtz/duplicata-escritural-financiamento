@@ -1,6 +1,6 @@
 # Simulação MCP pelo agente local
 
-A CLI descobre os schemas de `simular_desconto_duplicatas` por HTTPS, fornece o pedido e a definição de entrada ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md)
+A CLI descobre `simular_desconto_duplicatas` por HTTPS e confere os schemas contra o contrato local versionado. Fornece o pedido e a definição local ao provedor selecionado e valida os argumentos propostos. A identidade, a autorização e a simulação pertencem ao Banco DUP. [ADR 0014](adr/0014-agente-local-de-financiamento.md) · [ADR 0015](adr/0015-provedores-llm-agente-financiamento.md) · [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md)
 
 A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge aprovada. Execute a CLI pelo bootJAR do módulo. O PR #58 recuperou a publicação das três imagens da plataforma após a falha do PR #56. O ADR 0018 registra simulação confirmada, retomada e equivalência com o pedido completo em ensaio real com OpenAI, MCP HTTPS e RDE simulado. Após ajuste no prompt, a abstenção passou em um ensaio focado. Os cenários usam dados fictícios e a confirmação é fornecida pela fixture. A tentativa com Ollama foi interrompida por pressão de memória antes da primeira inferência. O roteiro local e a verificação no limite da janela seguem pendentes. [Evidências dos ensaios](adr/0018-ai-evals-reproduziveis.md#aceite-operacional) · [Evidências da integração](adr/0015-provedores-llm-agente-financiamento.md#integração-publicação-e-aceite-operacional) · [Aceite da recuperação](continuous-delivery.md#aceite-operacional-da-recuperação-do-ghcr)
 
@@ -16,8 +16,14 @@ A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge
 
 Exemplo de pedido fictício com dados da fixture. “Quero simular o desconto da duplicata de IUD 00000000000000000001 na agenda agenda-fixture, com taxa de 2% ao mês. O enquadramento do IOF é REGIME_GERAL_PJ e a tarifa é desconhecida.”
 
-A CLI exibe apenas o conteúdo estruturado validado da ferramenta em `stdout`,
-inclusive estados sem cálculo e falhas com código e mensagem do Banco DUP.
+Confira cada premissa exibida. Uma proposta formalmente válida pode conter
+um valor inferido ou inventado pelo modelo. Propostas incompletas ou
+incompatíveis encerram o turno antes do `SIM`.
+
+A CLI exibe o conteúdo estruturado validado em `stdout`. Confere a Agenda,
+os IUDs e as premissas devolvidas contra a proposta confirmada. Falhas usam o
+código do Banco DUP e uma mensagem local. Uma resposta incompatível encerra o
+turno com `RESPOSTA_MCP_INVALIDA` sem saída financeira.
 Avisos e confirmação usam `stderr`. Os limites são 4 KiB de pedido em UTF-8,
 1.024 tokens de saída do modelo, 30 s compartilhados entre a descoberta MCP e
 a interpretação, 23 s para a ferramenta e 70 s de processamento ativo. A
@@ -39,7 +45,7 @@ reaproveitados, e digite um novo `SIM` para executar. A CLI exige a mesma Agenda
 e a mesma lista ordenada de IUDs. Para trocar o recorte, envie um pedido completo.
 Pedidos sem o comando de retomada são interpretados sem as premissas retidas.
 
-Cada interação valida os argumentos no schema recém-descoberto. A chamada ao Banco DUP
+Cada interação confere a descoberta MCP e valida os argumentos pelo contrato local. A chamada ao Banco DUP
 revalida o acesso e relê a fotografia autorizada pelo contrato. O limite do
 registro local é 2 KiB UTF-8 e abrange somente Agenda, IUDs, taxa mensal,
 enquadramento de IOF e tarifa. O JSON de pedido e premissas na retomada tem até
@@ -64,7 +70,8 @@ sequenceDiagram
     Operador->>CLI: :retomar com as novas premissas
     CLI->>DUP: Redescobrir schema por MCP HTTPS autenticado
     DUP-->>CLI: Schema da ferramenta
-    CLI->>LLM: Pedido atual e premissas retidas
+    CLI->>CLI: Conferir schemas com o contrato local
+    CLI->>LLM: Pedido atual, premissas retidas e definição local
     LLM-->>CLI: Proposta de argumentos
     CLI->>CLI: Validar schema, Agenda e lista ordenada de IUDs
     CLI-->>Operador: Exibir premissas efetivas e campos reaproveitados
@@ -78,7 +85,7 @@ sequenceDiagram
             SIG-->>DUP: Dados da fotografia ou recusa
         end
         DUP-->>CLI: Resultado estruturado ou falha
-        CLI->>CLI: Atualizar premissas em sucesso ou limpar em recusa
+        CLI->>CLI: Validar resposta e atualizar memória conforme o resultado
         CLI-->>Operador: Resultado estruturado
     else Usuário cancela
         CLI-->>Operador: Interação cancelada
@@ -100,7 +107,9 @@ própria, com MCP stdio e ambiente mínimo.
 
 A chave OpenAI por si só é inerte. Seletor vazio ou desconhecido e configuração incompleta de OpenAI encerram a CLI na inicialização. Falhas do provedor encerram a jornada sem reenvio ou troca automática.
 
-O adapter envia o pedido, as instruções, a definição da ferramenta e as premissas fictícias da retomada na contagem gratuita e na geração. A geração usa `store=false` e depende da reserva monetária e do prazo restante. A chave OpenAI é restrita aos dois POSTs e o Bearer ao MCP. A confirmação com `SIM` autoriza a simulação MCP depois da interpretação. O contrato foi validado com HTTP simulado. [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
+Em cada turno OpenAI, a CLI informa o destino e as categorias de dados enviadas. Digite `ENVIAR` para autorizar a contagem de tokens e a geração. Em `:retomar`, o aviso inclui as premissas que serão reaproveitadas. Qualquer outra resposta ou EOF encerra o turno com `ENVIO_OPENAI_RECUSADO` antes de acessar o provedor e limpa as premissas retidas. A espera fica fora do prazo ativo. Após a interpretação, confira o conjunto proposto e digite `SIM` para autorizar a simulação MCP. No Ollama, a CLI pede apenas a confirmação financeira.
+
+A sessão captura o recurso MCP, o Bearer e o provedor na inicialização. Abra outra execução para mudar o recorte de identidade ou o destino. A contagem e a geração recebem o pedido atual, as instruções, a definição local da ferramenta e, quando aplicável, as premissas fictícias retomadas. O Bearer e a chave OpenAI têm destinos distintos e o fluxo bloqueia a inclusão das credenciais configuradas no pedido externo. A classificação do texto livre como fictício depende do operador. A geração mantém `store=false`, a reserva monetária e o prazo restante. O orçamento rejeita repetições por impressões locais com sal por execução. [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-2--envio-externo-e-memória) · [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
 
 ## Verificação
 
@@ -110,10 +119,13 @@ O adapter envia o pedido, as instruções, a definição da ferramenta e as prem
 - O ensaio com Ollama usa essa integração HTTPS e `GatewayRde` simulado. Em estação preparada conforme o ADR 0018, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew --offline :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal' --rerun` fora da CI. Consulte as medições por caso no relatório JUnit. A CI exclui a tag `modelo-real` mesmo com a opção de demonstração. [Roteiro e limites](adr/0018-ai-evals-reproduziveis.md#roteiro-optativo-do-incremento-3)
 
 A validação vertical completa inclui a Signatária real da fixture e a fronteira RDE. As evidências desse fluxo constam no [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical).
+
+Com a coleta optativa ativa, os bloqueios financeiros do ADR 0020 publicam motivos fixos. A confirmação da proposta e o consentimento de envio externo têm motivos distintos. As capturas verificam as premissas exibidas e o efeito de cada decisão sobre a chamada financeira. [Motivos de bloqueio](observabilidade-ia.md#motivos-de-bloqueio) · [Capturas financeiras](evidencias/guardrails/consolidacao.md#capturas-do-incremento-1)
+
 ## Consulta regulatória
 
 Gere o JAR do agente com `:duplicata-escritural-agente-financiamento:bootJar` e instale o servidor com `:duplicata-escritural-regulacao-mcp:installDist`. Execute `java -jar JAR_DO_AGENTE --regulacao DIRETÓRIO_DA_DISTRIBUIÇÃO`, indicando o diretório instalado que contém `lib`. Em stdin, envie uma linha JSON, por exemplo `{"pergunta":"lei art. 3","dataReferencia":"2019-04-20"}`. As opções de inicialização documentadas no servidor podem seguir o diretório.
 
-O modo explícito negocia MCP stdio, valida a entrada e a saída pelos schemas publicados e imprime o resultado estruturado em stdout. O ambiente do subprocesso contém apenas variáveis de sistema necessárias no Windows e diretórios temporários. A consulta lexical é o padrão. A síntese pode ser solicitada com `"sintetizar":true` e usa o Ollama local do servidor. O modo financeiro usa sua própria configuração, modelo e sessão MCP.
+O modo explícito negocia MCP stdio, valida a entrada e a saída pelos schemas publicados e imprime o resultado estruturado em stdout. O ambiente do subprocesso contém apenas variáveis de sistema necessárias no Windows e diretórios temporários. Para ativar um catálogo externo, passe `--catalogo DIRETÓRIO --catalogo-sha256 DIGEST_APROVADO` após o diretório da distribuição e obtenha o digest do registro de revisão independente. A consulta lexical é o padrão. A síntese pode ser solicitada com `"sintetizar":true` e usa o Ollama local do servidor. O modo financeiro usa sua própria configuração, modelo e sessão MCP. [Revisão do catálogo](consulta-regulatoria.md#revisão-do-catálogo)
 
 O agente aceita até 4 KiB na linha de entrada e 64 KiB por mensagem de resposta. O intercâmbio tem prazo total de 40 s. Se a troca terminar dentro desse prazo, o agente fecha stdin e força o encerramento caso o servidor continue ativo. Se a troca travar, o agente força o encerramento quando o prazo expirar. Falhas de protocolo ou indisponibilidade encerram o comando com código diferente de zero. Abstenções e falhas da síntese preservam a representação estruturada do servidor. [Contrato e execução do servidor](consulta-regulatoria.md#servidor-mcp-stdio)

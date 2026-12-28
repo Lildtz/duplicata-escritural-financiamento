@@ -36,11 +36,16 @@ record CatalogoRegulatorio(String revisao, List<CatalogoRegulatorio.Evidencia> e
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
     static CatalogoRegulatorio carregar(InputStream dados, InputStream manifesto) throws IOException {
-        byte[] bytes = dados.readNBytes(TAMANHO_MAXIMO + 1);
         byte[] hashManifesto = manifesto.readNBytes(67);
-        String esperado = new String(hashManifesto, StandardCharsets.US_ASCII).strip();
-        if (bytes.length > TAMANHO_MAXIMO || hashManifesto.length > 66
-                || !SHA256.matcher(esperado).matches() || !sha256(bytes).equals(esperado)) {
+        if (hashManifesto.length > 66) {
+            throw new IllegalArgumentException("Manifesto do catálogo inválido.");
+        }
+        return carregar(dados, new String(hashManifesto, StandardCharsets.US_ASCII).strip());
+    }
+
+    static CatalogoRegulatorio carregar(InputStream dados, String esperado) throws IOException {
+        byte[] bytes = dados.readNBytes(TAMANHO_MAXIMO + 1);
+        if (bytes.length > TAMANHO_MAXIMO || !SHA256.matcher(esperado).matches() || !sha256(bytes).equals(esperado)) {
             throw new IllegalArgumentException("Tamanho ou SHA-256 do catálogo inválido.");
         }
 

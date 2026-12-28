@@ -42,7 +42,11 @@ public final class SessaoAgenteFixture {
 
     public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
             Consumer<String> aposResultado, BiPredicate<Integer, String> antesDeConfirmar) {
-        var jornada = new JornadaSimulacao(modelo);
+        return executar(pedidos, recurso, token, tls, modelo, aposResultado, antesDeConfirmar, false);
+    }
+
+    public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
+            Consumer<String> aposResultado, BiPredicate<Integer, String> antesDeConfirmar, boolean envioExterno) {
         var entrada = new BufferedInputStream(new ByteArrayInputStream(pedidos.getBytes(StandardCharsets.UTF_8)));
         var resultados = new ByteArrayOutputStream();
         var mensagens = new ByteArrayOutputStream();
@@ -53,6 +57,8 @@ public final class SessaoAgenteFixture {
                 aposResultado.accept(resultado);
             }
         }; var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
+            var jornada = new JornadaSimulacao(modelo, System::nanoTime, MetricasInferencia.DESATIVADAS,
+                    envioExterno ? pedido -> AgenteFinanciamento.confirmarEnvioOpenAi(entrada, stderr, pedido) : null);
             var turno = new AtomicInteger();
             AgenteFinanciamento.executarSessao(entrada, stdout, stderr, (pedido, confirmar) -> {
                 int numero = turno.incrementAndGet();

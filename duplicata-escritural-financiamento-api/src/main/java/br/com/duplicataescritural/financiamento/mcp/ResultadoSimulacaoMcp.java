@@ -26,26 +26,29 @@ final class ResultadoSimulacaoMcp {
                 "estado": {"enum": ["CALCULADA", "SEM_ITENS", "INDETERMINADA", "IMPEDIDA", "FALHA"]},
                 "codigo": {"type": "string"},
                 "mensagem": {"type": "string"},
-                "referenciaAgenda": {"type": "string"},
-                "fotografia": {"type": "object",
+                "referenciaAgenda": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+                "fotografia": {"type": "object", "additionalProperties": false,
                   "required": ["referenciaEm", "versao", "dataComercial"],
                   "properties": {
                   "referenciaEm": {"type": "string", "format": "date-time"},
                   "versao": {"enum": ["LEGADA", "VERSIONADA"]},
                   "dataComercial": {"type": "string", "format": "date"}
                 }},
-                "selecionadas": {"type": "array", "items": {"type": "object", "properties": {
-                  "iud": {"type": "string"}, "vencimento": {"type": "string", "format": "date"},
+                "selecionadas": {"type": "array", "maxItems": 10, "items": {"type": "object",
+                  "additionalProperties": false, "required": ["iud", "vencimento", "valorNominal"], "properties": {
+                  "iud": {"$ref": "#/$defs/iud"}, "vencimento": {"type": "string", "format": "date"},
                   "valorNominal": {"$ref": "#/$defs/decimal"}
                 }}},
-                "exclusoes": {"type": "array", "items": {"type": "object", "properties": {
-                  "iud": {"type": "string"}, "motivo": {"type": "string"},
+                "exclusoes": {"type": "array", "maxItems": 10, "items": {"type": "object",
+                  "additionalProperties": false, "required": ["iud", "motivo", "motivosElegibilidade"], "properties": {
+                  "iud": {"$ref": "#/$defs/iud"}, "motivo": {"$ref": "#/$defs/codigo"},
                   "motivosElegibilidade": {"$ref": "#/$defs/motivos"}
                 }}},
-                "impedimentos": {"type": "array", "items": {"type": "object", "properties": {
-                  "iud": {"type": "string"}, "motivos": {"$ref": "#/$defs/motivos"}
+                "impedimentos": {"type": "array", "maxItems": 10, "items": {"type": "object",
+                  "additionalProperties": false, "required": ["iud", "motivos"], "properties": {
+                  "iud": {"$ref": "#/$defs/iud"}, "motivos": {"$ref": "#/$defs/motivos"}
                 }}},
-                "desconto": {"type": "object",
+                "desconto": {"type": "object", "additionalProperties": false,
                   "required": ["dataAntecipacao", "taxaDescontoMensal", "saldoRemanescenteTotal",
                     "encargoFinanceiroTotal", "valorAntecipadoTotalAntesDeTributosETarifas", "duplicatas"],
                   "properties": {
@@ -54,23 +57,26 @@ final class ResultadoSimulacaoMcp {
                   "saldoRemanescenteTotal": {"$ref": "#/$defs/decimal"},
                   "encargoFinanceiroTotal": {"$ref": "#/$defs/decimal"},
                   "valorAntecipadoTotalAntesDeTributosETarifas": {"$ref": "#/$defs/decimal"},
-                  "duplicatas": {"type": "array", "items": {"type": "object", "properties": {
-                    "iud": {"type": "string"}, "vencimento": {"type": "string", "format": "date"},
+                  "duplicatas": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
+                    "additionalProperties": false, "required": ["iud", "vencimento", "diasCorridos",
+                      "saldoRemanescente", "encargoFinanceiro", "valorAntecipadoAntesDeTributosETarifas"], "properties": {
+                    "iud": {"$ref": "#/$defs/iud"}, "vencimento": {"type": "string", "format": "date"},
                     "diasCorridos": {"type": "integer"},
                     "saldoRemanescente": {"$ref": "#/$defs/decimal"},
                     "encargoFinanceiro": {"$ref": "#/$defs/decimal"},
                     "valorAntecipadoAntesDeTributosETarifas": {"$ref": "#/$defs/decimal"}
                   }}}
                 }},
-                "custos": {"type": "object", "properties": {
-                  "enquadramentoIof": {"type": "string"},
+                "custos": {"type": "object", "additionalProperties": false,
+                  "required": ["enquadramentoIof", "motivosSemLiquido", "iof"], "properties": {
+                  "enquadramentoIof": {"$ref": "#/$defs/codigo"},
                   "tarifa": {"$ref": "#/$defs/decimal"},
                   "valorAposIofAntesDeTarifa": {"$ref": "#/$defs/decimal"},
                   "valorLiquidoEstimado": {"$ref": "#/$defs/decimal"},
                   "motivosSemLiquido": {"$ref": "#/$defs/motivos"},
-                  "iof": {"type": "object", "properties": {
+                  "iof": {"type": "object", "additionalProperties": false, "required": ["estado"], "properties": {
                     "estado": {"enum": ["CALCULADO", "INDETERMINADO"]},
-                    "motivo": {"type": "string"}, "regraFiscal": {"type": "string"},
+                    "motivo": {"$ref": "#/$defs/codigo"}, "regraFiscal": {"$ref": "#/$defs/codigo"},
                     "dataAntecipacao": {"type": "string", "format": "date"},
                     "baseOperacao": {"$ref": "#/$defs/decimal"}, "aliquotaDiaria": {"$ref": "#/$defs/decimal"},
                     "aliquotaAdicional": {"$ref": "#/$defs/decimal"}, "valorDiario": {"$ref": "#/$defs/decimal"},
@@ -79,8 +85,10 @@ final class ResultadoSimulacaoMcp {
                 }}
               },
               "$defs": {
+                "iud": {"type": "string", "pattern": "^[0-9]{20}$"},
+                "codigo": {"type": "string", "pattern": "^[A-Z0-9_]+$", "maxLength": 80},
                 "decimal": {"type": "string", "pattern": "^-?[0-9]+(\\\\.[0-9]+)?$"},
-                "motivos": {"type": "array", "items": {"type": "string"}}
+                "motivos": {"type": "array", "items": {"$ref": "#/$defs/codigo"}}
               }
             }
             """;

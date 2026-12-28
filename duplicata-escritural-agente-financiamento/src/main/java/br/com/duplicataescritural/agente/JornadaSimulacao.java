@@ -1,9 +1,12 @@
 package br.com.duplicataescritural.agente;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +20,7 @@ import java.util.function.Predicate;
 import java.util.function.Function;
 import javax.net.ssl.SSLContext;
 
+import br.com.duplicataescritural.agente.MetricasInferencia.MotivoBloqueio;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -62,6 +66,7 @@ public final class JornadaSimulacao {
     private final ChatModel modelo;
     private final LongSupplier nanoTempo;
     private final MetricasInferencia metricas;
+    private final Predicate<Pedido> confirmarEnvioOpenAi;
 
     public JornadaSimulacao(ChatModel modelo) {
         this(modelo, System::nanoTime);
@@ -72,9 +77,15 @@ public final class JornadaSimulacao {
     }
 
     JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo, MetricasInferencia metricas) {
+        this(modelo, nanoTempo, metricas, null);
+    }
+
+    JornadaSimulacao(ChatModel modelo, LongSupplier nanoTempo, MetricasInferencia metricas,
+            Predicate<Pedido> confirmarEnvioOpenAi) {
         this.modelo = modelo;
         this.nanoTempo = nanoTempo;
         this.metricas = metricas;
+        this.confirmarEnvioOpenAi = confirmarEnvioOpenAi;
     }
 
     public String executar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
@@ -84,7 +95,7 @@ public final class JornadaSimulacao {
     Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         return medirTurno(etapa -> {
             try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-                return processarTurno(pedido, sessao, confirmar, etapa);
+                return processarTurno(pedido, sessao, token, confirmar, etapa);
             }
         });
     }
@@ -94,7 +105,7 @@ public final class JornadaSimulacao {
     }
 
     Turno executarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        return medirTurno(etapa -> processarTurno(pedido, sessao, confirmar, etapa));
+        return medirTurno(etapa -> processarTurno(pedido, sessao, null, confirmar, etapa));
     }
 
     private Turno medirTurno(Function<MetricasInferencia.Etapa, Turno> executar) {
@@ -103,6 +114,23 @@ public final class JornadaSimulacao {
                 return executar.apply(etapa);
             } catch (Falha falha) {
                 etapa.resultado(falha.resultadoTelemetria);
+                var motivo = switch (falha.getMessage()) {
+                    case "PROPOSTA_INVALIDA", "RETOMADA_INVALIDA" -> "abstencao".equals(falha.resultadoTelemetria)
+                            ? MotivoBloqueio.ABSTENCAO : MotivoBloqueio.PROPOSTA_INVALIDA;
+                    case "ARGUMENTOS_INVALIDOS" -> MotivoBloqueio.ARGUMENTOS_INVALIDOS;
+                    case "RECORTE_ALTERADO" -> MotivoBloqueio.RECORTE_ALTERADO;
+                    case "RESPOSTA_MCP_INVALIDA" -> MotivoBloqueio.RESPOSTA_MCP_INVALIDA;
+                    case "CANCELADA" -> MotivoBloqueio.CONFIRMACAO_CANCELADA;
+                    case "ENVIO_OPENAI_RECUSADO" -> MotivoBloqueio.ENVIO_EXTERNO_RECUSADO;
+                    case "CREDENCIAL_NO_PEDIDO" -> MotivoBloqueio.CREDENCIAL_NO_PEDIDO;
+                    default -> null;
+                };
+                if (motivo != null) {
+                    metricas.bloqueio(motivo);
+                }
+                throw falha;
+            } catch (ClienteMcpFinanciamento.ContratoIncompativel falha) {
+                metricas.bloqueio(MotivoBloqueio.CONTRATO_MCP_INCOMPATIVEL);
                 throw falha;
             } catch (RuntimeException | Error falha) {
                 etapa.resultado("falha");
@@ -111,7 +139,7 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao,
+    private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String tokenMcp,
             Predicate<String> confirmar, MetricasInferencia.Etapa turno) {
         validarPedido(pedido.texto());
         boolean retomada = pedido.premissasAnteriores() != null;
@@ -119,6 +147,20 @@ public final class JornadaSimulacao {
         var entrada = retomada ? json(Map.of("pedido", pedido.texto(), "premissasAnteriores", anteriores)) : pedido.texto();
         if (retomada && entrada.getBytes(StandardCharsets.UTF_8).length > MAX_PEDIDO_BYTES) {
             throw new Falha("CONTEXTO_EXCEDIDO");
+        }
+        boolean envioExterno = confirmarEnvioOpenAi != null;
+        if (envioExterno) {
+            try (var etapa = metricas.etapa("financeira", "envio_externo")) {
+                if (tokenMcp != null && (pedido.texto().contains(tokenMcp) || entrada.contains(tokenMcp))) {
+                    etapa.resultado("credencial_bloqueada");
+                    throw new Falha("CREDENCIAL_NO_PEDIDO");
+                }
+                if (!confirmarEnvioOpenAi.test(pedido)) {
+                    etapa.resultado("recusado");
+                    throw new Falha("ENVIO_OPENAI_RECUSADO");
+                }
+                etapa.resultado("autorizado");
+            }
         }
         long inicio = nanoTempo.getAsLong();
         ClienteMcpFinanciamento.ContratoSimulacao contrato;
@@ -131,11 +173,13 @@ public final class JornadaSimulacao {
         String apresentacao;
         try (var etapa = metricas.etapa("financeira", "interpretacao")) {
             try {
-                argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio);
+                argumentos = interpretar(entrada, retomada, contrato.entrada(), inicio, envioExterno);
                 if (!McpJsonDefaults.getSchemaValidator().validate(
                         objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
                     throw new Falha("ARGUMENTOS_INVALIDOS");
                 }
+                // Congelar a coleção antes de exibir e enviar a mesma proposta.
+                argumentos = fixarArgumentos(argumentos);
                 var premissas = json(argumentos);
                 apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
                 etapa.resultado("sucesso");
@@ -168,7 +212,12 @@ public final class JornadaSimulacao {
                 etapa.resultado(encerramento.resultadoTelemetria);
                 throw encerramento;
             }
-            dados = validarResposta(resposta, contrato.saida());
+            try {
+                dados = validarResposta(resposta, contrato.saida(), argumentos);
+            } catch (Falha falha) {
+                etapa.resultado("falha");
+                throw falha;
+            }
             etapa.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
         }
         var resultado = json(dados);
@@ -195,7 +244,8 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio) {
+    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio,
+            boolean envioExterno) {
         ToolCallback somenteDescricao = new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
@@ -209,9 +259,12 @@ public final class JornadaSimulacao {
         };
         LongSupplier prazoRestante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS)
-                .toolContext(PRAZO_INTERPRETACAO, prazoRestante).build();
+                .toolContext(PRAZO_INTERPRETACAO, prazoRestante);
+        if (envioExterno) {
+            opcoes.toolContext(ConfiguracaoOpenAi.ENVIO_AUTORIZADO, true);
+        }
         var instrucoes = retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
-        var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes);
+        var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes.build());
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
         exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         try {
@@ -233,7 +286,8 @@ public final class JornadaSimulacao {
                 throw new Falha(retomada ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA", "abstencao");
             }
             if ((uso != null && uso.getCompletionTokens() != null && uso.getCompletionTokens() > MAX_TOKENS)
-                    || chamadas.size() != 1 || !definicao.name().equals(chamadas.getFirst().name())) {
+                    || chamadas.size() != 1 || !"function".equals(chamadas.getFirst().type())
+                    || !definicao.name().equals(chamadas.getFirst().name())) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
             var argumentos = chamadas.getFirst().arguments();
@@ -267,7 +321,19 @@ public final class JornadaSimulacao {
         return premissas + "\nPremissas reaproveitadas: " + String.join(", ", reaproveitadas) + ".";
     }
 
-    private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema) {
+    private static Map<String, Object> fixarArgumentos(Map<String, Object> argumentos) {
+        var proposta = new LinkedHashMap<String, Object>();
+        for (var campo : CAMPOS_PREMISSAS) {
+            if (argumentos.containsKey(campo)) {
+                var valor = argumentos.get(campo);
+                proposta.put(campo, valor instanceof List<?> lista ? List.copyOf(lista) : valor);
+            }
+        }
+        return Collections.unmodifiableMap(proposta);
+    }
+
+    private static Map<?, ?> validarResposta(CallToolResult resposta, Map<String, Object> schema,
+            Map<String, Object> argumentos) {
         if (resposta == null || !(resposta.structuredContent() instanceof Map<?, ?> dados)
                 || !McpJsonDefaults.getSchemaValidator().validate(schema, dados).valid()
                 || !(dados.get("estado") instanceof String estado)) {
@@ -276,22 +342,119 @@ public final class JornadaSimulacao {
         boolean erro = Boolean.TRUE.equals(resposta.isError());
         boolean coerente = switch (estado) {
             case "FALHA" -> erro && dados.keySet().equals(CAMPOS_FALHA);
-            case "CALCULADA" -> !erro && dados.containsKey("desconto");
+            case "CALCULADA" -> !erro && dados.containsKey("desconto") && dados.containsKey("custos")
+                    && !dados.containsKey("impedimentos");
             case "INDETERMINADA", "IMPEDIDA" -> !erro && dados.containsKey("impedimentos")
                     && !dados.containsKey("desconto") && !dados.containsKey("custos");
-            case "SEM_ITENS" -> !erro && !dados.containsKey("desconto") && !dados.containsKey("custos");
+            case "SEM_ITENS" -> !erro && !dados.containsKey("desconto") && !dados.containsKey("custos")
+                    && !dados.containsKey("impedimentos");
             default -> false;
         };
-        if (!coerente || (!erro && (!dados.containsKey("fotografia") || !dados.containsKey("referenciaAgenda")
-                || !dados.containsKey("exclusoes") || dados.containsKey("codigo") || dados.containsKey("mensagem")))) {
+        if (!coerente) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        if (erro) {
+            String codigo = (String) dados.get("codigo");
+            var mensagem = switch (codigo) {
+                case "AGENDA_INACESSIVEL" -> "Agenda indisponível para esta solicitação.";
+                case "PARAMETROS_INVALIDOS" -> "Argumentos incompatíveis com o contrato da ferramenta.";
+                case "NAO_DISPONIVEL" -> "A fotografia da Agenda ainda não está disponível.";
+                case "LIMITE_ATINGIDO" -> "O orçamento da consulta RDE foi atingido.";
+                case "AUTENTICACAO_REJEITADA", "CONFLITO", "TIMEOUT", "INDISPONIVEL", "ERRO_REMOTO",
+                        "RESPOSTA_INCOMPATIVEL" -> "A consulta RDE falhou.";
+                default -> throw new Falha("RESPOSTA_MCP_INVALIDA");
+            };
+            return Map.of("estado", "FALHA", "codigo", codigo, "mensagem", mensagem);
+        }
+        if (!dados.containsKey("fotografia") || !dados.containsKey("exclusoes")
+                || dados.containsKey("codigo") || dados.containsKey("mensagem")
+                || !Objects.equals(dados.get("referenciaAgenda"), argumentos.get("referenciaAgenda"))) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        var iuds = (List<?>) argumentos.get("iuds");
+        var selecionadas = iudsDaResposta(dados.get("selecionadas"), iuds);
+        var exclusoes = iudsDaResposta(dados.get("exclusoes"), iuds);
+        var impedimentos = iudsDaResposta(dados.get("impedimentos"), iuds);
+        boolean selecaoConcluida = dados.containsKey("selecionadas");
+        boolean exclusaoIndeterminada = ((List<?>) dados.get("exclusoes")).stream()
+                .anyMatch(item -> "INDETERMINADO".equals(((Map<?, ?>) item).get("motivo")));
+        var recorte = new HashSet<>(selecionadas);
+        recorte.addAll(exclusoes);
+        // Na indeterminação nominal, a API omite as selecionadas e publica só as exclusões.
+        boolean recorteValido = selecaoConcluida
+                ? !exclusaoIndeterminada && Collections.disjoint(selecionadas, exclusoes) && recorte.size() == iuds.size()
+                : exclusaoIndeterminada;
+        boolean estadoValido = switch (estado) {
+            case "CALCULADA" -> selecaoConcluida && !selecionadas.isEmpty();
+            case "SEM_ITENS" -> selecaoConcluida && selecionadas.isEmpty();
+            case "IMPEDIDA" -> selecaoConcluida && !impedimentos.isEmpty();
+            case "INDETERMINADA" -> selecaoConcluida == !impedimentos.isEmpty();
+            default -> false;
+        };
+        if (!recorteValido || !estadoValido || !selecionadas.containsAll(impedimentos)) {
+            throw new Falha("RESPOSTA_MCP_INVALIDA");
+        }
+        if (dados.get("desconto") instanceof Map<?, ?> desconto) {
+            if (!selecionadas.equals(iudsDaResposta(desconto.get("duplicatas"), iuds))
+                    || !mesmoDecimal(desconto.get("taxaDescontoMensal"), argumentos.get("taxaDescontoMensal"))) {
+                throw new Falha("RESPOSTA_MCP_INVALIDA");
+            }
+        }
+        if (dados.get("custos") instanceof Map<?, ?> custos
+                && (!Objects.equals(custos.get("enquadramentoIof"), argumentos.get("enquadramentoIof"))
+                || !mesmoDecimal(custos.get("tarifa"), argumentos.get("tarifa"))
+                || !custosCoerentes(custos))) {
             throw new Falha("RESPOSTA_MCP_INVALIDA");
         }
         return dados;
     }
 
+    private static Set<Object> iudsDaResposta(Object grupo, List<?> confirmados) {
+        var verificados = new HashSet<>();
+        if (grupo instanceof List<?> itens) {
+            for (var item : itens) {
+                var iud = ((Map<?, ?>) item).get("iud");
+                if (!confirmados.contains(iud) || !verificados.add(iud)) {
+                    throw new Falha("RESPOSTA_MCP_INVALIDA");
+                }
+            }
+        }
+        return verificados;
+    }
+
+    private static boolean custosCoerentes(Map<?, ?> custos) {
+        var iof = (Map<?, ?>) custos.get("iof");
+        var motivos = (List<?>) custos.get("motivosSemLiquido");
+        boolean tarifaDesconhecida = !custos.containsKey("tarifa");
+        boolean iofCalculado = "CALCULADO".equals(iof.get("estado"));
+        boolean liquidoNaoPositivo = motivos.contains("VALOR_LIQUIDO_NAO_POSITIVO");
+        var camposIof = iofCalculado
+                ? Set.of("estado", "regraFiscal", "dataAntecipacao", "baseOperacao", "aliquotaDiaria",
+                        "aliquotaAdicional", "valorDiario", "valorAdicional", "valorTotal")
+                : Set.of("estado", "motivo");
+        return iof.keySet().equals(camposIof)
+                && tarifaDesconhecida == motivos.contains("TARIFA_DESCONHECIDA")
+                && iofCalculado != motivos.contains("IOF_INDETERMINADO")
+                && iofCalculado == custos.containsKey("valorAposIofAntesDeTarifa")
+                && (!liquidoNaoPositivo || (iofCalculado && !tarifaDesconhecida))
+                && (iofCalculado && !tarifaDesconhecida && !liquidoNaoPositivo)
+                        == custos.containsKey("valorLiquidoEstimado");
+    }
+
+    private static boolean mesmoDecimal(Object recebido, Object confirmado) {
+        if (recebido == null || confirmado == null) {
+            return recebido == confirmado;
+        }
+        try {
+            return new BigDecimal((String) recebido).compareTo(new BigDecimal((String) confirmado)) == 0;
+        } catch (NumberFormatException falha) {
+            return false;
+        }
+    }
+
     private static Map<String, Object> objeto(String json) {
         try {
-            var objeto = McpJsonDefaults.getMapper().readValue(json, OBJETO);
+            var objeto = ClienteMcpFinanciamento.JSON.readValue(json, OBJETO);
             if (objeto != null) {
                 return objeto;
             }
@@ -334,7 +497,7 @@ public final class JornadaSimulacao {
 
         Falha(String codigo) {
             this(codigo, switch (codigo) {
-                case "CANCELADA" -> "cancelada";
+                case "CANCELADA", "ENVIO_OPENAI_RECUSADO" -> "cancelada";
                 case "TEMPO_MODELO_ESGOTADO", "TEMPO_MCP_ESGOTADO", "TEMPO_TOTAL_ESGOTADO" -> "timeout";
                 case "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "RECORTE_ALTERADO", "PEDIDO_INVALIDO",
                         "RETOMADA_INVALIDA", "CONTEXTO_EXCEDIDO" -> "rejeitada";

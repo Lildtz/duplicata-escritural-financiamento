@@ -267,6 +267,17 @@ final class MetricasInferencia {
                 .increment());
     }
 
+    enum MotivoBloqueio {
+        ABSTENCAO, PROPOSTA_INVALIDA, ARGUMENTOS_INVALIDOS, RECORTE_ALTERADO, CONTRATO_MCP_INCOMPATIVEL,
+        RESPOSTA_MCP_INVALIDA, CONFIRMACAO_CANCELADA, ENVIO_EXTERNO_RECUSADO, CREDENCIAL_NO_PEDIDO,
+        ENVIO_EXTERNO_SEM_CONFIRMACAO
+    }
+
+    void bloqueio(MotivoBloqueio motivo) {
+        registrar(() -> registro.counter("ia.guardrails.bloqueios", "jornada", "financeira",
+                "motivo", motivo.name().toLowerCase(Locale.ROOT)).increment());
+    }
+
     private synchronized void iniciarMedicao() {
         emCurso++;
     }

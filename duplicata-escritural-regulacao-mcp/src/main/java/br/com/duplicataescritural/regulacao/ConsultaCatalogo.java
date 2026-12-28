@@ -24,6 +24,9 @@ record ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar
             etapa.resultado(resultado.sintese() == Sintese.INDISPONIVEL ? "falha_sintese"
                     : resultado.recuperacao() == Recuperacao.SEMANTICA_INDISPONIVEL ? "falha_recuperacao"
                     : resultado.estado().name().toLowerCase(Locale.ROOT));
+            if (resultado.estado() == Estado.SEM_COBERTURA_TEMPORAL) {
+                metricas.bloqueio(MetricasOllama.MotivoBloqueio.SEM_COBERTURA_TEMPORAL);
+            }
             metricas.fichasRecuperadas(resultado.fichas().size());
             return resultado;
         }
@@ -63,7 +66,7 @@ record ConsultaCatalogo(CatalogoRegulatorio catalogo, Path indice, Double limiar
                 try (var etapa = metricas.etapa("regulatoria", "sintese")) {
                     if (!fichas.isEmpty()) {
                         try {
-                            afirmacoes = new SinteseRegulatoria(local).gerar(pergunta, data, fichas);
+                            afirmacoes = new SinteseRegulatoria(local, metricas).gerar(pergunta, data, fichas);
                             estadoSintese = afirmacoes.isEmpty() ? Sintese.SEM_EVIDENCIAS : Sintese.GERADA;
                         } catch (IOException | JacksonException falha) {
                             estadoSintese = Sintese.INDISPONIVEL;

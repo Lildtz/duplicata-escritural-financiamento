@@ -1536,6 +1536,16 @@ O incremento 3 provisiona o dashboard de IA e registra três capturas locais com
 
 **Integração e publicação do ADR 0019.** O [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66) integrou os três incrementos à `main` no merge `fb6d5667f927814267df19685fd3a57ef4a1169d`, com CI pós-merge aprovada. A publicação das três imagens no GHCR foi concluída, recuperando nesta revisão a publicação da API do Banco DUP e do Worker da Signatária. [Registro de Continuous Delivery](continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 
+## Segurança e guardrails de IA
+
+O incremento 1 do ADR 0020 foi aprovado em Code Review, com o P2 encerrado. A CLI valida a consistência dos IUDs por estado e exige custos para resultados calculados, preservando a indeterminação e a ausência justificada de valores. Passaram 103 testes do agente e 38 testes MCP HTTPS offline. [Encerramento do P2](adr/0020-seguranca-e-guardrails-de-ia.md#encerramento-do-p2)
+
+O incremento 2 foi aprovado em Code Review. A confirmação por turno antecede a contagem OpenAI e a confirmação financeira permanece independente. A recusa descarta as premissas retidas. A verificação offline aprovou 111 testes do agente e 38 testes MCP HTTPS. A recusa e o EOF produziram zero requisições no servidor HTTP simulado. [Incremento 2](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-2--envio-externo-e-memória) · [Capturas e reprodução](evidencias/guardrails/README.md)
+
+O incremento 3 foi aprovado em Code Review. A CLI exige digest independente para o catálogo externo, aplica a cobertura temporal e descarta síntese incompatível preservando as evidências regulatórias. A verificação offline aprovou 70 testes do módulo regulatório e três do modo regulatório do agente. [Incremento 3](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-3--catálogo-e-síntese-regulatória) · [Capturas e reprodução](evidencias/guardrails/rag.md)
+
+O incremento 4 foi aprovado em Code Review e conclui tecnicamente o ADR 0020. A validação local aprovou 1.529 testes JUnit e oito casos PromQL. O check remoto **Build e testes** aguarda uma revisão publicada. O contador com motivos fixos tem até dez séries na jornada financeira e quatro na regulatória. O check **Build e testes** incorpora a regressão dos motivos, o isolamento de falhas e a consulta PromQL do painel. As evidências incluem os fluxos financeiros do incremento 1 e os motivos consolidados no Grafana. [Incremento 4](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-4--observabilidade-e-consolidação) · [Capturas e reprodução](evidencias/guardrails/consolidacao.md)
+
 ## Critérios de conclusão
 
 Esta é a Definition of Done das entregas. Aplique os critérios pertinentes ao risco e ao escopo e registre a evidência na revisão da entrega. Uma divergência documental relevante impede marcar a entrega como concluída.

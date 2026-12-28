@@ -13,9 +13,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import br.com.duplicataescritural.regulacao.CatalogoRegulatorio.Evidencia;
+import br.com.duplicataescritural.regulacao.MetricasOllama.MotivoBloqueio;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
-record SinteseRegulatoria(OllamaLocal ollama) {
+record SinteseRegulatoria(OllamaLocal ollama, MetricasOllama metricas) {
     static final String MODELO = "qwen2.5:1.5b";
     private static final int MAX_AFIRMACOES = 3;
     private static final int MAX_TEXTO = 400;
@@ -32,7 +34,10 @@ record SinteseRegulatoria(OllamaLocal ollama) {
             """;
 
     List<Afirmacao> gerar(String pergunta, LocalDate data, List<Evidencia> recuperadas) throws IOException {
-        var contexto = recuperadas.stream().limit(3).toList();
+        var contexto = recuperadas.stream().filter(e -> data == null || e.cobre(data)).limit(3).toList();
+        if (contexto.isEmpty()) {
+            return List.of();
+        }
         var fichas = contexto.stream().collect(Collectors.toMap(Evidencia::id, Function.identity()));
         var dados = contexto.stream().map(e -> Map.of("id", e.id(), "documento", e.documento(), "edicao", e.edicao(),
                 "localizador", e.localizador(), "nota", e.nota(),
@@ -68,36 +73,45 @@ record SinteseRegulatoria(OllamaLocal ollama) {
 
     private List<Afirmacao> validar(JsonNode resposta, Map<String, Evidencia> fichas) throws IOException {
         var mensagem = resposta.path("message");
-        if (!MODELO.equals(resposta.path("model").asString("")) || !resposta.path("done").asBoolean(false)
+        var concluida = resposta.path("done");
+        if (!resposta.isObject() || !mensagem.isObject() || !mensagem.path("content").isString()
+                || !MODELO.equals(resposta.path("model").asString("")) || !concluida.isBoolean() || !concluida.asBoolean()
                 || !"stop".equals(resposta.path("done_reason").asString(""))
                 || !"assistant".equals(mensagem.path("role").asString(""))
                 || (mensagem.has("tool_calls") && (!mensagem.path("tool_calls").isArray()
                 || !mensagem.path("tool_calls").isEmpty()))) {
-            throw new IOException("Resposta de síntese incompatível.");
+            throw sinteseInvalida("Resposta de síntese incompatível.");
         }
-        var conteudo = OllamaLocal.JSON.readTree(mensagem.path("content").asString(""));
+        JsonNode conteudo;
+        try {
+            conteudo = OllamaLocal.JSON.readTree(mensagem.path("content").asString(""));
+        } catch (JacksonException falha) {
+            metricas.bloqueio(MotivoBloqueio.SINTESE_INVALIDA);
+            throw falha;
+        }
         var afirmacoes = conteudo.path("afirmacoes");
         if (!conteudo.isObject() || conteudo.size() != 1 || !afirmacoes.isArray() || afirmacoes.size() > MAX_AFIRMACOES) {
-            throw new IOException("Formato de síntese inválido.");
+            throw sinteseInvalida("Formato de síntese inválido.");
         }
         var resultado = new ArrayList<Afirmacao>();
         for (var afirmacao : afirmacoes) {
             var valorTexto = afirmacao.path("texto");
             var ids = afirmacao.path("ids");
             if (!afirmacao.isObject() || afirmacao.size() != 2 || !valorTexto.isString() || !ids.isArray() || ids.isEmpty()) {
-                throw new IOException("Afirmação inválida.");
+                throw sinteseInvalida("Afirmação inválida.");
             }
             String texto = valorTexto.asString();
             if (texto.isBlank() || texto.length() > MAX_TEXTO || TEXTO_INDEVIDO.matcher(texto).find()) {
-                throw new IOException("Afirmação inválida.");
+                throw sinteseInvalida("Afirmação inválida.");
             }
             var referencias = new LinkedHashSet<Evidencia>();
             for (var id : ids) {
                 if (!id.isString()) {
-                    throw new IOException("ID de referência inválido.");
+                    throw sinteseInvalida("ID de referência inválido.");
                 }
                 Evidencia referencia = fichas.get(id.asString());
                 if (referencia == null || !referencias.add(referencia)) {
+                    metricas.bloqueio(MotivoBloqueio.REFERENCIA_INVALIDA);
                     throw new IOException("Referência fora do contexto ou duplicada.");
                 }
             }
@@ -105,6 +119,11 @@ record SinteseRegulatoria(OllamaLocal ollama) {
         }
         ollama.verificarPrazo();
         return resultado;
+    }
+
+    private IOException sinteseInvalida(String mensagem) {
+        metricas.bloqueio(MotivoBloqueio.SINTESE_INVALIDA);
+        return new IOException(mensagem);
     }
 
     private static Map<String, Object> objeto(Map<String, ?> propriedades) {

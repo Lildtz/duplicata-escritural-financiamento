@@ -77,6 +77,18 @@ jobs:
 
       - name: Executar testes PromQL
         run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          grafana = Path('infra/local/grafana')
+          painel = json.loads((grafana / 'dashboards/observabilidade-ia.json').read_text(encoding='utf-8'))
+          linha = next(p for p in painel['panels'] if p['title'] == 'Guardrails de IA')
+          testes = (grafana / 'tests/indicadores.test.yml').read_text(encoding='utf-8')
+          for painel in linha['panels']:
+              for alvo in painel['targets']:
+                  assert f"- expr: {json.dumps(alvo['expr'])}\n" in testes, alvo['expr']
+          PY
           docker run --rm --network none \
             --mount "type=bind,source=${GITHUB_WORKSPACE}/infra/local/grafana/tests,target=/tests,readonly" \
             --entrypoint /bin/promtool \

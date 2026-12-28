@@ -74,3 +74,33 @@ tests:
         exp_samples:
           - labels: "{job=\"banco-dup\",operacao=\"consultar_duplicatas\"}"
             value: 1.9
+  - name: "Guardrails somam capturas sem fundir jornadas ou motivos"
+    input_series:
+      - series: 'ia_guardrails_bloqueios_total{jornada="financeira",motivo="confirmacao_cancelada",job="mcp-https"}'
+        values: "1"
+      - series: 'ia_guardrails_bloqueios_total{jornada="financeira",motivo="confirmacao_cancelada",job="envio-simulado"}'
+        values: "2"
+      - series: 'ia_guardrails_bloqueios_total{jornada="financeira",motivo="argumentos_invalidos"}'
+        values: "1"
+      - series: 'ia_guardrails_bloqueios_total{jornada="regulatoria",motivo="referencia_invalida"}'
+        values: "1"
+      - series: 'ia_jornada_seconds_count{jornada="financeira",etapa="mcp_chamada",resultado="sucesso"}'
+        values: "1"
+    promql_expr_test:
+      - expr: "sum by (jornada, motivo) (ia_guardrails_bloqueios_total)"
+        eval_time: 0m
+        exp_samples:
+          - labels: '{jornada="financeira",motivo="confirmacao_cancelada"}'
+            value: 3
+          - labels: '{jornada="financeira",motivo="argumentos_invalidos"}'
+            value: 1
+          - labels: '{jornada="regulatoria",motivo="referencia_invalida"}'
+            value: 1
+  - name: "Sem bloqueios observados a tabela fica sem amostras"
+    input_series:
+      - series: 'ia_jornada_seconds_count{jornada="financeira",etapa="mcp_chamada",resultado="sucesso"}'
+        values: "1"
+    promql_expr_test:
+      - expr: "sum by (jornada, motivo) (ia_guardrails_bloqueios_total)"
+        eval_time: 0m
+        exp_samples: []

@@ -539,9 +539,10 @@ As definições são mantidas no Git; edição pela UI está desabilitada para e
 divergência. O volume `duplicata-monitoramento_grafana-data` preserva o SQLite,
 contas e preferências; as séries continuam no volume separado do Prometheus.
 
-O dashboard de IA lê capturas OpenMetrics em um replay de uma JVM por vez. Use o
-[procedimento de reprodução](../../docs/observabilidade-ia.md#replay-de-uma-captura)
-com uma TSDB descartável e o mesmo provisionamento, preservando o volume operacional.
+O dashboard de IA lê capturas OpenMetrics em uma TSDB descartável com o mesmo
+provisionamento. Use o replay individual para as métricas da JVM e o consolidado
+para os contadores de bloqueio das fixtures. [Replay de uma captura](../../docs/observabilidade-ia.md#replay-de-uma-captura) ·
+[Consolidação dos guardrails](../../docs/evidencias/guardrails/consolidacao.md#reprodução)
 
 ### Rotação deliberada com volume persistente
 

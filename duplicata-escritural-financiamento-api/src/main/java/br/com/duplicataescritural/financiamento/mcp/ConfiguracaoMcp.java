@@ -14,6 +14,7 @@ import br.com.duplicataescritural.financiamento.simulacao.aplicacao.ServicoSimul
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
 import jakarta.servlet.DispatcherType;
@@ -58,6 +59,9 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 @Lazy(false)
@@ -101,6 +105,9 @@ public class ConfiguracaoMcp {
     WebMvcStatelessServerTransport transporteMcp(ObservationRegistry observacoes) {
         return WebMvcStatelessServerTransport.builder()
                 .messageEndpoint(ENDPOINT)
+                .jsonMapper(new JacksonMcpJsonMapper(JsonMapper.builder()
+                        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()))
                 .maxRequestSize(MAX_BYTES)
                 .contextExtractor(requisicao -> {
                     var principal = requisicao.principal().orElse(null);

@@ -793,6 +793,8 @@ permanecem como evidência do build anterior, sem nova execução nesta mudança
 workflow/documentação. Os **seis testes PromQL** foram executados nesta revisão.
 O **CI remoto ainda não foi validado** e a entrega **não está integrada à `main`**.
 
+O incremento 4 do ADR 0020 acrescenta ao mesmo passo PromQL casos para o agrupamento dos bloqueios de IA e a ausência de amostras. A expressão da tabela provisionada é conferida contra o arquivo de testes antes de executar o `promtool`. [Observabilidade de IA](observabilidade-ia.md#motivos-de-bloqueio)
+
 Limites: uso HTTP exclusivamente local e secrets em disco privado, sem autenticação
 de produção. Não houve sonda de outra máquina física da LAN. A validação automatizada
 dos dados usou queries e frames da API, complementada pela inspeção visual manual

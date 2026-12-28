@@ -112,10 +112,12 @@ class OpenAiContratoTests {
                 .doesNotContain("Digite SIM", CHAVE, TOKEN_MCP, PEDIDO);
         assertThat(caminhos()).isEmpty();
         verifyNoInteractions(sessao);
+        assertThat(medidores.find("ia.guardrails.bloqueios").tag("motivo", "envio_externo_recusado")
+                .counter().count()).isEqualTo(1);
     }
 
     @Test
-    void adapterRecusaPromptSemConsentimentoEChaveNoConteudo() {
+    void adapterRecusaPromptSemConsentimentoEChaveNoConteudo(@TempDir Path destino) throws IOException {
         responder(req -> {
             throw new AssertionError("O adapter deve bloquear o envio.");
         });
@@ -124,10 +126,15 @@ class OpenAiContratoTests {
         assertThatThrownBy(() -> modelo.call(semConsentimento)).hasMessage("Envio OpenAI sem confirmação do turno.");
         assertThatThrownBy(() -> modelo.call(prompt(CHAVE))).hasMessage("Credencial presente no pedido OpenAI.");
         assertThat(caminhos()).isEmpty();
+        for (var motivo : List.of("envio_externo_sem_confirmacao", "credencial_no_pedido")) {
+            assertThat(medidores.find("ia.guardrails.bloqueios").tag("motivo", motivo).counter().count()).isEqualTo(1);
+        }
+        assertThat(medidores.scrape()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO);
+        new MetricasInferencia(medidores).exportar(destino, Instant.now());
     }
 
     @Test
-    void bearerMcpNoPedidoFicaForaDaOpenAi() throws Exception {
+    void bearerMcpNoPedidoFicaForaDaOpenAi(@TempDir Path destino) throws Exception {
         responder(req -> {
             throw new AssertionError("O Bearer MCP deve ficar fora do provedor.");
         });
@@ -137,6 +144,10 @@ class OpenAiContratoTests {
                 TOKEN_MCP, SSLContext.getDefault(), proposta -> false))
                 .hasMessage("CREDENCIAL_NO_PEDIDO");
         assertThat(caminhos()).isEmpty();
+        assertThat(medidores.find("ia.guardrails.bloqueios").tag("motivo", "credencial_no_pedido")
+                .counter().count()).isEqualTo(1);
+        assertThat(medidores.scrape()).doesNotContain(CHAVE, TOKEN_MCP, PEDIDO);
+        new MetricasInferencia(medidores).exportar(destino, Instant.now());
     }
 
     @Test
@@ -174,7 +185,8 @@ class OpenAiContratoTests {
             var captura = arquivos.findFirst().orElseThrow();
             assertThat(Files.readString(captura.resolve("snapshot.openmetrics")))
                     .contains("etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"autorizado\"} 2",
-                            "etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"recusado\"} 1")
+                            "etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"recusado\"} 1",
+                            "ia_guardrails_bloqueios_total{jornada=\"financeira\",motivo=\"envio_externo_recusado\"} 1.0 ")
                     .doesNotContain(CHAVE, TOKEN_MCP, PEDIDO, iud, "agenda-ficticia");
         }
         String evidencia = console + novaSessao + "\nHTTP simulado: 2 contagens, 2 gerações, 0 requisições na recusa."

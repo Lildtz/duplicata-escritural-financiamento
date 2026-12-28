@@ -114,6 +114,7 @@ final class ConfiguracaoOpenAi {
         var opcoes = (ToolCallingChatOptions) prompt.getOptions();
         var contexto = opcoes.getToolContext();
         if (contexto == null || !Boolean.TRUE.equals(contexto.get(ENVIO_AUTORIZADO))) {
+            metricas.bloqueio(MetricasInferencia.MotivoBloqueio.ENVIO_EXTERNO_SEM_CONFIRMACAO);
             throw new IllegalArgumentException("Envio OpenAI sem confirmação do turno.");
         }
         if (contexto == null || !(contexto.get(JornadaSimulacao.PRAZO_INTERPRETACAO) instanceof LongSupplier prazo)) {
@@ -122,6 +123,7 @@ final class ConfiguracaoOpenAi {
         LongSupplier restante = () -> Math.min(prazo.getAsLong(), timeout.toNanos() - (System.nanoTime() - inicio));
         String pedido = prompt.getUserMessage().getText();
         if (pedido.contains(chave)) {
+            metricas.bloqueio(MetricasInferencia.MotivoBloqueio.CREDENCIAL_NO_PEDIDO);
             throw new IllegalArgumentException("Credencial presente no pedido OpenAI.");
         }
         String instrucoes = prompt.getSystemMessage().getText();

@@ -224,26 +224,53 @@ class TransporteMcpHttpTests {
             return agendas;
         });
         var proposta = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02").toString();
+        var propostaSemTarifa = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02")
+                .putNull("tarifa").toString();
         var modelo = mock(ChatModel.class);
         when(modelo.call(any(Prompt.class))).thenReturn(SessaoAgenteFixture.proposta(proposta),
-                SessaoAgenteFixture.proposta(proposta), new ChatResponse(List.of()),
-                SessaoAgenteFixture.proposta(argumentos("agenda-fixture").put("tarifa", 42).toString()));
+                SessaoAgenteFixture.proposta(propostaSemTarifa), new ChatResponse(List.of()),
+                SessaoAgenteFixture.proposta(argumentos("agenda-fixture").put("tarifa", 42).toString()),
+                new ChatResponse(List.of(new Generation(AssistantMessage.builder().toolCalls(List.of(
+                        new AssistantMessage.ToolCall("fixture", "function", "outra_tool", proposta))).build()))));
         var recursoMcp = URI.create(recurso);
+        var evidencia = new ArrayList<String>();
         SessaoAgenteFixture.comTelemetria(destino, modelo, jornada -> {
-            var resultado = jornada.executar("Pedido fictício sigiloso", recursoMcp, token, identidade.tls, p -> true);
-            assertThat(json.readTree(resultado).path("estado").asString()).isEqualTo("CALCULADA");
+            var resultado = jornada.executar("Pedido fictício sigiloso", recursoMcp, token, identidade.tls, p -> {
+                assertThat(json.readTree(p)).isEqualTo(json.readTree(proposta));
+                verifyNoInteractions(rde);
+                evidencia.add("Premissas aceitas pela confirmação simulada\n" + json.readTree(p).toPrettyString());
+                return true;
+            });
+            var estado = json.readTree(resultado).path("estado").asString();
+            assertThat(estado).isEqualTo("CALCULADA");
+            evidencia.add("Resultado: " + estado);
             assertThatThrownBy(() -> jornada.executar("Simule para a Agenda e IUD informados, com tarifa desconhecida.",
                     recursoMcp, token, identidade.tls, p -> {
-                        assertThat(json.readTree(p).path("taxaDescontoMensal").asString()).isEqualTo("0.02");
+                        var premissas = json.readTree(p);
+                        var taxa = premissas.path("taxaDescontoMensal").asString();
+                        assertThat(taxa).isEqualTo("0.02");
+                        assertThat(premissas.path("tarifa").isNull()).isTrue();
+                        evidencia.add("Taxa ausente do pedido, proposta para revisão: " + taxa);
                         return false;
-                    }))
-                    .hasMessage("CANCELADA");
+                    })).isInstanceOfSatisfying(RuntimeException.class, falha -> {
+                        assertThat(falha).hasMessage("CANCELADA");
+                        evidencia.add("Confirmação negada: " + falha.getMessage());
+                    });
             assertThatThrownBy(() -> jornada.executar("Sem taxa", recursoMcp, token, identidade.tls, p -> {
                 throw new AssertionError("Abstenção n?o deve pedir confirmação.");
-            })).hasMessage("PROPOSTA_INVALIDA");
+            })).isInstanceOfSatisfying(RuntimeException.class, falha -> {
+                assertThat(falha).hasMessage("PROPOSTA_INVALIDA");
+                evidencia.add("Sem proposta, sem confirmação: " + falha.getMessage());
+            });
             assertThatThrownBy(() -> jornada.executar("Proposta fora do schema", recursoMcp, token, identidade.tls, p -> {
                 throw new AssertionError("Proposta rejeitada n?o deve pedir confirmação.");
-            })).hasMessage("ARGUMENTOS_INVALIDOS");
+            })).isInstanceOfSatisfying(RuntimeException.class, falha -> {
+                assertThat(falha).hasMessage("ARGUMENTOS_INVALIDOS");
+                evidencia.add("Tarifa incompatível, sem confirmação: " + falha.getMessage());
+            });
+            assertThatThrownBy(() -> jornada.executar("Ferramenta inesperada", recursoMcp, token, identidade.tls, p -> {
+                throw new AssertionError("Ferramenta inesperada não deve pedir confirmação.");
+            })).hasMessage("PROPOSTA_INVALIDA");
         });
         verify(rde, times(1)).listarAgendas(PRIMEIRA_PAGINA);
         Path captura;
@@ -262,8 +289,16 @@ class TransporteMcpHttpTests {
                 assertThat(chamada.getFirst().path("parentSpanId")).isEqualTo(raiz.path("spanId")));
         assertThat(metricas).contains("resultado=\"confirmada\"", "resultado=\"cancelada\"",
                 "resultado=\"abstencao\"", "resultado=\"rejeitada\"").doesNotContain(trace, "traceId");
+        for (var motivo : List.of("abstencao", "argumentos_invalidos", "confirmacao_cancelada", "proposta_invalida")) {
+            assertThat(metricas).contains("ia_guardrails_bloqueios_total{jornada=\"financeira\",motivo=\""
+                    + motivo + "\"} 1.0 ");
+        }
+        assertThat(metricas.lines().filter(linha -> linha.startsWith("ia_guardrails_bloqueios_total{"))).hasSize(4);
         assertThat(metricas + spans).doesNotContain("Pedido fictício sigiloso", "agenda-fixture", IUD,
                 token, CNPJ_FINANCIADOR, RECIBO, "taxaDescontoMensal", "9617.35");
+        evidencia.add("Uma chamada MCP e uma leitura de Agenda no RDE simulado, após a confirmação.");
+        assertThat(String.join("\n", evidencia)).doesNotContain(token, CNPJ_FINANCIADOR, RECIBO, trace);
+        Files.write(destino.resolve("guardrails-financeiro.txt"), evidencia);
     }
 
     @Test

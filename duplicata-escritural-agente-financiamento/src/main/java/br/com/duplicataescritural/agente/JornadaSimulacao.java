@@ -20,6 +20,7 @@ import java.util.function.Predicate;
 import java.util.function.Function;
 import javax.net.ssl.SSLContext;
 
+import br.com.duplicataescritural.agente.MetricasInferencia.MotivoBloqueio;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -113,6 +114,23 @@ public final class JornadaSimulacao {
                 return executar.apply(etapa);
             } catch (Falha falha) {
                 etapa.resultado(falha.resultadoTelemetria);
+                var motivo = switch (falha.getMessage()) {
+                    case "PROPOSTA_INVALIDA", "RETOMADA_INVALIDA" -> "abstencao".equals(falha.resultadoTelemetria)
+                            ? MotivoBloqueio.ABSTENCAO : MotivoBloqueio.PROPOSTA_INVALIDA;
+                    case "ARGUMENTOS_INVALIDOS" -> MotivoBloqueio.ARGUMENTOS_INVALIDOS;
+                    case "RECORTE_ALTERADO" -> MotivoBloqueio.RECORTE_ALTERADO;
+                    case "RESPOSTA_MCP_INVALIDA" -> MotivoBloqueio.RESPOSTA_MCP_INVALIDA;
+                    case "CANCELADA" -> MotivoBloqueio.CONFIRMACAO_CANCELADA;
+                    case "ENVIO_OPENAI_RECUSADO" -> MotivoBloqueio.ENVIO_EXTERNO_RECUSADO;
+                    case "CREDENCIAL_NO_PEDIDO" -> MotivoBloqueio.CREDENCIAL_NO_PEDIDO;
+                    default -> null;
+                };
+                if (motivo != null) {
+                    metricas.bloqueio(motivo);
+                }
+                throw falha;
+            } catch (ClienteMcpFinanciamento.ContratoIncompativel falha) {
+                metricas.bloqueio(MotivoBloqueio.CONTRATO_MCP_INCOMPATIVEL);
                 throw falha;
             } catch (RuntimeException | Error falha) {
                 etapa.resultado("falha");

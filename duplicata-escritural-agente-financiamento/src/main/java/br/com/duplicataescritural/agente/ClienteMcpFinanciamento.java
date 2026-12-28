@@ -75,6 +75,8 @@ public final class ClienteMcpFinanciamento {
         ContratoSimulacao descobrir() {
             try {
                 return descobrirContrato();
+            } catch (ContratoIncompativel falha) {
+                throw new ContratoIncompativel("Falha na inicialização ou na descoberta MCP.");
             } catch (Exception falha) {
                 // O SDK pode incluir JSON ou respostas remotas na mensagem da exceção.
                 throw new IllegalStateException("Falha na inicialização ou na descoberta MCP.");
@@ -84,12 +86,12 @@ public final class ClienteMcpFinanciamento {
         private ContratoSimulacao descobrirContrato() {
             var prazo = Duration.ofSeconds(5);
             if (!REVISAO.equals(comContexto(cliente.initialize()).block(prazo).protocolVersion())) {
-                throw new IllegalStateException("Revisão MCP incompatível.");
+                throw new ContratoIncompativel("Revisão MCP incompatível.");
             }
             var pagina = comContexto(cliente.listTools()).block(prazo);
             var ferramentas = pagina.tools();
             if (pagina.nextCursor() != null || ferramentas.size() != 1 || !TOOL.equals(ferramentas.getFirst().name())) {
-                throw new IllegalStateException("Catálogo MCP incompatível.");
+                throw new ContratoIncompativel("Catálogo MCP incompatível.");
             }
             var ferramenta = ferramentas.getFirst();
             return validarContrato(ferramenta.inputSchema(), ferramenta.outputSchema());
@@ -122,7 +124,7 @@ public final class ClienteMcpFinanciamento {
             }
             var schemas = JSON.readValue(recurso.readAllBytes(), new TypeRef<Map<String, Map<String, Object>>>() { });
             if (!schemas.get("entrada").equals(entrada) || !schemas.get("saida").equals(saida)) {
-                throw new IllegalStateException("Schema MCP incompatível.");
+                throw new ContratoIncompativel("Schema MCP incompatível.");
             }
             var definicao = ToolDefinition.builder().name(TOOL)
                     .description("Simula desconto, IOF e tarifa para IUDs de uma fotografia de Agenda autorizada. "
@@ -135,4 +137,10 @@ public final class ClienteMcpFinanciamento {
     }
 
     public record ContratoSimulacao(ToolDefinition entrada, Map<String, Object> saida) { }
+
+    static final class ContratoIncompativel extends IllegalStateException {
+        private ContratoIncompativel(String mensagem) {
+            super(mensagem);
+        }
+    }
 }

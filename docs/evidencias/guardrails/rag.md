@@ -16,6 +16,8 @@ O recorte apresenta uma síntese gerada, uma síntese descartada e uma consulta 
 
 ## Reprodução
 
+O comando abaixo usa a fixture da evidência histórica do incremento 3. No incremento 4, a mesma fixture usa o catálogo fictício Zafira e acrescenta a rejeição de conteúdo incompatível. Na revisão atual, a consulta da síntese descartada retorna duas ocorrências, preservando uma síntese aceita e uma consulta sem cobertura. [Reprodução consolidada](consolidacao.md#reprodução)
+
 Execute na raiz com Java 21 e as dependências no cache.
 
 ```powershell
@@ -37,5 +39,5 @@ Renderize ou capture a transcrição para reproduzir o recorte da CLI. Para o Gr
 | Painel | PromQL | Esperado |
 | --- | --- | --- |
 | Síntese gerada | `ia_jornada_seconds_count{jornada="regulatoria",etapa="sintese",resultado="gerada"}` | 1 |
-| Síntese descartada | `ia_jornada_seconds_count{jornada="regulatoria",etapa="sintese",resultado="indisponivel"}` | 1 |
+| Síntese descartada | `ia_jornada_seconds_count{jornada="regulatoria",etapa="sintese",resultado="indisponivel"}` | 1 na captura histórica, 2 na fixture atual |
 | Consulta sem cobertura | `ia_jornada_seconds_count{jornada="regulatoria",etapa="consulta",resultado="sem_cobertura_temporal"}` | 1 |

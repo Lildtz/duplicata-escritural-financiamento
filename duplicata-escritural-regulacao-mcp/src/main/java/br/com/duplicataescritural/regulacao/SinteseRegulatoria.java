@@ -13,9 +13,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import br.com.duplicataescritural.regulacao.CatalogoRegulatorio.Evidencia;
+import br.com.duplicataescritural.regulacao.MetricasOllama.MotivoBloqueio;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
-record SinteseRegulatoria(OllamaLocal ollama) {
+record SinteseRegulatoria(OllamaLocal ollama, MetricasOllama metricas) {
     static final String MODELO = "qwen2.5:1.5b";
     private static final int MAX_AFIRMACOES = 3;
     private static final int MAX_TEXTO = 400;
@@ -78,31 +80,38 @@ record SinteseRegulatoria(OllamaLocal ollama) {
                 || !"assistant".equals(mensagem.path("role").asString(""))
                 || (mensagem.has("tool_calls") && (!mensagem.path("tool_calls").isArray()
                 || !mensagem.path("tool_calls").isEmpty()))) {
-            throw new IOException("Resposta de síntese incompatível.");
+            throw sinteseInvalida("Resposta de síntese incompatível.");
         }
-        var conteudo = OllamaLocal.JSON.readTree(mensagem.path("content").asString(""));
+        JsonNode conteudo;
+        try {
+            conteudo = OllamaLocal.JSON.readTree(mensagem.path("content").asString(""));
+        } catch (JacksonException falha) {
+            metricas.bloqueio(MotivoBloqueio.SINTESE_INVALIDA);
+            throw falha;
+        }
         var afirmacoes = conteudo.path("afirmacoes");
         if (!conteudo.isObject() || conteudo.size() != 1 || !afirmacoes.isArray() || afirmacoes.size() > MAX_AFIRMACOES) {
-            throw new IOException("Formato de síntese inválido.");
+            throw sinteseInvalida("Formato de síntese inválido.");
         }
         var resultado = new ArrayList<Afirmacao>();
         for (var afirmacao : afirmacoes) {
             var valorTexto = afirmacao.path("texto");
             var ids = afirmacao.path("ids");
             if (!afirmacao.isObject() || afirmacao.size() != 2 || !valorTexto.isString() || !ids.isArray() || ids.isEmpty()) {
-                throw new IOException("Afirmação inválida.");
+                throw sinteseInvalida("Afirmação inválida.");
             }
             String texto = valorTexto.asString();
             if (texto.isBlank() || texto.length() > MAX_TEXTO || TEXTO_INDEVIDO.matcher(texto).find()) {
-                throw new IOException("Afirmação inválida.");
+                throw sinteseInvalida("Afirmação inválida.");
             }
             var referencias = new LinkedHashSet<Evidencia>();
             for (var id : ids) {
                 if (!id.isString()) {
-                    throw new IOException("ID de referência inválido.");
+                    throw sinteseInvalida("ID de referência inválido.");
                 }
                 Evidencia referencia = fichas.get(id.asString());
                 if (referencia == null || !referencias.add(referencia)) {
+                    metricas.bloqueio(MotivoBloqueio.REFERENCIA_INVALIDA);
                     throw new IOException("Referência fora do contexto ou duplicada.");
                 }
             }
@@ -110,6 +119,11 @@ record SinteseRegulatoria(OllamaLocal ollama) {
         }
         ollama.verificarPrazo();
         return resultado;
+    }
+
+    private IOException sinteseInvalida(String mensagem) {
+        metricas.bloqueio(MotivoBloqueio.SINTESE_INVALIDA);
+        return new IOException(mensagem);
     }
 
     private static Map<String, Object> objeto(Map<String, ?> propriedades) {

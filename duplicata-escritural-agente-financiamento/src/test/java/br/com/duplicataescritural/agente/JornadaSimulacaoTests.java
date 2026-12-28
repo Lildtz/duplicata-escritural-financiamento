@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
@@ -67,14 +68,21 @@ class JornadaSimulacaoTests {
     private final AtomicLong nanoTempo = new AtomicLong();
     private final ClienteMcpFinanciamento.Sessao sessao = mock(ClienteMcpFinanciamento.Sessao.class);
     private final ChatModel modelo = mock(ChatModel.class);
-    private final JornadaSimulacao jornada = new JornadaSimulacao(modelo, nanoTempo::get);
+    private final PrometheusMeterRegistry registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+    private final MetricasInferencia metricas = new MetricasInferencia(registro);
+    private final JornadaSimulacao jornada = new JornadaSimulacao(modelo, nanoTempo::get, metricas);
 
-    @Test
-    void falhaAoRegistrarJornadaPreservaCancelamentoESuprimeCaptura(@TempDir Path destino) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"ia.jornada", "ia.guardrails.bloqueios"})
+    void falhaDeRegistroPreservaCancelamentoESuprimeCaptura(String medicao, @TempDir Path destino) throws Exception {
         prepararRetomada();
         var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var falhou = new AtomicBoolean();
         registro.config().onMeterAdded(medidor -> {
-            throw new IllegalStateException("Registro de teste indispon?vel.");
+            if (medicao.equals(medidor.getId().getName())) {
+                falhou.set(true);
+                throw new IllegalStateException("Registro de teste indisponível.");
+            }
         });
         var metricas = new MetricasInferencia(registro, true);
         var instrumentada = new JornadaSimulacao(modelo, nanoTempo::get, metricas);
@@ -82,6 +90,7 @@ class JornadaSimulacaoTests {
         assertThatThrownBy(() -> instrumentada.executar(PEDIDO, sessao, proposta -> false))
                 .hasMessage("CANCELADA");
         verificarSomenteDescoberta();
+        assertThat(falhou).isTrue();
         assertThat(MetricasInferencia.traceparent()).isNull();
         metricas.exportar(destino, Instant.now());
         try (var arquivos = Files.list(destino)) {
@@ -103,15 +112,17 @@ class JornadaSimulacaoTests {
                     CENARIO.replace("agenda-fixture", agenda).replace("00000000000000000001", iud), 1));
             when(sessao.simular(any(), any())).thenReturn(respostaSemItens(agenda, iud));
             instrumentada.executar("Pedido distinto " + i, sessao, proposta -> true);
+            assertThatThrownBy(() -> instrumentada.executar("Pedido cancelado " + iud, sessao, proposta -> false))
+                    .hasMessage("CANCELADA");
             var scrape = registro.scrape("application/openmetrics-text; version=1.0.0");
-            var series = scrape.lines().filter(linha -> linha.startsWith("ia_jornada_"))
+            var series = scrape.lines().filter(linha -> linha.startsWith("ia_jornada_") || linha.startsWith("ia_guardrails_"))
                     .map(linha -> linha.split(" ", 2)[0]).sorted().toList();
             if (i == 1) {
                 seriesIniciais = series;
-                assertThat(series).hasSize(5 * 3);
+                assertThat(series).hasSize(7 * 3 + 1);
                 for (var sufixo : List.of("count", "sum", "max")) {
                     assertThat(series.stream().filter(linha -> linha.startsWith("ia_jornada_seconds_" + sufixo + "{")))
-                            .hasSize(5);
+                            .hasSize(7);
                 }
             }
             assertThat(series).isEqualTo(seriesIniciais);
@@ -122,10 +133,24 @@ class JornadaSimulacaoTests {
             var captura = arquivos.findFirst().orElseThrow();
             var spans = Files.readAllLines(captura.resolve("spans.jsonl"));
             assertThat(spans.stream().filter(linha -> linha.contains("\"etapa\":\"turno\""))
-                    .map(linha -> linha.split("\"traceId\":\"")[1].split("\"")[0]).distinct()).hasSize(30);
+                    .map(linha -> linha.split("\"traceId\":\"")[1].split("\"")[0]).distinct()).hasSize(60);
             assertThat(Files.readString(captura.resolve("snapshot.openmetrics")))
-                    .contains("etapa=\"turno\",jornada=\"financeira\",resultado=\"sucesso\"} 30 ");
+                    .contains("etapa=\"turno\",jornada=\"financeira\",resultado=\"sucesso\"} 30 ",
+                            "ia_guardrails_bloqueios_total{jornada=\"financeira\",motivo=\"confirmacao_cancelada\"} 30.0 ");
         }
+    }
+
+    @Test
+    void confirmaTetoDeMotivosFinanceiros() {
+        for (var motivo : MetricasInferencia.MotivoBloqueio.values()) {
+            metricas.bloqueio(motivo);
+            metricas.bloqueio(motivo);
+        }
+        assertThat(registro.find("ia.guardrails.bloqueios").counters()).hasSize(10).allSatisfy(medidor -> {
+            assertThat(medidor.getId().getTags()).hasSize(2);
+            assertThat(medidor.getId().getTag("jornada")).isEqualTo("financeira");
+            assertThat(medidor.count()).isEqualTo(2);
+        });
     }
 
     @Test
@@ -184,7 +209,7 @@ class JornadaSimulacaoTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"agenda-diferente", "iuds-invertidos", "schema-incompativel", "confirmacao-negada", "ambigua"})
-    void retomadaInvalidaOuCanceladaNaoExecutaFerramenta(String caso) {
+    void retomadaInvalidaOuCanceladaNaoExecutaFerramenta(String caso, @TempDir Path destino) throws Exception {
         prepararRetomada();
         var proposta = switch (caso) {
             case "agenda-diferente" -> CENARIO.replace("agenda-fixture", "outra-agenda");
@@ -212,6 +237,14 @@ class JornadaSimulacaoTests {
         assertThat(saida.resultados().lines()).hasSize(1);
         assertThat(saida.mensagens()).contains(codigo, "Memória da sessão limpa.");
         verify(sessao, times(1)).simular(any(), any());
+        var motivo = switch (caso) {
+            case "schema-incompativel" -> "argumentos_invalidos";
+            case "confirmacao-negada" -> "confirmacao_cancelada";
+            case "ambigua" -> "abstencao";
+            default -> "recorte_alterado";
+        };
+        assertThat(registro.find("ia.guardrails.bloqueios").tag("motivo", motivo).counter().count()).isEqualTo(1);
+        metricas.exportar(destino, Instant.now());
     }
 
     @Test
@@ -477,7 +510,7 @@ class JornadaSimulacaoTests {
     }
 
     @Test
-    void descartaRespostaDeOutraAgendaAntesDeAtualizarAMemoria() {
+    void descartaRespostaDeOutraAgendaAntesDeAtualizarAMemoria(@TempDir Path destino) throws Exception {
         prepararSessao();
         when(sessao.simular(any(), any())).thenReturn(respostaSemItens(), respostaSemItens("outra-agenda"));
 
@@ -487,6 +520,11 @@ class JornadaSimulacaoTests {
         assertThat(saida.resultados()).doesNotContain("outra-agenda");
         assertThat(saida.mensagens()).contains("RESPOSTA_MCP_INVALIDA", "Memória da sessão vazia.");
         verify(sessao, times(2)).simular(any(), any());
+        assertThat(registro.find("ia.guardrails.bloqueios").tag("motivo", "resposta_mcp_invalida")
+                .counter().count()).isEqualTo(1);
+        metricas.exportar(destino, Instant.now());
+        Files.writeString(destino.resolve("resposta-incompativel.txt"), saida.mensagens()
+                + "Respostas publicadas: " + saida.resultados().lines().count() + " (somente a válida).\n");
     }
 
     @ParameterizedTest
@@ -582,7 +620,7 @@ class JornadaSimulacaoTests {
     }
 
     @Test
-    void recusaDerivaNosSchemasDescobertos() throws Exception {
+    void recusaDerivaNosSchemasDescobertos(@TempDir Path destino) throws Exception {
         try (var arquivo = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
             var schemas = ClienteMcpFinanciamento.JSON.readValue(arquivo.readAllBytes(),
                     new TypeRef<Map<String, Map<String, Object>>>() { });
@@ -593,7 +631,16 @@ class JornadaSimulacaoTests {
                     .hasMessage("Schema MCP incompatível.");
             assertThatThrownBy(() -> ClienteMcpFinanciamento.validarContrato(entrada, Map.of("type", "object")))
                     .hasMessage("Schema MCP incompatível.");
+            when(sessao.descobrir()).thenAnswer(chamada ->
+                    ClienteMcpFinanciamento.validarContrato(entrada, Map.of("type", "object")));
+            assertThatThrownBy(() -> jornada.executar(PEDIDO, sessao, CONFIRMACAO_INESPERADA))
+                    .hasMessage("Schema MCP incompatível.");
         }
+        verifyNoInteractions(modelo);
+        verificarSomenteDescoberta();
+        assertThat(registro.find("ia.guardrails.bloqueios").tag("motivo", "contrato_mcp_incompativel")
+                .counter().count()).isEqualTo(1);
+        metricas.exportar(destino, Instant.now());
     }
 
     private void descobertaEm(long segundos) {

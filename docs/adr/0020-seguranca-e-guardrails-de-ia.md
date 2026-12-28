@@ -1,6 +1,6 @@
 # ADR 0020 — Segurança e guardrails de IA
 
-**Status** — Decisão arquitetural formalizada. Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 planejado.
+**Status** — Decisão arquitetural formalizada. Incrementos 1 a 3 aprovados em Code Review, com P2 do incremento 1 encerrado. Incremento 4 aprovado em Code Review. Entrega técnica concluída.
 
 **Base** — `main` em `39570e0a7ec6661f4212e98c420af59e3f1d4d76`.
 
@@ -17,7 +17,7 @@ A CLI interpreta pedidos de simulação em português e acessa o Banco DUP por M
 
 ### Fronteiras de confiança
 
-As conexões tracejadas indicam os controles dos incrementos planejados. O fluxo financeiro já usa confirmação humana e autorização independente na API.
+As conexões tracejadas indicam a coleta optativa em cada JVM. O fluxo financeiro usa confirmação humana e autorização independente na API.
 
 ```mermaid
 flowchart LR
@@ -35,8 +35,11 @@ flowchart LR
     C -->|Evidências e cobertura| R
     R -->|Pergunta e evidências elegíveis| O
     O -->|Proposta de síntese validada antes da publicação| R
-    A -.->|Etapa e decisão sem dados de negócio| T[OpenMetrics e Grafana]
-    R -.->|Etapa e decisão sem conteúdo| T
+    A -.->|Etapas e motivos fixos da jornada financeira| F[Snapshot OpenMetrics do agente]
+    R -.->|Etapas e motivos fixos da jornada regulatória| G[Snapshot OpenMetrics do regulatório]
+    F --> P[Prometheus de replay]
+    G --> P
+    P --> T[Grafana]
 ```
 
 ## Alternativas e consequências
@@ -46,6 +49,7 @@ flowchart LR
 | Proposta financeira | Reforçar o prompt conserva a experiência e cobre instruções de abstenção, com limites de verificabilidade. Entrada estruturada comprovaria a origem de cada premissa com maior esforço do operador. A proposta em linguagem natural com validação e confirmação preserva a capacidade atual e mantém a decisão de execução fora do modelo. |
 | OpenAI | Roteiros fixos permitem verificar a origem do conteúdo enviado, com perda da exploração livre. Ollama exclusivo elimina o envio externo e a experiência multi-provider. A confirmação prévia conserva ambos os provedores, adiciona uma interação e mantém a classificação do texto sob responsabilidade do operador. |
 | Síntese regulatória | Renderizar notas a partir de IDs eliminaria a prosa gerada e reduziria a capacidade de explicar relações entre evidências. A síntese optativa preserva essa utilidade e mantém a consulta somente por evidências para leitura direta da fonte. |
+| Motivos dos bloqueios | Acrescentar o motivo aos temporizadores multiplicaria as séries das etapas. Um contador por decisão complementa as séries de latência com cardinalidade definida pelo catálogo de motivos. |
 
 Os controles cabem nos componentes e dependências adotados e usam as chamadas de inferência previstas. Prompt injection direta ou indireta ainda pode influenciar o conteúdo proposto pelo modelo. A validação, o recorte autorizado e a confirmação limitam seus efeitos observáveis.
 
@@ -84,27 +88,11 @@ A busca lexical e o complemento semântico mantêm o catálogo aprovado e o reco
 
 O incremento 3 foi aprovado em Code Review. O Gradle offline aprovou 70 testes do módulo regulatório e três testes do modo regulatório do agente. As fixtures mantiveram os caminhos lexical, semântico e MCP stdio e confirmaram zero requisições ao Ollama simulado para a data sem cobertura e para a revisão recusada. O replay registrou uma síntese gerada, uma síntese descartada e uma consulta sem cobertura. [Capturas e reprodução](../evidencias/guardrails/rag.md)
 
-## Plano de evidências visuais
+### Incremento 4 — Observabilidade e consolidação
 
-Executar as fixtures do incremento 1 a partir da raiz do repositório.
+Cada controle instrumentado incrementa `ia_guardrails_bloqueios_total` uma vez por decisão, com `jornada` e `motivo` definidos em Java. O agente financeiro tem até dez séries e o executável regulatório tem até quatro. As contagens de bloqueio complementam os temporizadores de jornada. Falhas de transporte e de provedor continuam nos sinais técnicos correspondentes. Uma falha de registro preserva a decisão e suprime a captura inválida pelo mecanismo do ADR 0019.
 
-```powershell
-$env:CI = 'true'
-.\gradlew.bat --offline :duplicata-escritural-agente-financiamento:test --tests '*JornadaSimulacaoTests' `
-    :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests' --tests '*ConfiguracaoMcpTests'
-```
-
-| Captura | Fixture e resultado esperado |
-| --- | --- |
-| Simulação confirmada | `executaUmaSimulacaoSomenteDepoisDaConfirmacao`. Premissas fictícias exibidas, uma chamada financeira e estado `CALCULADA`. |
-| Proposta inválida | `propostaInvalidaEncerraAntesDaConfirmacao`. Premissa obrigatória ausente ou JSON incompatível, com `ARGUMENTOS_INVALIDOS` antes do `SIM`. |
-| Proposta plausível cancelada | `taxaPropostaMasAusenteNoPedidoFicaSujeitaAConfirmacao`. Taxa proposta visível, cancelamento e nenhuma chamada financeira. |
-| Saída incompatível | `descartaRespostaDeOutraAgendaAntesDeAtualizarAMemoria`. Turno rejeitado, sem saída financeira e com memória descartada. |
-| Grafana | `correlacionaTurnoConfirmadoComBancoESinalizaCancelamentoEAbstencao`. Uma chamada confirmada e resultados distintos de rejeição, abstenção e cancelamento. Importar o snapshot isolado conforme o [guia de observabilidade de IA](../observabilidade-ia.md). |
-
-Capturar os recortes da saída da fixture ou do relatório JUnit, com os valores e estados esperados. O painel com motivos específicos dos bloqueios pertence ao incremento 4.
-
-Registrar revisão, versões, comando, fixture, timestamp do snapshot, consulta PromQL e resultado esperado de cada captura. Publicar apenas recortes com dados fictícios e sem credenciais. Vincular as imagens às asserções automatizadas. As capturas do incremento 1 estão planejadas. [Evidências do incremento 2](../evidencias/guardrails/README.md) · [Evidências do incremento 3](../evidencias/guardrails/rag.md)
+O check **Build e testes** cobre os cenários com os testes JUnit do build completo. O passo PromQL confere a expressão provisionada e a executa com amostras de múltiplas fixtures e com vetor vazio. As capturas pendentes do incremento 1 e o painel consolidado foram gerados com dados fictícios, MCP HTTPS local, RDE simulado e modelos simulados. [Vocabulário e painel](../observabilidade-ia.md#motivos-de-bloqueio) · [Capturas, asserções e reprodução](../evidencias/guardrails/consolidacao.md)
 
 ## Impactos documentais
 

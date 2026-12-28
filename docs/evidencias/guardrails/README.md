@@ -1,5 +1,7 @@
 # Evidências do envio externo no ADR 0020
 
+[Capturas financeiras e replay consolidado dos guardrails](consolidacao.md)
+
 Base `5f74e75e3fbd040f9b2dce732fe49b50fcf76563` com o diff local do incremento 2. A fixture usa dados fictícios, servidor HTTP de loopback para a OpenAI e uma sessão MCP simulada. A URL mostrada no aviso da CLI é o destino configurado no modo normal. A fixture direciona a contagem e a geração para o simulador.
 
 ## Fluxos da CLI

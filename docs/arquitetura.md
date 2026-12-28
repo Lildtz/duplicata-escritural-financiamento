@@ -321,7 +321,7 @@ flowchart TB
 
 ### Observabilidade de IA e correlação distribuída
 
-As CLIs registram métricas de inferência e de jornada em snapshots OpenMetrics optativos. Cada replay importa o snapshot de uma única JVM em uma TSDB separada. Spans podem acompanhar a captura em JSONL. O contexto W3C correlaciona as interações via MCP HTTPS até as chamadas RDE e via MCP stdio no subprocesso regulatório.
+As CLIs registram métricas de inferência, etapas de jornada e motivos fixos de bloqueio em snapshots OpenMetrics optativos. O replay usa uma TSDB separada. O ensaio consolidado reúne somente os contadores de bloqueio das fixtures. Spans podem acompanhar a captura da JVM em JSONL. O contexto W3C correlaciona as interações via MCP HTTPS até as chamadas RDE e via MCP stdio no subprocesso regulatório.
 
 ```mermaid
 flowchart LR
@@ -329,20 +329,23 @@ flowchart LR
     banco["API Banco DUP"]
     sig["API Signatária"]
     reg["CLI regulatória"]
-    snap["Snapshot OpenMetrics de uma JVM"]
+    snap["Snapshots OpenMetrics por JVM"]
+    consolidado["Contadores de bloqueio das fixtures simuladas"]
     tsdb["Prometheus de replay · TSDB isolada"]
     gra["Grafana · Observabilidade de IA"]
 
     agente -->|"MCP HTTPS · traceparent"| banco
     banco -->|"RDE HTTP · traceparent"| sig
     agente -->|"MCP stdio · traceparent em params._meta"| reg
-    agente -.->|"Coleta optativa"| snap
-    reg -.->|"Coleta optativa"| snap
+    agente -.->|"Coleta optativa · etapas e motivos fixos"| snap
+    reg -.->|"Coleta optativa · etapas e motivos fixos"| snap
     snap -->|"Importação por promtool"| tsdb
+    snap -->|"Replay consolidado dos guardrails"| consolidado
+    consolidado -->|"Importação por promtool"| tsdb
     tsdb -->|"Datasource Prometheus"| gra
 ```
 
-[ADR 0019](adr/0019-observabilidade-de-ia.md) · [Reprodução no Grafana](observabilidade-ia.md) · [Spans sanitizados](evidencias/observabilidade/correlacao.md)
+[ADR 0019](adr/0019-observabilidade-de-ia.md) · [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-4--observabilidade-e-consolidação) · [Reprodução no Grafana](observabilidade-ia.md) · [Spans sanitizados](evidencias/observabilidade/correlacao.md)
 
 ## Implantação futura
 

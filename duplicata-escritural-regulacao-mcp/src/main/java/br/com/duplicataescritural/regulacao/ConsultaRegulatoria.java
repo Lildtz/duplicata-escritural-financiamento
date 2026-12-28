@@ -108,6 +108,7 @@ public final class ConsultaRegulatoria {
         try {
             catalogo = carregarCatalogo(diretorio, digestAprovado);
         } catch (IOException | IllegalArgumentException falha) {
+            metricas.bloqueio(MetricasOllama.MotivoBloqueio.CATALOGO_RECUSADO);
             erros.println("Catálogo indisponível ou inválido. Selecione uma edição local verificada.");
             return 3;
         }

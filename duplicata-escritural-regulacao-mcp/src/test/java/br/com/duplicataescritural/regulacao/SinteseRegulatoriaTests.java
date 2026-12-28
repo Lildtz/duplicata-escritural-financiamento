@@ -121,14 +121,17 @@ class SinteseRegulatoriaTests {
         }
     }
 
-    @Test
-    void falhaDeRegistroPreservaAbstencaoEFichasESuprimeSnapshotParcial() throws IOException {
-        conteudo = "{\"afirmacoes\":[]}";
+    @ParameterizedTest
+    @ValueSource(strings = {"ia.uso.indisponivel", "ia.guardrails.bloqueios"})
+    void falhaDeRegistroPreservaFichasESuprimeSnapshotParcial(String medicao) throws IOException {
+        boolean bloqueio = "ia.guardrails.bloqueios".equals(medicao);
+        conteudo = bloqueio ? "{\"afirmacoes\":[{\"texto\":\"Texto fictício\",\"ids\":[\"janela-rubi\"]}]}"
+                : "{\"afirmacoes\":[]}";
         var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         registro.config().meterFilter(new MeterFilter() {
             @Override
             public MeterFilterReply accept(Meter.Id id) {
-                if ("ia.uso.indisponivel".equals(id.getName())) {
+                if (medicao.equals(id.getName())) {
                     throw new IllegalStateException("Registro fictício indisponível");
                 }
                 return MeterFilterReply.NEUTRAL;
@@ -137,10 +140,12 @@ class SinteseRegulatoriaTests {
         var metricas = new MetricasOllama(registro);
         var consulta = new ConsultaCatalogo(catalogoAvaliacao(), null, null, endereco(), metricas);
         var resultado = consulta.consultar("janela zafira", null, true, System::nanoTime, System.nanoTime());
-        assertEquals(ConsultaCatalogo.Sintese.SEM_EVIDENCIAS, resultado.sintese());
+        assertEquals(bloqueio ? ConsultaCatalogo.Sintese.INDISPONIVEL : ConsultaCatalogo.Sintese.SEM_EVIDENCIAS,
+                resultado.sintese());
         assertFalse(resultado.fichas().isEmpty());
+        assertTrue(resultado.afirmacoes().isEmpty());
         assertEquals(1, chamadasChat.get());
-        assertEquals(1, registro.find("ia.inferencia").timer().count());
+        assertEquals(1, registro.find("ia.jornada").tag("etapa", "recuperacao_lexical").timer().count());
         metricas.exportar(diretorio, Instant.now());
         try (var arquivos = Files.list(diretorio)) {
             assertTrue(arquivos.findAny().isEmpty());
@@ -160,8 +165,26 @@ class SinteseRegulatoriaTests {
         assertEquals(1, chamadasPs.get());
         assertEquals(1, registro.find("ia.inferencia").tag("resultado", "resposta_invalida").timer().count());
         assertEquals(1, registro.find("ia.uso.indisponivel").counter().count());
+        assertEquals(1, registro.find("ia.guardrails.bloqueios").tag("motivo", "sintese_invalida").counter().count());
         assertFalse(registro.scrape().contains("erro-sensivel-ficticio"));
         assertFalse(registro.scrape().contains("janela-zafira"));
+    }
+
+    @Test
+    void confirmaTetoDeMotivosRegulatorios() {
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        var metricas = new MetricasOllama(registro);
+        for (var motivo : MetricasOllama.MotivoBloqueio.values()) {
+            metricas.bloqueio(motivo);
+            metricas.bloqueio(motivo);
+        }
+        var medidores = registro.find("ia.guardrails.bloqueios").counters();
+        assertEquals(4, medidores.size());
+        for (var medidor : medidores) {
+            assertEquals(2, medidor.getId().getTags().size());
+            assertEquals("regulatoria", medidor.getId().getTag("jornada"));
+            assertEquals(2, medidor.count());
+        }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -381,44 +404,74 @@ class SinteseRegulatoriaTests {
 
     @Test
     void evidenciaCatalogoAprovadoSinteseValidaEBloqueios() throws IOException {
-        String digestAprovado = catalogoComNota("Cenário fictício de referência para o ensaio.");
+        String digestAprovado = catalogoFicticioComNota("Cenário fictício de referência para o ensaio.");
         var metricas = MetricasOllama.iniciar(diretorio.toString(), hook -> { });
-        String[] consulta = {"opt-in pelo financiador", "--catalogo", diretorio.toString(),
+        String[] consulta = {"janela zafira", "--catalogo", diretorio.toString(),
                 "--catalogo-sha256", digestAprovado, "--sintetizar"};
+        conteudo = """
+                {"afirmacoes":[{"texto":"A janela Zafira dura 4 dias.","ids":["janela-zafira"]}]}
+                """;
         var aceita = executar(metricas, consulta);
         assertEquals(0, aceita.codigo());
-        assertTrue(aceita.saida().contains("O informe de Opt-in é enviado pelo financiador. [b3-mo-opt-in]"));
+        assertTrue(aceita.saida().contains("A janela Zafira dura 4 dias. [janela-zafira]"));
         assertTrue(aceita.saida().contains("Consulte as fontes para avaliar o suporte factual."));
 
         // Uma afirmação inválida invalida o conjunto, inclusive a afirmação anterior.
         conteudo = """
-                {"afirmacoes":[{"texto":"Primeira afirmação fictícia.","ids":["b3-mo-opt-in"]},
-                {"texto":"Afirmação com referência incompatível.","ids":["b3-mo-opt-out"]}]}
+                {"afirmacoes":[{"texto":"Primeira afirmação fictícia.","ids":["janela-zafira"]},
+                {"texto":"Afirmação com referência incompatível.","ids":["janela-rubi"]}]}
                 """;
         var sinteseRecusada = executar(metricas, consulta);
-        assertRetornoSomenteDasFichas(sinteseRecusada);
+        assertEquals(0, sinteseRecusada.codigo());
+        assertTrue(sinteseRecusada.saida().contains("[janela-zafira]"));
+        assertTrue(sinteseRecusada.erros().contains("Síntese indisponível ou inválida"));
         assertFalse(sinteseRecusada.saida().contains("Primeira afirmação fictícia."));
         assertFalse(sinteseRecusada.saida().contains("Afirmação com referência incompatível."));
 
-        var semCobertura = executar(metricas, "lei art. 3", "--em", "2019-04-21", "--sintetizar");
+        conteudo = "conteudo-ficticio-incompativel";
+        var envelopeInvalido = executar(metricas, consulta);
+        assertEquals(0, envelopeInvalido.codigo());
+        assertTrue(envelopeInvalido.saida().contains("[janela-zafira]"));
+        assertTrue(envelopeInvalido.erros().contains("Síntese indisponível ou inválida"));
+
+        var semCobertura = executar(metricas, "janela zafira", "--em", "2019-04-21", "--sintetizar",
+                "--catalogo", diretorio.toString(), "--catalogo-sha256", digestAprovado);
         assertEquals(0, semCobertura.codigo());
         assertTrue(semCobertura.saida().contains("sem cobertura temporal verificada"));
 
-        String digestCandidato = catalogoComNota("Outra revisão fictícia, com manifesto correspondente.");
+        String digestCandidato = catalogoFicticioComNota("Outra revisão fictícia, com manifesto correspondente.");
         assertFalse(digestAprovado.equals(digestCandidato));
         var catalogoRecusado = executar(metricas, consulta);
         assertEquals(3, catalogoRecusado.codigo());
         assertTrue(catalogoRecusado.saida().isEmpty());
         assertTrue(catalogoRecusado.erros().contains("Catálogo indisponível ou inválido"));
-        assertEquals(2, chamadasPs.get());
-        assertEquals(2, chamadasChat.get());
+        assertEquals(3, chamadasPs.get());
+        assertEquals(3, chamadasChat.get());
 
         metricas.exportar(diretorio, Instant.now());
+        try (var arquivos = Files.list(diretorio)) {
+            var captura = arquivos.filter(Files::isDirectory).findFirst().orElseThrow();
+            var snapshot = Files.readString(captura.resolve("snapshot.openmetrics"));
+            var bloqueios = snapshot.lines().filter(linha -> linha.startsWith("ia_guardrails_bloqueios_total{")).toList();
+            assertEquals(4, bloqueios.size());
+            for (var motivo : List.of("catalogo_recusado", "sem_cobertura_temporal", "sintese_invalida", "referencia_invalida")) {
+                assertTrue(bloqueios.stream().anyMatch(linha -> linha.startsWith(
+                        "ia_guardrails_bloqueios_total{jornada=\"regulatoria\",motivo=\"" + motivo + "\"} 1.0 ")));
+            }
+            var artefatos = snapshot + Files.readString(captura.resolve("spans.jsonl"));
+            for (var dado : List.of("janela zafira", "janela-zafira", "janela-rubi", "conteudo-ficticio-incompativel",
+                    "Primeira afirmação fictícia.", "2019-04-21", digestAprovado, digestCandidato)) {
+                assertFalse(artefatos.contains(dado));
+            }
+        }
         Files.writeString(diretorio.resolve("guardrails-rag.txt"), """
                 Catálogo aprovado e síntese compatível
                 %s
 
-                Síntese incompatível | evidência regulatória preservada
+                Referência incompatível | evidência preservada
+                %s
+
+                Conteúdo incompatível | evidência preservada
                 %s
 
                 Data explícita sem cobertura
@@ -427,11 +480,12 @@ class SinteseRegulatoriaTests {
                 Revisão candidata com manifesto correspondente | código %d
                 %s
 
-                Ollama simulado: duas requisições de síntese.
+                Ollama simulado: três requisições de síntese.
                 A consulta sem cobertura e a revisão recusada fizeram zero requisições.
                 """.formatted(linhasDaSintese(aceita), sinteseRecusada.erros().strip() + "\n"
-                        + sinteseRecusada.saida().lines().filter(linha -> linha.startsWith("[b3-mo-opt-in]"))
+                        + sinteseRecusada.saida().lines().filter(linha -> linha.startsWith("[janela-zafira]"))
                         .findFirst().orElseThrow(),
+                        envelopeInvalido.erros().strip(),
                         semCobertura.saida().lines().filter(linha -> linha.contains("sem cobertura")).findFirst().orElseThrow(),
                         catalogoRecusado.codigo(), catalogoRecusado.erros().strip()));
     }
@@ -444,8 +498,10 @@ class SinteseRegulatoriaTests {
     @ValueSource(ints = {-1, 307, 503})
     void falhaHttpNaoRedirecionaNemReenvia(int status) {
         statusChat = status;
-        assertRetornoSomenteDasFichas(executar("opt-in pelo financiador", "--sintetizar"));
+        var registro = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        assertRetornoSomenteDasFichas(executar(new MetricasOllama(registro), "opt-in pelo financiador", "--sintetizar"));
         assertEquals(1, chamadasChat.get());
+        assertTrue(registro.find("ia.guardrails.bloqueios").counters().isEmpty());
     }
 
     @Test
@@ -499,11 +555,25 @@ class SinteseRegulatoriaTests {
             String texto = new String(recurso.readAllBytes(), StandardCharsets.UTF_8);
             byte[] dados = texto.replace("manifestação do sacador sobre o pedido.",
                     "manifestação do sacador sobre o pedido. " + nota).getBytes(StandardCharsets.UTF_8);
-            Files.write(diretorio.resolve("catalogo.tsv"), dados);
-            String digest = CatalogoRegulatorio.sha256(dados);
-            Files.writeString(diretorio.resolve("catalogo.sha256"), digest);
-            return digest;
+            return gravarCatalogo(dados);
         }
+    }
+
+    private String catalogoFicticioComNota(String nota) throws IOException {
+        String cabecalho = String.join("\t", "id", "tipo", "orgao", "documento", "edicao", "consultadoEm",
+                "vigenteDesde", "vigenteAte", "coberturaDesde", "coberturaAte", "sha256Fonte", "url", "localizador", "nota");
+        var ficha = catalogoAvaliacao().evidencias().getFirst();
+        String linha = String.join("\t", ficha.id(), ficha.tipo().name(), ficha.orgao(), ficha.documento(), ficha.edicao(),
+                ficha.consultadoEm().toString(), ficha.vigenteDesde().toString(), "-", ficha.coberturaDesde().toString(),
+                ficha.coberturaAte().toString(), "-", ficha.url().toString(), ficha.localizador(), ficha.nota() + " " + nota);
+        return gravarCatalogo((cabecalho + "\n" + linha + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String gravarCatalogo(byte[] dados) throws IOException {
+        Files.write(diretorio.resolve("catalogo.tsv"), dados);
+        String digest = CatalogoRegulatorio.sha256(dados);
+        Files.writeString(diretorio.resolve("catalogo.sha256"), digest);
+        return digest;
     }
 
     private Resultado executar(String... argumentos) {

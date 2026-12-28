@@ -204,6 +204,13 @@ final class MetricasOllama {
         registrar(() -> registro.summary("ia.recuperacao.fichas").record(quantidade));
     }
 
+    enum MotivoBloqueio { CATALOGO_RECUSADO, SEM_COBERTURA_TEMPORAL, SINTESE_INVALIDA, REFERENCIA_INVALIDA }
+
+    void bloqueio(MotivoBloqueio motivo) {
+        registrar(() -> registro.counter("ia.guardrails.bloqueios", "jornada", "regulatoria",
+                "motivo", motivo.name().toLowerCase(Locale.ROOT)).increment());
+    }
+
     void registrar(String operacao, String resultado, long nanos, JsonNode resposta) {
         finalizarMedicao(() -> registrarUso(operacao, resultado, nanos, resposta));
     }

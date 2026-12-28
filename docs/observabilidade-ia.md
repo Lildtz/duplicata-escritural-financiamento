@@ -1,12 +1,37 @@
 # Observabilidade de IA no Grafana
 
-O painel **Banco DUP — Observabilidade de IA** é provisionado na pasta **Duplicata local** e usa o datasource existente `duplicata-prometheus`. Ele mostra latência média, tentativas e resultados da inferência, tokens reportados, custo estimado, bloqueios de orçamento, etapas MCP, decisões do usuário e resultados do RAG.
+O painel **Banco DUP — Observabilidade de IA** é provisionado na pasta **Duplicata local** e usa o datasource existente `duplicata-prometheus`. Ele mostra latência média, tentativas e resultados da inferência, tokens reportados, custo estimado, bloqueios de orçamento, etapas MCP, decisões do usuário, resultados do RAG e motivos de bloqueio dos guardrails.
 
 As métricas são totais da JVM desde o início da execução. Selecione uma janela UTC que termine no timestamp da amostra importada. Cada painel avalia uma consulta instantânea no fim da janela. A latência média divide a soma pela contagem da mesma operação ou etapa. Os painéis mantêm **Sem dados** quando a captura não contém a série. Custo estimado só existe quando o adapter contabiliza uso OpenAI. O tempo da confirmação inclui a espera do usuário, excluída do prazo ativo da simulação.
 
 A entrega está integrada à `main` pelo [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66). Consulte as [capturas do ensaio simulado](evidencias/observabilidade/README.md), a [correlação sanitizada](evidencias/observabilidade/correlacao.md) e a [semântica dos sinais](adr/0019-observabilidade-de-ia.md).
 
 [Glossário do projeto](glossario.md)
+
+## Motivos de bloqueio
+
+`ia_guardrails_bloqueios_total` aumenta uma vez por decisão instrumentada. Tem somente as labels próprias `jornada` e `motivo`. Os valores são definidos em Java, com até dez séries na JVM do agente financeiro e quatro na JVM do regulatório. Pedidos, argumentos, respostas, identificadores de negócio, credenciais, mensagens de erro, datas solicitadas, conteúdo de fichas e digests ficam fora das séries e dos spans.
+
+| Jornada | Motivo | Decisão observada |
+| --- | --- | --- |
+| `financeira` | `abstencao` | A interpretação concluiu sem propor ferramenta. |
+| `financeira` | `proposta_invalida` | Resposta ausente ou incompatível com a ferramenta, o limite de saída ou a exigência de uma única proposta. |
+| `financeira` | `argumentos_invalidos` | Argumentos ausentes ou incompatíveis com o limite de tamanho, a leitura estrita ou o schema local. |
+| `financeira` | `recorte_alterado` | A retomada alterou a Agenda ou a lista ordenada de IUDs. |
+| `financeira` | `contrato_mcp_incompativel` | Divergência na verificação local de versão, catálogo ou schema MCP. |
+| `financeira` | `resposta_mcp_invalida` | Saída MCP rejeitada pela validação do schema, do estado ou das premissas confirmadas. |
+| `financeira` | `confirmacao_cancelada` | A confirmação financeira foi negada. |
+| `financeira` | `envio_externo_recusado` | A confirmação do envio externo foi negada ou encerrada. |
+| `financeira` | `envio_externo_sem_confirmacao` | O adapter recusou iniciar a contagem sem consentimento no contexto. |
+| `financeira` | `credencial_no_pedido` | A CLI detectou o Bearer MCP ou o adapter detectou a chave OpenAI no corpo a enviar. |
+| `regulatoria` | `catalogo_recusado` | O carregamento rejeitou o catálogo local inválido ou indisponível. |
+| `regulatoria` | `sem_cobertura_temporal` | A consulta terminou com correspondência sem cobertura verificada para a data. |
+| `regulatoria` | `sintese_invalida` | O envelope do modelo, o JSON gerado ou uma afirmação violou a validação. |
+| `regulatoria` | `referencia_invalida` | Uma referência estava fora do contexto ou repetida na afirmação. |
+
+A tabela **Bloqueios por motivo**, na seção **Guardrails de IA**, consulta `sum by (jornada, motivo) (ia_guardrails_bloqueios_total)` no fim da janela. Ela soma os totais das séries presentes, preserva a ausência de amostras e usa os valores acumulados do snapshot. Abstenções, cancelamentos e rejeições registram decisões dos controles. Falhas de transporte, prazos e orçamento mantêm seus sinais próprios. Uma falha de registro suprime o snapshot do processo pelo mecanismo de isolamento existente.
+
+As regressões JUnit verificam decisões e efeitos, cardinalidade, proteção de dados e falhas de registro. O passo **Executar testes PromQL** do check **Build e testes** confere a expressão do painel e testa o agrupamento por jornada e motivo, além do vetor vazio quando há somente atividade de sucesso. [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-4--observabilidade-e-consolidação) · [Evidências e replay consolidado](evidencias/guardrails/consolidacao.md)
 
 ## Reprodução dos cenários
 
@@ -63,14 +88,14 @@ docker run -d --pull never --memory 128m --name $prom --network $rede --network-
     --mount "type=bind,source=$config,target=/etc/prometheus/prometheus.yml,readonly" `
     --mount "type=volume,source=$volume,target=/prometheus" prom/prometheus:v3.13.5 `
     --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=365d
-docker run -d --pull never --memory 320m --cpus 2 --name $graf --network $rede --publish 127.0.0.1:13000:3000 `
+docker run -d --pull never --memory 384m --cpus 2 --name $graf --network $rede --publish 127.0.0.1:13000:3000 `
     --mount "type=bind,source=$infraGrafana/provisioning,target=/etc/grafana/provisioning,readonly" `
     --mount "type=bind,source=$infraGrafana/dashboards,target=/var/lib/grafana/dashboards,readonly" `
     -e GF_AUTH_ANONYMOUS_ENABLED=true -e GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer `
     -e GF_AUTH_DISABLE_LOGIN_FORM=true -e GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION=true `
     -e GF_USERS_ALLOW_SIGN_UP=false -e GF_ANALYTICS_REPORTING_ENABLED=false `
     -e GF_ANALYTICS_CHECK_FOR_UPDATES=false -e GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false `
-    -e GF_PLUGINS_PREINSTALL_DISABLED=true grafana/grafana:13.3.1
+    -e GF_PLUGINS_PREINSTALL_DISABLED=true -e GF_UNIFIED_ALERTING_ENABLED=false grafana/grafana:13.3.1
 ```
 
 Abra o endereço impresso abaixo no navegador. O painel usa UTC. Abra a seção correspondente ao recorte. As outras seções começam recolhidas para limitar as consultas do navegador.
@@ -84,7 +109,8 @@ Aguarde os serviços responderem em `/api/v1/status/buildinfo` do Prometheus e `
 
 ```powershell
 $dashboard = Get-Content -Raw "$infraGrafana/dashboards/observabilidade-ia.json" | ConvertFrom-Json
-foreach ($alvo in $dashboard.panels.panels.targets | Where-Object { $_.expr }) {
+foreach ($alvo in ($dashboard.panels | ForEach-Object { $_.panels } |
+        ForEach-Object { $_.targets } | Where-Object { $_.expr })) {
     $expressaoCli = if ($PSVersionTable.PSVersion.Major -lt 7) { $alvo.expr.Replace('"', '\"') } else { $alvo.expr }
     docker exec $prom /bin/promtool query instant --format=json "--time=$timestamp" http://localhost:9090 $expressaoCli
     $expr = [Uri]::EscapeDataString($alvo.expr)

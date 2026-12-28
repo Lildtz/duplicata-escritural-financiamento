@@ -40,12 +40,17 @@ flowchart TD
     fichas --> resultado["Resultado estruturado<br/>estado, revisão, evidências e síntese"]
     validacao -->|"síntese informativa ou descarte da síntese"| resultado
     abstencao -->|"estado e revisão do catálogo"| resultado
+    recusado -.->|"Catálogo recusado"| metricas["Contador optativo por motivo"]
+    abstencao -.->|"Sem cobertura temporal verificada"| metricas
+    validacao -.->|"Síntese ou referência inválida"| metricas
 ```
 
 A invocação `--regulacao` recebe apenas os argumentos da consulta. O resultado
 fica na jornada regulatória. A CLI inicia o subprocesso com ambiente mínimo, e
 a memória da sessão financeira pertence ao modo `--sessao`.
 [Transportes e fronteiras](arquitetura.md#containers-atuais) · [Sessão financeira](agente-financiamento.md#sessão-financeira-interativa)
+
+O contador da CLI regulatória usa quatro motivos fixos. A cobertura temporal é medida quando a consulta termina em `SEM_COBERTURA_TEMPORAL`. A validação distingue formato ou conteúdo inválido de referência inexistente no contexto ou duplicada. [Motivos de bloqueio e coleta](observabilidade-ia.md#motivos-de-bloqueio)
 
 ## Execução
 

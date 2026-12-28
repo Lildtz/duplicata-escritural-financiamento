@@ -119,6 +119,9 @@ A sessão captura o recurso MCP, o Bearer e o provedor na inicialização. Abra 
 - O ensaio com Ollama usa essa integração HTTPS e `GatewayRde` simulado. Em estação preparada conforme o ADR 0018, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew --offline :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal' --rerun` fora da CI. Consulte as medições por caso no relatório JUnit. A CI exclui a tag `modelo-real` mesmo com a opção de demonstração. [Roteiro e limites](adr/0018-ai-evals-reproduziveis.md#roteiro-optativo-do-incremento-3)
 
 A validação vertical completa inclui a Signatária real da fixture e a fronteira RDE. As evidências desse fluxo constam no [ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#validação-vertical).
+
+Com a coleta optativa ativa, os bloqueios financeiros do ADR 0020 publicam motivos fixos. A confirmação da proposta e o consentimento de envio externo têm motivos distintos. As capturas verificam as premissas exibidas e o efeito de cada decisão sobre a chamada financeira. [Motivos de bloqueio](observabilidade-ia.md#motivos-de-bloqueio) · [Capturas financeiras](evidencias/guardrails/consolidacao.md#capturas-do-incremento-1)
+
 ## Consulta regulatória
 
 Gere o JAR do agente com `:duplicata-escritural-agente-financiamento:bootJar` e instale o servidor com `:duplicata-escritural-regulacao-mcp:installDist`. Execute `java -jar JAR_DO_AGENTE --regulacao DIRETÓRIO_DA_DISTRIBUIÇÃO`, indicando o diretório instalado que contém `lib`. Em stdin, envie uma linha JSON, por exemplo `{"pergunta":"lei art. 3","dataReferencia":"2019-04-20"}`. As opções de inicialização documentadas no servidor podem seguir o diretório.

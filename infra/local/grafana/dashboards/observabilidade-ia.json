@@ -35,7 +35,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Evidências de portfólio com dados e modelos simulados.** Cada captura representa uma JVM. Selecione a janela UTC que termina no instante da captura. Os painéis mostram totais e médias da execução."
+        "content": "**Evidências de portfólio com dados e modelos simulados.** Selecione a janela UTC que termina no instante da captura. Os painéis mostram totais e médias por execução. A tabela de guardrails também aceita o replay consolidado."
       }
     },
     {
@@ -1362,6 +1362,82 @@
               "options": {
                 "regex": "^recuperacao_semantica$",
                 "renamePattern": "Busca semântica"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "Guardrails de IA",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 27,
+          "type": "table",
+          "title": "Bloqueios por motivo",
+          "description": "Total por jornada e motivo no snapshot. Uma decisão pode decorrer de erro, ambiguidade ou manipulação.",
+          "gridPos": {
+            "x": 0,
+            "y": 7,
+            "w": 24,
+            "h": 16
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "duplicata-prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "editorMode": "code",
+              "expr": "sum by (jornada, motivo) (ia_guardrails_bloqueios_total)",
+              "format": "table",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 0,
+              "noValue": "Sem dados"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "sortBy": [
+              {
+                "displayName": "Motivo",
+                "desc": false
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "indexByName": {
+                  "jornada": 0,
+                  "motivo": 1,
+                  "Value": 2
+                },
+                "renameByName": {
+                  "jornada": "Jornada",
+                  "motivo": "Motivo",
+                  "Value": "Bloqueios"
+                }
               }
             }
           ]

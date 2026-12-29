@@ -7,6 +7,7 @@ import java.io.PrintStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -30,6 +31,16 @@ public class AgenteFinanciamento {
             "Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.";
 
     public static void main(String[] args) {
+        var modos = new ArrayList<>(Arrays.asList(args));
+        boolean resumo = modos.remove("--resumo");
+        if (resumo) {
+            if (!modos.isEmpty() && (modos.size() != 1 || !(modos.contains("--planejar") || modos.contains(AUTO)))) {
+                System.err.println("Use --resumo na simulação avulsa ou combine com --planejar ou --auto.");
+                System.exit(1);
+                return;
+            }
+            args = modos.toArray(String[]::new);
+        }
         if (args.length > 0 && "--regulacao".equals(args[0])) {
             try {
                 System.out.println(consultarRegulacao(args, new BufferedInputStream(System.in)));
@@ -83,10 +94,10 @@ public class AgenteFinanciamento {
             Predicate<String> confirmacao = premissas -> automatico
                     ? confirmarOperacaoAutomatica(entrada, System.err, premissas)
                     : confirmar(entrada, System.err, premissas, false, planejamento);
-            var resultado = automatico ? jornada.executarAutomatico(linha, recurso, token, tls, confirmacao)
-                    : planejamento ? jornada.planejar(linha, recurso, token, tls, confirmacao)
-                    : jornada.executar(linha, recurso, token, tls, confirmacao);
-            System.out.println(resultado);
+            var ferramenta = automatico ? null : planejamento ? ClienteMcpFinanciamento.PLANEJAR : ClienteMcpFinanciamento.SIMULAR;
+            var turno = jornada.executarTurno(new JornadaSimulacao.Pedido(linha, null), recurso, token, tls, confirmacao,
+                    ferramenta);
+            publicarResultado(turno, resumo, System.out, System.err);
         } catch (JornadaSimulacao.Falha falha) {
             System.err.println("Jornada encerrada com " + falha.getMessage());
             if (automatico && "ESCLARECIMENTO_NECESSARIO".equals(falha.getMessage())) {
@@ -102,6 +113,17 @@ public class AgenteFinanciamento {
         } catch (Exception falha) {
             System.err.println(JORNADA_INDISPONIVEL);
             System.exit(1);
+        }
+    }
+
+    static void publicarResultado(JornadaSimulacao.Turno turno, boolean resumo, PrintStream saida, PrintStream mensagens) {
+        saida.println(turno.resposta());
+        if (resumo) {
+            try {
+                mensagens.println(ResumoFinanceiro.formatar(turno.dados()));
+            } catch (RuntimeException falha) {
+                mensagens.println("Resumo financeiro indisponível.");
+            }
         }
     }
 

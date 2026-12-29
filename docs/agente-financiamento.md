@@ -81,7 +81,10 @@ sequenceDiagram
     end
     DUP-->>CLI: Resultado estruturado ou falha sanitizada
     CLI->>CLI: Conferir recorte, premissas e consistência
-    CLI-->>Usuario: Exibir resultado validado
+    CLI-->>Usuario: Publicar JSON validado em stdout
+    opt Com --resumo
+        CLI-->>Usuario: Exibir resumo Java em stderr
+    end
 ```
 
 ## Seleção automática de ferramenta
@@ -91,6 +94,20 @@ Execute `java -jar JAR_DO_AGENTE --auto` e informe um pedido financeiro independ
 Ollama local é o padrão e usa proposta de ferramenta. O modo `--auto` também aceita Luna e Terra com OpenAI selecionada explicitamente. Após `ENVIAR`, o modelo devolve intenção, decisão, motivo e premissas em uma geração. A CLI confere a disponibilidade da operação e a validade dos argumentos. Revise a fidelidade das premissas ao pedido antes de `SIM`. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) · [Painel consolidado](evidencias/orquestracao-financeira/terra-operacional-openai.md)
 
 A avaliação usa pedidos fictícios e cobre escolha da operação, fidelidade das premissas, abstenção e bloqueios. O Terra v4 atendeu a **36/36 critérios**. Nos 16 casos comparáveis, o Luna atendeu a 13 e o Terra a 16, com maior custo estimado e latência no Terra. A avaliação do Luna encerrou após a etapa inicial. O ensaio com Ollama real aguarda uma estação com margem de RAM e sem paginação sustentada para avaliar a qualidade das propostas e a integridade da janela de contexto. [Evolução e resultados](evidencias/orquestracao-financeira/README.md#evolução-das-avaliações) · [Pré-voo Ollama](evidencias/orquestracao-financeira/avaliacao.md#viabilidade-do-ollama)
+
+## Resumo de negócio optativo
+
+Use `--resumo` com o bootJAR que inclui o incremento 1 do ADR 0023.
+
+```powershell
+java -jar JAR_DO_AGENTE --resumo
+java -jar JAR_DO_AGENTE --planejar --resumo
+java -jar JAR_DO_AGENTE --auto --resumo
+```
+
+Digite o pedido e confira as premissas antes de `SIM`. O resumo usa os valores e os motivos já validados e segue em `stderr`, junto das mensagens interativas. O resultado financeiro estruturado permanece em `stdout`. Em planejamento com JSON de entrada, o resumo também dispensa modelo. Em simulação, planejamento em texto ou `--auto`, o provedor continua sendo usado na interpretação original do pedido.
+
+O resumo distingue líquido indisponível de tarifa zero, apresenta a diferença para a meta quando a resposta traz diagnóstico e informa a data da fotografia. As recusas exibem a mensagem sanitizada. Uma resposta incompatível encerra a jornada antes da apresentação. A opção pertence aos três modos avulsos. [ADR 0023](adr/0023-explicabilidade-dos-resultados-financeiros.md) · [Exemplos e reprodução](evidencias/explicabilidade-financeira/README.md)
 
 ## Sessão financeira interativa
 

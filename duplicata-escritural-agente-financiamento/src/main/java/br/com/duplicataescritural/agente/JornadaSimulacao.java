@@ -136,7 +136,7 @@ public final class JornadaSimulacao {
         return executarTurno(pedido, recurso, token, tls, confirmar, SIMULAR);
     }
 
-    private Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar,
+    Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar,
             String ferramentaSolicitada) {
         return medirTurno(etapa -> {
             try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
@@ -300,11 +300,11 @@ public final class JornadaSimulacao {
         restante(inicio, LIMITE_ATIVO);
         if (planejamento || automatico) {
             turno.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
-            return new Turno(resultado, null, false);
+            return new Turno(resultado, null, false, dados);
         }
         if (Boolean.TRUE.equals(resposta.isError())) {
             turno.resultado("rejeitada");
-            return new Turno(resultado, null, !"PARAMETROS_INVALIDOS".equals(dados.get("codigo")));
+            return new Turno(resultado, null, !"PARAMETROS_INVALIDOS".equals(dados.get("codigo")), dados);
         }
         var retidas = new LinkedHashMap<String, Object>();
         for (var campo : CAMPOS_PREMISSAS) {
@@ -315,7 +315,7 @@ public final class JornadaSimulacao {
         var memoria = json(retidas);
         turno.resultado("sucesso");
         return new Turno(resultado,
-                memoria.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES ? memoria : null, true);
+                memoria.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES ? memoria : null, true, dados);
     }
 
     private Map<String, ClienteMcpFinanciamento.ContratoSimulacao> descobrir(ClienteMcpFinanciamento.Sessao sessao,
@@ -643,7 +643,7 @@ public final class JornadaSimulacao {
 
     record Pedido(String texto, String premissasAnteriores) { }
 
-    record Turno(String resposta, String premissas, boolean atualizarMemoria) { }
+    record Turno(String resposta, String premissas, boolean atualizarMemoria, Map<?, ?> dados) { }
 
     static final class Falha extends RuntimeException {
         private final String resultadoTelemetria;

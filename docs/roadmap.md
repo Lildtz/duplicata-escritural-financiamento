@@ -1243,6 +1243,10 @@ O modo optativo `--auto` sugere uma simulação ou um planejamento e mostra as p
 
 **Wiki.** Proposta para **Capacidades e contratos**, **Arquitetura** e **Estado e roadmap** preparada com imagens da revisão integrada. A publicação aguarda autorização própria.
 
+## Explicabilidade dos resultados financeiros
+
+O ADR 0023 foi aprovado em revisão arquitetural. O incremento 1 está tecnicamente concluído, com Code Review aprovado e P2 encerrado. A integração aguarda a CI do PR. A CLI exibe resumo determinístico optativo com `--resumo` na simulação, no planejamento e em `--auto`. O texto usa o mesmo resultado validado que alimenta o JSON. As evidências cobrem líquido calculado, antecipação sem líquido, meta insuficiente com diagnóstico e consulta bloqueada. Os incrementos 2 e 3 dependem de demonstração de benefício adicional para o público de negócio em relação ao resumo Java e de nova revisão. [ADR 0023](adr/0023-explicabilidade-dos-resultados-financeiros.md) · [Capturas e reprodução](evidencias/explicabilidade-financeira/README.md)
+
 ## Evoluções previstas
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.

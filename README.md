@@ -51,6 +51,8 @@ Integrado à `main` pelo PR #70, o planejamento compara em Java combinações de
 
 O exemplo seleciona três das cinco Duplicatas consultadas. A Carteira da fotografia contém seis. A evidência distingue a Duplicata inelegível por vencimento da elegível que ficou fora da composição. [Cinco cenários e reprodução](docs/evidencias/planejamento-financiamento/README.md) · [Execução da CLI](docs/agente-financiamento.md#planejamento-de-financiamento)
 
+**Leitura do resultado na CLI.** O incremento 1 do ADR 0023, aprovado em Code Review com o P2 encerrado, oferece `--resumo` para simulação, planejamento e seleção automática. O texto explica o desfecho, os valores disponíveis e o alcance da consulta em linguagem de negócio. [Uso na CLI](docs/agente-financiamento.md#resumo-de-negócio-optativo) · [Quatro exemplos fictícios](docs/evidencias/explicabilidade-financeira/README.md)
+
 ## Recrutadores e gestores
 
 - **Integração entre aplicações independentes.** Contrato REST legado com identidade provisionada, timeouts, falhas tipadas e testes verticais com API e Worker da Signatária em JVMs próprias.

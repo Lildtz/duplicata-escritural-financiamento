@@ -845,10 +845,12 @@ class TransporteMcpHttpTests {
             var simulacaoExplicita = jornadaComProposta(sim, argumentosSimular.toString())
                     .executar(pedidoSimular, uri, ambos, identidade.tls, p -> true);
             clearInvocations(rde);
-            var simulacao = jornada.executarAutomatico(pedidoSimular, uri, ambos, identidade.tls, proposta -> {
+            var saidaSimulacao = SessaoAgenteFixture.executarAvulso(jornada, pedidoSimular, null, uri, ambos, identidade.tls, proposta -> {
                 verificarPropostaAutomatica(proposta, "Simular desconto", argumentosSimular);
                 return true;
-            });
+            }, true);
+            assertThat(saidaSimulacao.mensagens()).startsWith("Simulação — Líquido estimado de R$ 9.617,35");
+            var simulacao = saidaSimulacao.resultados().getFirst();
             assertThat(json.readTree(simulacao)).isEqualTo(json.readTree(simulacaoExplicita));
             assertThat(json.readTree(simulacao).path("estado").asString()).isEqualTo("CALCULADA");
             var liquidoSimulado = json.readTree(simulacao).path("custos").path("valorLiquidoEstimado").asString();
@@ -862,10 +864,12 @@ class TransporteMcpHttpTests {
             var planejamentoExplicito = new JornadaSimulacao(prompt -> { throw new AssertionError("Pedido JSON"); })
                     .planejar(argumentosPlanejar.toString(), uri, ambos, identidade.tls, p -> true);
             clearInvocations(rde);
-            var planejamento = jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+            var saidaPlanejamento = SessaoAgenteFixture.executarAvulso(jornada, pedidoPlanejar, null, uri, ambos, identidade.tls, proposta -> {
                 verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
                 return true;
-            });
+            }, true);
+            assertThat(saidaPlanejamento.mensagens()).startsWith("Planejamento — Meta atingida no recorte");
+            var planejamento = saidaPlanejamento.resultados().getFirst();
             assertThat(json.readTree(planejamento)).isEqualTo(json.readTree(planejamentoExplicito));
             var dados = json.readTree(planejamento);
             assertThat(dados.path("estado").asString()).isEqualTo("ATENDIDO");
@@ -1241,6 +1245,92 @@ class TransporteMcpHttpTests {
     }
 
     @Test
+    void evidenciaResumoFinanceiro(@TempDir Path destino) throws Exception {
+        var diretorio = System.getenv("RESUMO_FINANCEIRO_EVIDENCIAS_DIR");
+        var saida = diretorio == null ? destino : Files.createDirectories(Path.of(diretorio));
+        fotografiaAutorizada();
+
+        var comTarifaZero = resumoSimulacao(argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02").put("tarifa", "0.00"));
+        assertThat(comTarifaZero.mensagens()).startsWith("Simulação — Líquido estimado de R$ 9.627,35")
+                .contains("Saldo remanescente: R$ 10.000,00", "Desconto: R$ 300,00", "IOF: R$ 72,65", "Tarifa: R$ 0,00",
+                        "Duplicatas selecionadas na triagem: 1", "Fotografia da Agenda em 10/01/2026");
+        var semTarifa = resumoSimulacao(argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02").putNull("tarifa"));
+        assertThat(semTarifa.mensagens()).startsWith("Simulação — Líquido estimado indisponível")
+                .contains("Motivos: tarifa desconhecida", "Antecipação antes de IOF e tarifa: R$ 9.700,00", "IOF: R$ 72,65")
+                .doesNotContain("Tarifa: R$", "Líquido estimado de R$");
+        assertThat(json.readTree(semTarifa.resultados().getFirst()).path("custos").has("valorLiquidoEstimado")).isFalse();
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+        var credencial = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
+        var pedido = argumentosPlanejamento("800.00", "60");
+        var jornada = new JornadaSimulacao(prompt -> { throw new AssertionError("Pedido JSON não usa modelo."); });
+        var insuficiente = executarComResumo(jornada, pedido.toString(), PlanejarFinanciamentoMcp.NOME, credencial,
+                () -> verificarLeiturasDoPainel(iudsPainel()));
+        assertThat(insuficiente.mensagens()).startsWith("Planejamento — Meta não atingida no recorte")
+                .contains("Meta de líquido: R$ 800,00", "Melhor líquido admissível no recorte: R$ 486,87",
+                        "Falta para a meta: R$ 313,13", "Duplicatas na composição de diagnóstico: 3",
+                        "Elegíveis fora da composição: 1",
+                        "Teto informado por Sacado: 60% do nominal da composição", "Fotografia da Agenda em 10/06/2026");
+        var semComposicao = executarComResumo(jornada, argumentosPlanejamento("380.00", "40").toString(),
+                PlanejarFinanciamentoMcp.NOME, credencial, () -> verificarLeiturasDoPainel(iudsPainel()));
+        assertThat(semComposicao.mensagens()).contains("nenhuma composição respeitou o teto de concentração por Sacado")
+                .doesNotContain("Falta para a meta", "Líquido estimado", "Melhor líquido admissível");
+
+        when(rde.consultarDuplicata("agenda", "carteira", OUTRO_IUD, null, PRIMEIRA_PAGINA))
+                .thenThrow(new FalhaRegistradora(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
+        var bloqueada = executarComResumo(jornada, pedido.toString(), PlanejarFinanciamentoMcp.NOME, credencial,
+                () -> verificarLeiturasDoPainel(iudsPainel().subList(0, 2)));
+        assertThat(bloqueada.mensagens()).isEqualTo("Consulta financeira interrompida\n"
+                + "Agenda indisponível para esta solicitação." + System.lineSeparator());
+        assertThat(json.readTree(bloqueada.resultados().getFirst()).path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+
+        reset(rde);
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, true);
+        var indeterminada = executarComResumo(jornada, pedido.toString(), PlanejarFinanciamentoMcp.NOME, credencial,
+                () -> verificarLeiturasDoPainel(iudsPainel()));
+        assertThat(indeterminada.mensagens()).contains("Dados insuficientes para concluir", "saldo remanescente desconhecido")
+                .doesNotContain("Líquido estimado", "Falta para a meta", "Melhor líquido admissível");
+
+        var cenarios = Map.of("simulacao-calculada", comTarifaZero, "simulacao-sem-liquido", semTarifa,
+                "planejamento-insuficiente", insuficiente, "consulta-bloqueada", bloqueada);
+        for (var cenario : cenarios.entrySet()) {
+            var texto = cenario.getValue().mensagens();
+            assertThat(texto).doesNotContain(token, credencial, CNPJ_FINANCIADOR, CNPJ_SACADOR, CNPJ_SACADO, RECIBO, IUD,
+                    "agenda-fixture");
+            Files.writeString(saida.resolve(cenario.getKey() + ".txt"), texto);
+        }
+    }
+
+    private SessaoAgenteFixture.Saida resumoSimulacao(ObjectNode proposta) {
+        var ferramenta = "simular_desconto_duplicatas";
+        var iud = proposta.path("iuds").path(0).asString();
+        var modelo = mock(ChatModel.class);
+        when(modelo.call(any(Prompt.class))).thenReturn(SessaoAgenteFixture.proposta(proposta.toString()));
+        var saida = executarComResumo(new JornadaSimulacao(modelo), "Simule os valores com as premissas da fixture.",
+                ferramenta, token, () -> verificarLeiturasDoPainel(List.of(iud)));
+        verify(modelo, times(2)).call(any(Prompt.class));
+        verifyNoMoreInteractions(modelo);
+        return saida;
+    }
+
+    private SessaoAgenteFixture.Saida executarComResumo(JornadaSimulacao jornada, String pedido, String ferramenta,
+            String credencial, Runnable verificarLeituras) {
+        clearInvocations(rde);
+        var uri = URI.create(recurso);
+        var semResumo = SessaoAgenteFixture.executarAvulso(jornada, pedido, ferramenta, uri, credencial, identidade.tls,
+                proposta -> { verifyNoInteractions(rde); return true; }, false);
+        verificarLeituras.run();
+        clearInvocations(rde);
+        var comResumo = SessaoAgenteFixture.executarAvulso(jornada, pedido, ferramenta, uri, credencial, identidade.tls,
+                proposta -> { verifyNoInteractions(rde); return true; }, true);
+        verificarLeituras.run();
+        assertThat(semResumo.mensagens()).isEmpty();
+        assertThat(comResumo.resultados()).hasSize(1).isEqualTo(semResumo.resultados());
+        return comResumo;
+    }
+
+    @Test
     void evidenciaPlanejamentoParaPainel(@TempDir Path destino) throws Exception {
         var credencial = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
         var ferramenta = listarFerramentas(credencial).get(0);
@@ -1523,12 +1613,16 @@ class TransporteMcpHttpTests {
         var semItens = resultadoMcp(bearer(chamada(ausente))).path("structuredContent");
         assertThat(semItens.path("estado").asString()).isEqualTo("SEM_ITENS");
         assertThat(semItens.path("exclusoes").path(0).path("motivo").asString()).isEqualTo("AUSENTE_NA_FOTOGRAFIA");
+        assertThat(resumoSimulacao(ausente).mensagens()).contains("Nenhuma Duplicata selecionada", "Duplicata ausente da fotografia")
+                .doesNotContain("Líquido estimado", "Saldo remanescente: R$");
 
         var impedida = resultadoMcp(bearer(chamada(argumentos("agenda-fixture").put("taxaDescontoMensal", "10"))))
                 .path("structuredContent");
         assertThat(impedida.path("estado").asString()).isEqualTo("IMPEDIDA");
         assertThat(impedida.path("impedimentos").path(0).path("motivos").path(0).asString())
                 .isEqualTo("VALOR_ANTECIPADO_NAO_POSITIVO");
+        assertThat(resumoSimulacao(argumentos("agenda-fixture").put("taxaDescontoMensal", "10")).mensagens())
+                .contains("Simulação impedida", "a antecipação ficou em zero ou abaixo").doesNotContain("Líquido estimado");
 
         var desconhecida = new Medida(EstadoMedida.DESCONHECIDO, null);
         var medidas = new MedidasFinanceiras(desconhecida, desconhecida, desconhecida, desconhecida);
@@ -1541,6 +1635,8 @@ class TransporteMcpHttpTests {
         assertThat(indeterminada.path("estado").asString()).isEqualTo("INDETERMINADA");
         assertThat(indeterminada.path("impedimentos").path(0).path("motivos").path(0).asString())
                 .isEqualTo("SALDO_REMANESCENTE_DESCONHECIDO");
+        assertThat(resumoSimulacao(argumentos("agenda-fixture")).mensagens())
+                .contains("Dados insuficientes para concluir", "saldo remanescente desconhecido").doesNotContain("Líquido estimado");
         for (var semCalculo : List.of(semItens, impedida, indeterminada)) {
             assertThat(semCalculo.propertyNames()).doesNotContain("desconto", "custos");
         }

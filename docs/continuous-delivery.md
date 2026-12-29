@@ -1437,6 +1437,10 @@ O deployment remoto permanece postergado. [Registro de integração](adr/0020-se
 
 O [PR #70](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/70) integrou o ADR 0021 à `main` no merge `f32fa71c0ea2df4b6cbb7fc61e1548ee6a47a0d1`. O mantenedor confirmou a aprovação do check **Build e testes** na CI pós-merge e a publicação das três imagens dessa revisão no GHCR, incluindo a API do Banco DUP e o par API/Worker da Signatária. O deployment remoto permanece postergado. [Registro de integração](adr/0021-planejamento-inteligente-de-financiamento.md#integração-e-publicação)
 
+### Publicação no merge do ADR 0022
+
+O [PR #72](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/72) integrou o ADR 0022 à `main` no merge `2d3d329a000137050a52a5a25ddce405935bc002`. O check **Build e testes** da CI pós-merge foi aprovado. A publicação no GHCR foi concluída para Banco DUP API, Signatária API e Signatária Worker. A confirmação do mantenedor para esse SHA é a fonte das evidências de CI e publicação. O deployment remoto permanece postergado. [Registro de integração](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md#integração-e-publicação)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

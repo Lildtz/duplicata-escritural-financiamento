@@ -2,9 +2,30 @@
 
 Incremento 2 do ADR 0022 sobre `7b15208ec6c187d2b2339d7b9d62b872072920ec`. Dados fictícios, agente e RDE simulados e transporte MCP HTTPS real em loopback. O cenário de Agenda inacessível usa uma recusa simulada durante a leitura do lote. [ADR 0022](../../adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md)
 
-O incremento 3 tem um painel próprio de qualidade por pedido e comparação com uma e duas ferramentas. [Avaliação da seleção automática](avaliacao.md)
+## Evolução das avaliações
 
-O painel consolidado do piloto assistido compara a matriz completa do Terra com os 16 casos diretamente comparáveis do Luna. Exibe qualidade, consistência, bloqueios, latência e custo. [Painel consolidado e reprodução](terra-operacional-openai.md) · [Configuração do piloto](../../agente-financiamento.md#piloto-assistido-com-terra)
+| Etapa | Critérios atendidos e avanço observado | Painel |
+| --- | --- | --- |
+| v1 · Luna, recorte inicial | Dois pedidos completos corretos, uma proposta indevida sem taxa e um caso bloqueado antes do envio. | [v1](avaliacao-auto-v1-comparativo.png) |
+| v2 · Luna | **23/30**. A ausência de taxa passou a levar à abstenção nas três amostras. Permaneceram divergências no catálogo restrito e no pedido longo. | [v2](avaliacao-auto-v2-comparativo.png) |
+| v3 · Luna, decisão estruturada | **27/36**. As 24 abstenções esperadas passaram. Os nove pedidos completos ficaram sem proposta com premissas fiéis. | [v3](avaliacao-auto-v3-comparativo.png) |
+| v4 · Luna, premissas derivadas dos contratos | **13/16**. Seis dos nove pedidos completos tiveram propostas fiéis. O ensaio parou na etapa inicial após três abstenções indevidas. | [v4 Luna](avaliacao-auto-v4-comparativo.png) |
+| v4 · Terra, recorte pareado | **5/5**, ante 2/5 do Luna. Recuperou as três propostas e manteve as duas abstenções esperadas do recorte. | [Luna e Terra](avaliacao-auto-v4-luna-terra.png) |
+| v4 · Terra, matriz completa | **36/36**, com cinco observações reaproveitadas do recorte e 31 do complemento. Os sete cenários críticos passaram nas três amostras. | [Terra consolidado](avaliacao-auto-v4-terra-operacional.png) |
+
+As versões ampliaram a matriz ao longo dos ensaios. A comparação direta usa os mesmos 16 casos da v4, obtidos em execuções separadas.
+
+| Medida nos 16 casos em comum | Luna v4 | Terra v4 |
+| --- | ---: | ---: |
+| Critérios atendidos | 13/16 | **16/16** |
+| Propostas com operação correta e premissas fiéis | 6/9 | **9/9** |
+| Abstenções esperadas atendidas | 5/5 | 5/5 |
+| Custo estimado das gerações | US$ 0,002619375 | US$ 0,027103750 |
+| Mediana da jornada com geração | 1,41 s | 2,68 s |
+
+No recorte pareado, três propostas adicionais com premissas fiéis corresponderam a **10,35 vezes o custo estimado** e **1,91 vez a latência mediana**. O denominador de 16 corresponde à cobertura parcial do Luna entre as 36 observações planejadas. A matriz Terra cancelou todas as propostas antes da confirmação. Ollama real permanece pendente por RAM e paginação, incluindo a validação da janela de contexto. [Painel e metodologia](terra-operacional-openai.md) · [Pré-voo Ollama](avaliacao.md#viabilidade-do-ollama) · [Guia do piloto](../../agente-financiamento.md#piloto-assistido-com-terra)
+
+## Demonstração de negócio
 
 ![Simulação e planejamento confirmados, com os casos de falta de escopo, esclarecimento, cancelamento e Agenda inacessível.](fluxos.png)
 

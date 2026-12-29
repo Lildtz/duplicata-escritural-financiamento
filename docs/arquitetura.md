@@ -186,10 +186,13 @@ com modelos reais segue pendente.
 As fronteiras de confiança do agente financeiro e da consulta regulatória,
 integradas à `main` pelo PR #68, estão no [diagrama do ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#fronteiras-de-confiança).
 
-O fluxo automático OpenAI separa reconhecimento da intenção e disponibilidade
-da ferramenta em uma única geração. A CLI é responsável pelo vínculo entre a
-decisão do modelo e o catálogo MCP autenticado. A seleção explícita de Terra
-é exclusiva de `--auto` e usa a tarifa do modelo dentro do teto padrão de US$ 0,05.
+O modo automático, integrado à `main` pelo PR #72, descobre as ferramentas
+financeiras autorizadas via MCP HTTPS. O fluxo OpenAI interpreta o pedido em
+uma geração, e a CLI vincula a decisão ao catálogo autenticado. O consentimento
+para o envio externo antecede a interpretação. A confirmação da operação autoriza
+a chamada ao Banco DUP, que aplica as regras financeiras determinísticas.
+Ollama local é o padrão. A seleção explícita de Terra é exclusiva de `--auto`
+e usa a tarifa do modelo dentro do teto padrão de US$ 0,05.
 [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md#piloto-assistido-com-terra)
 
 ```mermaid

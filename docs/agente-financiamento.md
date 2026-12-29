@@ -84,6 +84,12 @@ sequenceDiagram
     CLI-->>Usuario: Exibir resultado validado
 ```
 
+## Seleção automática de ferramenta
+
+Execute `java -jar JAR_DO_AGENTE --auto` e informe um pedido financeiro independente em texto. Confira o nome da operação, a Agenda, os IUDs, os custos e os limites exibidos antes de digitar `SIM`. A CLI oferece ao provedor selecionado somente as ferramentas habilitadas para a credencial. Um esclarecimento encerra o turno e permite reformular o pedido em outra execução. A confirmação autoriza a proposta exibida. Os cálculos são realizados pelo Banco DUP em Java.
+
+Os contratos dos dois provedores foram exercitados com respostas simuladas. Ollama local é o padrão. Para usar OpenAI em `--auto`, selecione explicitamente o provedor e siga os controles de autorização e orçamento. Digite `ENVIAR` antes da contagem e `SIM` para autorizar a proposta exibida. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) · [Evidências de negócio](evidencias/orquestracao-financeira/README.md)
+
 ## Sessão financeira interativa
 
 Execute `java -jar JAR_DO_AGENTE --sessao` para enviar um pedido por linha na

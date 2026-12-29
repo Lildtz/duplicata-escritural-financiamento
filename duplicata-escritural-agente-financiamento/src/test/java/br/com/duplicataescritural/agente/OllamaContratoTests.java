@@ -173,6 +173,42 @@ class OllamaContratoTests {
     }
 
     @Test
+    void transmiteAsDuasFerramentasNaMesmaGeracao() {
+        var plano = ClienteMcpFinanciamento.contratoPlanejamentoLocal().entrada();
+        var original = (ToolCallingChatOptions) pedido().getOptions();
+        var planejador = new ToolCallback() {
+            @Override
+            public ToolDefinition getToolDefinition() {
+                return plano;
+            }
+
+            @Override
+            public String call(String argumentos) {
+                throw new AssertionError("A ferramenta exige confirmação local.");
+            }
+        };
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(original.getToolCallbacks().getFirst(), planejador)
+                .maxTokens(1024).build();
+        servidor.expect(requestTo(URL)).andExpect(method(HttpMethod.POST)).andExpect(requisicao -> {
+            var corpo = new JsonMapper().readTree(((MockClientHttpRequest) requisicao).getBodyAsString());
+            assertThat(corpo.path("options").path("num_ctx").asInt()).isEqualTo(4096);
+            assertThat(corpo.path("options").path("num_predict").asInt()).isEqualTo(1024);
+            assertThat(corpo.path("tools")).extracting(tool -> tool.path("function").path("name").asString())
+                    .containsExactly(TOOL, plano.name());
+        }).andRespond(withSuccess("""
+                {"model":"qwen2.5:1.5b","done":true,"done_reason":"stop","prompt_eval_count":450,"eval_count":22,
+                 "message":{"role":"assistant","content":"","tool_calls":[
+                 {"function":{"name":"planejar_financiamento","arguments":{"valorAlvoLiquido":"380.00"}}}]}}
+                """, MediaType.APPLICATION_JSON));
+
+        var resposta = ConfiguracaoOllama.modeloLocal(cliente).call(new Prompt("Quero receber ao menos R$ 380.", opcoes));
+        assertThat(resposta.getResult().getOutput().getToolCalls()).singleElement()
+                .satisfies(chamada -> assertThat(chamada.name()).isEqualTo(plano.name()));
+        assertThat(resposta.getMetadata().getUsage().getPromptTokens()).isEqualTo(450);
+        servidor.verify();
+    }
+
+    @Test
     void propaga503SemReenviar() {
         servidor.expect(requestTo(URL)).andExpect(method(HttpMethod.POST))
                 .andExpect(headerDoesNotExist("Authorization"))

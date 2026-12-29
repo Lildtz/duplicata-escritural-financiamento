@@ -1,6 +1,6 @@
 # ADR 0022 — Orquestração inteligente de ferramentas do Agente de Financiamento
 
-**Status** — Decisão formalizada. Incremento 1 aprovado em Code Review. Incrementos 2 e 3 pendentes.
+**Status** — Decisão formalizada. Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review. Incremento 3 pendente.
 
 **Base** — `origin/main` em `6056efe172704ecd122da8d21e714f81b2db1399`.
 
@@ -37,16 +37,18 @@ flowchart LR
 
 ## Limites de inferência
 
-O modo automático usa Ollama local e uma geração por pedido elegível, sem reenvio ou fallback. Preserva 4 KiB de pedido UTF-8, a janela configurada de 4.096 tokens, a reserva de 1.024 tokens de saída e os 30 segundos compartilhados entre descoberta e interpretação. A CLI recusa propostas com contagem de entrada ausente, não positiva ou superior a 3.072 tokens e rejeita saída reportada acima de 1.024 tokens. As verificações usam a contagem reportada após a geração. Continua pendente verificar com Ollama real, modelo e template do piloto, se `truncate=false` preserva integralmente pedidos no limite com os dois schemas. Uma contagem após a geração pode refletir uma entrada já truncada.
+O modo automático usa Ollama local por padrão e faz uma geração por pedido elegível, sem reenvio ou fallback. Preserva 4 KiB de pedido UTF-8, a janela configurada de 4.096 tokens, a reserva de 1.024 tokens de saída e os 30 segundos compartilhados entre descoberta e interpretação. A CLI recusa propostas com contagem de entrada ausente, não positiva ou superior a 3.072 tokens e rejeita saída reportada acima de 1.024 tokens. As verificações usam a contagem reportada após a geração. Continua pendente verificar com Ollama real, modelo e template do piloto, se `truncate=false` preserva integralmente pedidos no limite com os dois schemas. Uma contagem após a geração pode refletir uma entrada já truncada.
 
-OpenAI fica indisponível em `--auto` até a aprovação do incremento 2, inclusive quando a configuração externa o autoriza para os modos explícitos. Eventual habilitação exige dados fictícios, autorização específica por ensaio, confirmação `ENVIAR` antes da contagem, igualdade de entrada entre contagem e geração e reserva prévia de chamadas, tokens e custo. A contagem constitui uma requisição separada da geração. [ADR 0018](0018-ai-evals-reproduziveis.md)
+A CLI usa o mesmo seletor de provedor dos modos explícitos. OpenAI em `--auto` exige seleção explícita do provedor, dados fictícios, autorização específica por ensaio, confirmação `ENVIAR` antes da contagem, igualdade de entrada entre contagem e geração e reserva prévia de chamadas, tokens e custo. A contagem constitui uma requisição separada da geração. [ADR 0018](0018-ai-evals-reproduziveis.md)
+
+O adapter OpenAI do incremento 2 aceita um ou dois contratos financeiros distintos. Contagem e geração recebem o mesmo catálogo validado, com propostas paralelas desabilitadas. A jornada recusa o envio sem consentimento e exige `SIM` separadamente antes de executar a ferramenta. O contrato é exercitado por HTTP simulado.
 
 ## Incrementos e critérios de aceite
 
 | Incremento | Critérios |
 | --- | --- |
 | **1. Seleção e confirmação na CLI** | Reusar a jornada, os schemas locais, o cliente MCP e a validação de resposta. Com modelos simulados, verificar as duas escolhas, catálogo com uma ou ambas as ferramentas, proposta para ferramenta ausente, catálogo incompatível, abstenção, argumentos incompletos, múltiplas propostas, cancelamento, EOF, orçamento de contexto e bloqueio do provedor externo. A chamada confirmada deve usar exatamente a operação e os argumentos exibidos. Exercitar regressões dos modos explícitos e da consulta regulatória. |
-| **2. Contratos e provedores** | Verificar o novo fluxo contra MCP HTTPS real com RDE simulado, escopos e vínculo, equivalência com o modo explícito, revogação e respostas incompatíveis. Verificar adaptação e orçamento de OpenAI por HTTP simulado, como condição para disponibilizar o provedor no modo automático. A CI usa modelos simulados. |
+| **2. Contratos e provedores** | Verificar o novo fluxo contra MCP HTTPS real com RDE simulado, escopos e vínculo, equivalência com o modo explícito, revogação e respostas incompatíveis. Verificar adaptação e orçamento de OpenAI por HTTP simulado, e a seleção explícita na CLI. A CI usa modelos simulados. |
 | **3. Avaliação semântica e evidências de negócio** | Medir escolha, premissas e abstenção em pedidos fictícios, incluindo ambiguidade, premissa omitida, intenção mista, pedido regulatório e ferramenta adequada indisponível. Comparar tokens e latência com uma e duas ferramentas e verificar o limite do Ollama com pedido completo. Registrar aceite com capturas rastreáveis. |
 
 ### Verificação local do incremento 1
@@ -55,9 +57,15 @@ O comando `gradlew.bat --offline --console=plain :duplicata-escritural-agente-fi
 
 As regressões existentes do Banco DUP, executadas com `gradlew.bat --offline --console=plain :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests' --tests '*ConfiguracaoMcpTests'`, aprovaram 62 testes de transporte HTTPS e configuração MCP. A integração HTTPS do fluxo automático pertence ao incremento 2.
 
+### Verificação local do incremento 2
+
+Após a habilitação do seletor compartilhado em `--auto`, passaram 64 regressões focadas, sendo 53 de contrato OpenAI com HTTP simulado, dez de seleção de provedor e uma da jornada HTTPS. A fixture distingue o consentimento `ENVIAR` da confirmação financeira e exporta o líquido efetivamente retornado pela simulação. O snapshot revisado preserva as contagens da captura do Grafana.
+
+O build offline do agente aprovou 167 testes e gerou o bootJAR. As suítes `TransporteMcpHttpTests` e `ConfiguracaoMcpTests` do Banco DUP aprovaram 63 testes. O novo cenário HTTPS comparou os resultados dos modos automático e explícito e verificou cancelamento, abstenção, proposta fora do escopo e falha sanitizada de leitura. `OllamaContratoTests` verificou uma única requisição com duas ferramentas e os limites configurados. `OpenAiContratoTests` verificou os dois nomes no catálogo, a igualdade das entradas, a recusa antes de qualquer requisição e o bloqueio da geração com contagem acima de 3.072 tokens. Os provedores usados nas verificações foram simulados. [Capturas e reprodução](../evidencias/orquestracao-financeira/README.md)
+
 ## Plano de evidências visuais
 
-Reutilizar as fixtures financeiras, transcrições da CLI e o relatório de planejamento já versionados. Capturas da nova jornada ficam pendentes. Cada captura deve trazer revisão, cenário fictício, comando de reprodução e referência à asserção, sem credenciais ou conteúdo de produção. O painel operacional pode reaproveitar os contadores existentes de confirmação, abstenção, bloqueio e chamada MCP. [Evidências de planejamento](../evidencias/planejamento-financiamento/README.md) · [Evidências dos guardrails](../evidencias/guardrails/consolidacao.md)
+As evidências do incremento 2 reutilizam as fixtures financeiras e o painel existente do Grafana. A captura de negócio apresenta a simulação e o planejamento confirmados, a abstenção, o cancelamento, o bloqueio por escopo e a Agenda inacessível durante a leitura. Os cenários usam dados fictícios e modelos simulados. A avaliação semântica com modelo local real e o ensaio no limite da janela pertencem ao incremento 3. [Capturas e reprodução](../evidencias/orquestracao-financeira/README.md)
 
 | Captura | Leitura de negócio e asserção de suporte |
 | --- | --- |

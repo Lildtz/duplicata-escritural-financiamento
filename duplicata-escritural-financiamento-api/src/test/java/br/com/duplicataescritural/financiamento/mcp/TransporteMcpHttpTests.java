@@ -54,6 +54,8 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -790,6 +792,133 @@ class TransporteMcpHttpTests {
             assertThat(codigo(resultadoMcp(comEscopoPlanejamento(chamadaPlanejamento(argumentos)))))
                     .isEqualTo("PARAMETROS_INVALIDOS");
         }
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void evidenciaOrquestracaoAutomaticaHttps(@TempDir Path destino) throws Exception {
+        var pasta = System.getenv("ORQUESTRACAO_EVIDENCIAS_DIR");
+        var saida = pasta == null ? destino : Files.createDirectories(Path.of(pasta));
+        var ambos = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var soPlanejamento = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
+        var uri = URI.create(recurso);
+        var sim = "simular_desconto_duplicatas";
+        var plano = PlanejarFinanciamentoMcp.NOME;
+        var argumentosSimular = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02");
+        var argumentosPlanejar = argumentosPlanejamento("380.00", "60");
+        var resumoSimular = "Quanto recebo ao antecipar as Duplicatas indicadas?";
+        var resumoPlanejar = "Quais Duplicatas devo antecipar para receber ao menos R$ 380 líquidos?";
+        var pedidoSimular = resumoSimular + " Agenda agenda-fixture, IUD " + IUD
+                + ", taxa de 2% ao mês, IOF do regime geral PJ e tarifa de R$ 10.";
+        var pedidoPlanejar = resumoPlanejar + " Agenda agenda-fixture, IUDs " + String.join(", ", iudsPainel())
+                + ", taxa de 0% ao mês, IOF do regime geral PJ, tarifa de R$ 10,"
+                + " concentração máxima de 60% por Sacado e vencimento máximo individual de 30 dias corridos.";
+        var pedidoAmbiguo = "Quero antecipar duplicatas.";
+        var modelo = mock(ChatModel.class);
+        var uso = ChatResponseMetadata.builder().usage(new DefaultUsage(480, 32)).build();
+        when(modelo.call(any(Prompt.class))).thenAnswer(invocacao -> {
+            Prompt prompt = invocacao.getArgument(0);
+            var pedido = prompt.getUserMessage().getText();
+            var opcoes = (ToolCallingChatOptions) prompt.getOptions();
+            assertThat(opcoes.getToolCallbacks()).extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactlyElementsOf(pedido.endsWith(" Escopo de simulação.") ? List.of(sim) :
+                            pedido.endsWith(" Escopo de planejamento.") ? List.of(plano) : List.of(plano, sim));
+            if (pedido.equals(pedidoAmbiguo)) {
+                return new ChatResponse(List.of(), uso);
+            }
+            boolean simular = pedido.startsWith(pedidoSimular) || pedido.endsWith(" Escopo de planejamento.");
+            var chamada = new AssistantMessage.ToolCall("fixture", "function", simular ? sim : plano,
+                    simular ? argumentosSimular.toString() : argumentosPlanejar.toString());
+            return new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                    .toolCalls(List.of(chamada)).build())), uso);
+        });
+        var resumo = new ArrayList<JsonNode>();
+        SessaoAgenteFixture.comTelemetria(saida, modelo, jornada -> {
+            fotografiaAutorizada();
+            var simulacaoExplicita = jornadaComProposta(sim, argumentosSimular.toString())
+                    .executar(pedidoSimular, uri, ambos, identidade.tls, p -> true);
+            clearInvocations(rde);
+            var simulacao = jornada.executarAutomatico(pedidoSimular, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Simular desconto", argumentosSimular);
+                return true;
+            });
+            assertThat(json.readTree(simulacao)).isEqualTo(json.readTree(simulacaoExplicita));
+            assertThat(json.readTree(simulacao).path("estado").asString()).isEqualTo("CALCULADA");
+            var liquidoSimulado = json.readTree(simulacao).path("custos").path("valorLiquidoEstimado").asString();
+            assertThat(liquidoSimulado).isEqualTo("9617.35");
+            resumo.add(json.createObjectNode().put("pedido", resumoSimular).put("operacao", "Simular desconto")
+                    .put("decisao", "Confirmada").put("resultado", "Líquido estimado").put("liquido", liquidoSimulado)
+                    .set("premissas", argumentosSimular));
+
+            reset(rde);
+            configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+            var planejamentoExplicito = new JornadaSimulacao(prompt -> { throw new AssertionError("Pedido JSON"); })
+                    .planejar(argumentosPlanejar.toString(), uri, ambos, identidade.tls, p -> true);
+            clearInvocations(rde);
+            var planejamento = jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return true;
+            });
+            assertThat(json.readTree(planejamento)).isEqualTo(json.readTree(planejamentoExplicito));
+            var dados = json.readTree(planejamento);
+            assertThat(dados.path("estado").asString()).isEqualTo("ATENDIDO");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Confirmada").put("resultado", "Meta atingida")
+                    .put("liquido", dados.path("composicao").path("valorLiquidoEstimado").asString())
+                    .set("premissas", argumentosPlanejar));
+
+            clearInvocations(rde);
+            var semConfirmacao = (java.util.function.Predicate<String>) p -> {
+                throw new AssertionError("Bloqueio chegou à confirmação.");
+            };
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoPlanejar + " Escopo de simulação.", uri, token,
+                    identidade.tls, semConfirmacao)).hasMessage("PROPOSTA_INVALIDA");
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoSimular + " Escopo de planejamento.", uri, soPlanejamento,
+                    identidade.tls, semConfirmacao)).hasMessage("PROPOSTA_INVALIDA");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejamento")
+                    .put("decisao", "Bloqueada").put("resultado", "A credencial permite apenas simular. Nenhuma consulta."));
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoAmbiguo, uri, ambos,
+                    identidade.tls, semConfirmacao)).hasMessage("ESCLARECIMENTO_NECESSARIO");
+            resumo.add(json.createObjectNode().put("pedido", pedidoAmbiguo)
+                    .put("operacao", "A definir").put("decisao", "Esclarecimento")
+                    .put("resultado", "Informe se deseja estimar o líquido ou alcançar uma meta."));
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return false;
+            })).hasMessage("CANCELADA");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Cancelada").put("resultado", "Confirmação recusada. Nenhuma consulta."));
+            verifyNoInteractions(rde);
+
+            var posterior = iudsPainel().getLast();
+            when(rde.consultarDuplicata("agenda", "carteira", OUTRO_IUD, null, PRIMEIRA_PAGINA))
+                    .thenThrow(new FalhaRegistradora(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
+            var revogada = jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return true;
+            });
+            assertThat(json.readTree(revogada).path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+            assertThat(json.readTree(revogada).propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+            verify(rde, never()).consultarDuplicata("agenda", "carteira", posterior, null, PRIMEIRA_PAGINA);
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Bloqueada após confirmação")
+                    .put("resultado", "Agenda inacessível durante a leitura. Nenhuma composição divulgada."));
+        });
+        verify(modelo, times(7)).call(any(Prompt.class));
+        Files.writeString(saida.resolve("orquestracao.json"), json.writerWithDefaultPrettyPrinter().writeValueAsString(resumo));
+        try (var arquivos = Files.walk(saida)) {
+            var snapshot = arquivos.filter(p -> p.getFileName().toString().equals("snapshot.openmetrics"))
+                    .findFirst().orElseThrow();
+            assertThat(Files.readString(snapshot)).contains(
+                    "etapa=\"confirmacao\",jornada=\"financeira\",resultado=\"confirmada\"} 3",
+                    "etapa=\"confirmacao\",jornada=\"financeira\",resultado=\"cancelada\"} 1");
+        }
+    }
+
+    private void verificarPropostaAutomatica(String proposta, String operacao, JsonNode argumentos) {
+        var linhas = proposta.split("\n", 2);
+        assertThat(linhas[0]).isEqualTo("Operação proposta — " + operacao);
+        assertThat(json.readTree(linhas[1])).isEqualTo(argumentos);
         verifyNoInteractions(rde);
     }
 

@@ -207,6 +207,84 @@ class OpenAiContratoTests {
         return console.toString(StandardCharsets.UTF_8);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"simular_desconto_duplicatas", "planejar_financiamento", "excesso", "recusa", "fora"})
+    void automaticoValidaCatalogoConsentimentoEOrcamento(String caso) {
+        var simular = ClienteMcpFinanciamento.validarContrato(
+                objetoLocal("/simulacao-mcp-v1.json", "entrada"), objetoLocal("/simulacao-mcp-v1.json", "saida"));
+        var planejar = ClienteMcpFinanciamento.contratoPlanejamentoLocal();
+        var sessao = mock(ClienteMcpFinanciamento.Sessao.class);
+        when(sessao.descobrirCatalogo(any(LongSupplier.class))).thenReturn(Map.of(
+                ClienteMcpFinanciamento.SIMULAR, simular, ClienteMcpFinanciamento.PLANEJAR, planejar));
+        var argumentos = ((ObjectNode) JSON.readTree(ARGUMENTOS)).put("referenciaAgenda", "agenda-fixture")
+                .put("enquadramentoIof", "REGIME_GERAL_PJ");
+        if (ClienteMcpFinanciamento.PLANEJAR.equals(caso)) {
+            argumentos.put("valorAlvoLiquido", "380.00");
+            argumentos.put("tarifa", "0");
+        }
+        responder(req -> {
+            if (req.contagem()) {
+                return contagem("excesso".equals(caso) ? 3073 : 280);
+            }
+            var resposta = proposta(280, argumentos.toString());
+            ((ObjectNode) resposta.path("output").get(0)).put("name", switch (caso) {
+                case "fora" -> "consultar_regulacao";
+                case "planejar_financiamento" -> ClienteMcpFinanciamento.PLANEJAR;
+                default -> ClienteMcpFinanciamento.SIMULAR;
+            });
+            return ok(resposta);
+        });
+        var texto = "Agenda agenda-fixture, IUD 00000000000000000001, taxa de 2% ao mês, IOF do regime geral PJ. "
+                + (ClienteMcpFinanciamento.PLANEJAR.equals(caso)
+                        ? "Selecione para atingir R$ 380 líquidos com tarifa zero."
+                        : "Simule o desconto com tarifa declarada desconhecida.");
+        var entrada = new BufferedInputStream(new ByteArrayInputStream(
+                ("recusa".equals(caso) ? "NAO\n" : "ENVIAR\nNAO\n").getBytes(StandardCharsets.UTF_8)));
+        var mensagens = new ByteArrayOutputStream();
+        var console = new PrintStream(mensagens, true, StandardCharsets.UTF_8);
+        var jornada = new JornadaSimulacao(selecionar(Duration.ofSeconds(5)), System::nanoTime,
+                MetricasInferencia.DESATIVADAS, pedido -> {
+                    assertThat(requisicoes).isEmpty();
+                    return AgenteFinanciamento.confirmarEnvioOpenAi(entrada, console, pedido);
+                });
+
+        var codigo = switch (caso) {
+            case "recusa" -> "ENVIO_OPENAI_RECUSADO";
+            case "excesso", "fora" -> "FALHA_MODELO";
+            default -> "CANCELADA";
+        };
+        assertThatThrownBy(() -> jornada.executarAutomatico(texto, sessao, proposta -> {
+            assertThat(codigo).isEqualTo("CANCELADA");
+            assertThat(JSON.readTree(proposta.split("\n", 2)[1])).isEqualTo(argumentos);
+            assertThat(proposta).startsWith(ClienteMcpFinanciamento.PLANEJAR.equals(caso)
+                    ? "Operação proposta — Planejar financiamento" : "Operação proposta — Simular desconto");
+            return AgenteFinanciamento.confirmarOperacaoAutomatica(entrada, console, proposta);
+        })).hasMessage(codigo);
+        if ("recusa".equals(caso)) {
+            assertThat(requisicoes).isEmpty();
+            verifyNoInteractions(sessao);
+        } else {
+            var corpos = requisicoes.stream().map(req -> (ObjectNode) JSON.readTree(req.corpo())).toList();
+            assertThat(corpos).hasSize("excesso".equals(caso) ? 1 : 2);
+            assertThat(corpos.getFirst().path("tools")).extracting(tool -> tool.path("name").asString())
+                    .containsExactly(ClienteMcpFinanciamento.PLANEJAR, ClienteMcpFinanciamento.SIMULAR);
+            if (corpos.size() == 2) {
+                corpos.getLast().remove(List.of("max_output_tokens", "store", "service_tier", "prompt_cache_options"));
+                assertThat(corpos.getLast()).isEqualTo(corpos.getFirst());
+            }
+            verify(sessao).descobrirCatalogo(any(LongSupplier.class));
+            verifyNoMoreInteractions(sessao);
+        }
+    }
+
+    private static Map<String, Object> objetoLocal(String arquivo, String lado) {
+        try (var recurso = OpenAiContratoTests.class.getResourceAsStream(arquivo)) {
+            return JSON.convertValue(JSON.readTree(recurso).path(lado), new tools.jackson.core.type.TypeReference<>() { });
+        } catch (IOException falha) {
+            throw new AssertionError(falha);
+        }
+    }
+
     @Test
     void contaEGeraComMesmaEntradaEComCredencialIsolada(CapturedOutput console) {
         responder(req -> req.contagem() ? contagem(28) : ok(proposta(28, ARGUMENTOS)));

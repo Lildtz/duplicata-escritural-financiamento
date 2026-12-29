@@ -119,7 +119,7 @@ public final class JornadaSimulacao {
         return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar, PLANEJAR).resposta();
     }
 
-    String executarAutomatico(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
+    public String executarAutomatico(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
         return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar, null).resposta();
     }
 
@@ -188,9 +188,6 @@ public final class JornadaSimulacao {
             Predicate<String> confirmar, MetricasInferencia.Etapa turno, String ferramentaSolicitada) {
         validarPedido(pedido.texto());
         boolean automatico = ferramentaSolicitada == null;
-        if (automatico && confirmarEnvioOpenAi != null) {
-            throw new Falha("PROVEDOR_INDISPONIVEL_NO_AUTO");
-        }
         if (automatico && pedidoEstruturado(pedido.texto())) {
             throw new Falha("PEDIDO_INVALIDO");
         }

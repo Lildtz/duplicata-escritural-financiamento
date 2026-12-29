@@ -37,6 +37,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -127,8 +128,13 @@ final class ConfiguracaoOpenAi {
             throw new IllegalArgumentException("Credencial presente no pedido OpenAI.");
         }
         String instrucoes = prompt.getSystemMessage().getText();
-        var funcao = ferramenta(opcoes);
-        var ferramentas = List.of(Tool.ofFunction(funcao));
+        var definicoes = opcoes.getToolCallbacks().stream().map(callback -> callback.getToolDefinition()).toList();
+        var nomes = definicoes.stream().map(ToolDefinition::name).toList();
+        if (nomes.isEmpty() || nomes.size() > FERRAMENTAS.size()
+                || nomes.stream().distinct().count() != nomes.size() || !FERRAMENTAS.containsAll(nomes)) {
+            throw new IllegalArgumentException("Catálogo fora do perfil OpenAI.");
+        }
+        var ferramentas = definicoes.stream().map(ConfiguracaoOpenAi::ferramenta).map(Tool::ofFunction).toList();
         var contagem = InputTokenCountParams.builder().model(nome).instructions(instrucoes).input(pedido)
                 .tools(ferramentas).reasoning(RACIOCINIO).toolChoice(ToolChoiceOptions.AUTO).parallelToolCalls(false)
                 .build();
@@ -183,7 +189,7 @@ final class ConfiguracaoOpenAi {
                     throw falha;
                 }
                 metricas.uso("openai", uso.inputTokens(), uso.outputTokens());
-                return converter(resposta, uso, funcao.name());
+                return converter(resposta, uso, nomes);
             });
             orcamento.concluir();
             return proposta;
@@ -212,15 +218,7 @@ final class ConfiguracaoOpenAi {
         return campo.isIntegralNumber() && campo.canConvertToInt();
     }
 
-    private static FunctionTool ferramenta(ToolCallingChatOptions opcoes) {
-        var callbacks = opcoes.getToolCallbacks();
-        if (callbacks.size() != 1) {
-            throw new IllegalArgumentException("O ensaio OpenAI exige uma ferramenta descritiva.");
-        }
-        var definicao = callbacks.getFirst().getToolDefinition();
-        if (!FERRAMENTAS.contains(definicao.name())) {
-            throw new IllegalArgumentException("Ferramenta fora do perfil OpenAI.");
-        }
+    private static FunctionTool ferramenta(ToolDefinition definicao) {
         var schema = JSON.readValue(definicao.inputSchema(), new TypeReference<Map<String, Object>>() { });
         var parametros = FunctionTool.Parameters.builder();
         schema.forEach((campo, valor) -> parametros.putAdditionalProperty(campo, JsonValue.from(valor)));
@@ -236,7 +234,7 @@ final class ConfiguracaoOpenAi {
         return RequestOptions.builder().timeout(Duration.ofNanos(nanos)).build();
     }
 
-    private static ChatResponse converter(Response resposta, ResponseUsage uso, String ferramenta) {
+    private static ChatResponse converter(Response resposta, ResponseUsage uso, List<String> ferramentas) {
         if (!ResponseStatus.COMPLETED.equals(resposta.status().orElse(null))
                 || resposta.incompleteDetails().isPresent() || resposta.error().isPresent()) {
             throw new RespostaInvalida("Resposta OpenAI incompleta ou divergente do perfil.");
@@ -254,7 +252,7 @@ final class ConfiguracaoOpenAi {
             return new ChatResponse(List.of(), metadados);
         }
         var proposta = propostas.getFirst();
-        if (!ferramenta.equals(proposta.name()) || proposta.callId().isBlank() || proposta.arguments().isBlank()
+        if (!ferramentas.contains(proposta.name()) || proposta.callId().isBlank() || proposta.arguments().isBlank()
                 || proposta.status().filter(status -> !ResponseFunctionToolCall.Status.COMPLETED.equals(status)).isPresent()) {
             throw new RespostaInvalida("Proposta OpenAI inválida ou incompleta.");
         }

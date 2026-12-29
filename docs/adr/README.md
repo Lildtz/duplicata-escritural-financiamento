@@ -28,7 +28,7 @@
 
 - [ADR 0021 — Planejamento inteligente de financiamento](0021-planejamento-inteligente-de-financiamento.md) — Três incrementos integrados à `main` pelo PR #70, com CI pós-merge e publicação no GHCR concluídas. Ensaios do planejador com modelos reais pendentes.
 
-- [ADR 0022 — Orquestração inteligente de ferramentas do Agente de Financiamento](0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) — Incremento 1 aprovado em Code Review. Contratos com provedores, avaliação semântica e capturas pendentes.
+- [ADR 0022 — Orquestração inteligente de ferramentas do Agente de Financiamento](0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) — Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review com contratos simulados e evidências HTTPS. Avaliação semântica com Ollama real pendente.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

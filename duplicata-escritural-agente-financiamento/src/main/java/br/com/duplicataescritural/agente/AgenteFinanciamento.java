@@ -60,8 +60,7 @@ public class AgenteFinanciamento {
                 pedidoPlanejamento = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
             }
             Supplier<ChatModel> ollama = () -> ConfiguracaoOllama.modeloLocal(metricas);
-            var modelo = automatico ? selecionarModeloAutomatico(ambiente, ollama)
-                    : JornadaSimulacao.pedidoEstruturado(pedidoPlanejamento) ? null
+            var modelo = JornadaSimulacao.pedidoEstruturado(pedidoPlanejamento) ? null
                     : selecionarModelo(ambiente, ollama,
                     (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
@@ -94,9 +93,6 @@ public class AgenteFinanciamento {
                 System.err.println("Informe se deseja calcular o líquido das Duplicatas ou compor uma seleção para "
                         + "uma meta líquida. Complete Agenda, IUDs, taxa, IOF e tarifa e confira o acesso à operação. "
                         + "Para uma consulta regulatória, use --regulacao.");
-            }
-            if (automatico && "PROVEDOR_INDISPONIVEL_NO_AUTO".equals(falha.getMessage())) {
-                System.err.println("O modo --auto está disponível somente com Ollama local.");
             }
             if (args.length == 1 && "--planejar".equals(args[0]) && "PROPOSTA_INVALIDA".equals(falha.getMessage())) {
                 System.err.println("Informe Agenda, IUDs, objetivo líquido, taxa mensal, regime de IOF e tarifa. "
@@ -179,7 +175,7 @@ public class AgenteFinanciamento {
 
     static boolean confirmarEnvioOpenAi(BufferedInputStream entrada, PrintStream mensagens, JornadaSimulacao.Pedido pedido) {
         mensagens.println("Destino do envio: " + ConfiguracaoOpenAi.DESTINO);
-        mensagens.println("A contagem de tokens e a geração recebem o pedido atual, as instruções e a definição da ferramenta.");
+        mensagens.println("A contagem de tokens e a geração recebem o pedido atual, as instruções e as definições das ferramentas disponíveis ao turno.");
         if (pedido.premissasAnteriores() != null) {
             mensagens.println("A retomada também envia Agenda, IUDs, taxa mensal, enquadramento de IOF e tarifa retidos.");
         }
@@ -198,13 +194,6 @@ public class AgenteFinanciamento {
         var argumentos = McpJsonDefaults.getMapper().readValue(linha, new TypeRef<Map<String, Object>>() { });
         return ClienteMcpRegulacao.consultar(Path.of(args[1]), argumentos,
                 Arrays.asList(args).subList(2, args.length));
-    }
-
-    static ChatModel selecionarModeloAutomatico(PropertyResolver ambiente, Supplier<ChatModel> ollama) {
-        if (!"ollama".equals(ambiente.getProperty("AGENTE_LLM_PROVEDOR", "ollama"))) {
-            throw new JornadaSimulacao.Falha("PROVEDOR_INDISPONIVEL_NO_AUTO");
-        }
-        return ollama.get();
     }
 
     static ChatModel selecionarModelo(PropertyResolver ambiente, Supplier<ChatModel> ollama,

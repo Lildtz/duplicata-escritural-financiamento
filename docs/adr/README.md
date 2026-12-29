@@ -30,7 +30,7 @@
 
 - [ADR 0022 — Orquestração inteligente de ferramentas do Agente de Financiamento](0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) — Integrado pelo PR #72, com CI pós-merge aprovada e publicação no GHCR concluída. Terra v4 com 36/36 critérios no piloto assistido `--auto`. Luna v4 com cobertura parcial e 13/16 critérios atendidos. Ensaio com Ollama real pendente.
 
-- [ADR 0023 — Explicabilidade dos resultados financeiros](0023-explicabilidade-dos-resultados-financeiros.md) — Aprovado em revisão arquitetural. Incremento 1 aprovado em Code Review com o P2 encerrado. Composição assistida condicionada a nova revisão.
+- [ADR 0023 — Explicabilidade dos resultados financeiros](0023-explicabilidade-dos-resultados-financeiros.md) — Aprovado em revisão arquitetural. Incremento 1 tecnicamente concluído, com Code Review aprovado e P2 encerrado. Incrementos 2 e 3 condicionados à demonstração de benefício adicional para o público de negócio.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

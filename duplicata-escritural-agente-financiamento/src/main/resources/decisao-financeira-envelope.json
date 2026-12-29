@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intencao", "decisao", "motivo", "premissas"],
+  "properties": {
+    "intencao": {"type": "string", "enum": ["SIMULAR", "PLANEJAR", "INDETERMINADA", "MISTA", "FORA_ESCOPO"]},
+    "decisao": {"type": "string", "enum": ["PROPOR", "ABSTER"]},
+    "motivo": {"type": ["string", "null"], "enum": [null, "AMBIGUIDADE", "OPERACOES_MISTAS", "FORA_ESCOPO", "PREMISSA_AUSENTE",
+      "PRAZO_MEDIO", "OPERACAO_INDISPONIVEL"]},
+    "premissas": {"type": ["object", "null"]}
+  }
+}

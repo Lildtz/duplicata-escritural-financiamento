@@ -62,7 +62,7 @@ public class AgenteFinanciamento {
             Supplier<ChatModel> ollama = () -> ConfiguracaoOllama.modeloLocal(metricas);
             var modelo = JornadaSimulacao.pedidoEstruturado(pedidoPlanejamento) ? null
                     : selecionarModelo(ambiente, ollama,
-                    (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
+                    (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas, automatico));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
             var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas,
@@ -175,7 +175,8 @@ public class AgenteFinanciamento {
 
     static boolean confirmarEnvioOpenAi(BufferedInputStream entrada, PrintStream mensagens, JornadaSimulacao.Pedido pedido) {
         mensagens.println("Destino do envio: " + ConfiguracaoOpenAi.DESTINO);
-        mensagens.println("A contagem de tokens e a geração recebem o pedido atual, as instruções e as definições das ferramentas disponíveis ao turno.");
+        mensagens.println("A contagem e a geração recebem o pedido, as instruções e as operações disponíveis ao turno.");
+        mensagens.println("O envio inclui as definições das ferramentas ou o formato da decisão, conforme o modo.");
         if (pedido.premissasAnteriores() != null) {
             mensagens.println("A retomada também envia Agenda, IUDs, taxa mensal, enquadramento de IOF e tarifa retidos.");
         }

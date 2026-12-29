@@ -28,8 +28,11 @@ class SelecaoProvedorTests {
     }
 
     @Test
-    void chaveOpenAiSozinhaNaoAtivaOProvedor() {
+    void configuracaoTerraSemSelecaoExplicitaMantemOllama() {
         var ambiente = new MockEnvironment().withProperty("OPENAI_API_KEY", "chave-ficticia");
+        confirmarOllama(ambiente);
+        ambiente.withProperty("AGENTE_LLM_OPENAI_MODELO", OrcamentoOpenAi.Tarifa.TERRA.modelo())
+                .withProperty("AGENTE_LLM_OPENAI_AUTORIZADO", "1");
         confirmarOllama(ambiente);
         confirmarOllama(ambiente.withProperty("AGENTE_LLM_PROVEDOR", "ollama"));
     }

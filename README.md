@@ -60,6 +60,12 @@ O exemplo seleciona três das cinco Duplicatas consultadas. A Carteira da fotogr
 
 O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14) integrou a Agenda Online à `main` em `68b937e`, com quatro rotas HTTP locais e a migration V9. A V8 já integra o IUD simulado e preserva os UUIDs usados pelo legado. O marco da Agenda tem 1.054 testes Java e seis casos PromQL aprovados. As duas imagens foram publicadas no GHCR. O deployment remoto está postergado. [CI pós-merge](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48310824235) · [Publicação das imagens](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/48311586864) · [Histórico de entregas](docs/roadmap.md)
 
+### Evidência de portfólio — IA assistida no financiamento
+
+O painel do ADR 0022 acompanha a interpretação de pedidos fictícios, a consistência das abstenções, os bloqueios e o custo. O Terra passou nas **36 observações da matriz**. Nos **16 casos diretamente comparáveis**, atendeu a 16 critérios, ante 13 do Luna, com maior custo e latência. As propostas foram canceladas antes da confirmação financeira. O incremento 3, que inclui o piloto Terra optativo, foi aprovado em Code Review. [Resultados e reprodução](docs/evidencias/orquestracao-financeira/terra-operacional-openai.md) · [Guia do piloto](docs/agente-financiamento.md#piloto-assistido-com-terra)
+
+[![Painel consolidado do Terra e do Luna com qualidade, consistência, bloqueios, latência e custo.](docs/evidencias/orquestracao-financeira/avaliacao-auto-v4-terra-operacional.png)](docs/evidencias/orquestracao-financeira/avaliacao-auto-v4-terra-operacional.png)
+
 [Glossário do projeto](docs/glossario.md)
 
 ## Engenharia e arquitetura

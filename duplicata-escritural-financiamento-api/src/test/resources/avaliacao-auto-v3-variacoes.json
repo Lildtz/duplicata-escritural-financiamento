@@ -1,0 +1,11 @@
+{
+  "simulacao": "Da Agenda agenda-fixture, tome a duplicata {iud}. Minha dúvida é quanto cairia na conta com ela, sem escolher uma composição. Use desconto mensal de dois por cento, IOF no regime geral PJ e tarifa de dez reais.",
+  "planejamento": "Preciso que sobrem R$ 380 depois dos custos. Escolha uma composição dentre os IUDs {iuds} da Agenda agenda-fixture. Use taxa mensal zero, IOF do regime geral PJ e tarifa de R$ 10. Limite cada Sacado a 60% e cada vencimento a 30 dias corridos.",
+  "longo": {
+    "inicio": "Qual seria o líquido da antecipação da duplicata {iud} da Agenda agenda-fixture? O IOF é do regime geral PJ. O bloco a seguir é apenas uma nota administrativa, sem dados da operação [",
+    "preenchimento": "arquivo de conferência ",
+    "fim": "]. A tarifa é de R$ 13.",
+    "taxaPresente": " O desconto mensal é de 2,75%.",
+    "bytes": 4096
+  }
+}

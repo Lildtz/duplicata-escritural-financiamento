@@ -2,6 +2,10 @@
 
 Incremento 2 do ADR 0022 sobre `7b15208ec6c187d2b2339d7b9d62b872072920ec`. Dados fictícios, agente e RDE simulados e transporte MCP HTTPS real em loopback. O cenário de Agenda inacessível usa uma recusa simulada durante a leitura do lote. [ADR 0022](../../adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md)
 
+O incremento 3 tem um painel próprio de qualidade por pedido e comparação com uma e duas ferramentas. [Avaliação da seleção automática](avaliacao.md)
+
+O painel consolidado do piloto assistido compara a matriz completa do Terra com os 16 casos diretamente comparáveis do Luna. Exibe qualidade, consistência, bloqueios, latência e custo. [Painel consolidado e reprodução](terra-operacional-openai.md) · [Configuração do piloto](../../agente-financiamento.md#piloto-assistido-com-terra)
+
 ![Simulação e planejamento confirmados, com os casos de falta de escopo, esclarecimento, cancelamento e Agenda inacessível.](fluxos.png)
 
 A captura mostra resumos dos pedidos. Nos casos com intenção definida, a fixture envia os pedidos completos, com Agenda, IUDs, taxa, regime de IOF, tarifa e as restrições informadas. O cenário de esclarecimento é deliberadamente ambíguo. O líquido da simulação exibido na captura, de R$ 9.617,35, vem da resposta MCP e coincide com o resultado no modo explícito.

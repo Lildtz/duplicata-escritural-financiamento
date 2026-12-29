@@ -73,15 +73,24 @@ public final class JornadaSimulacao {
             pedirem prazo médio, outra modalidade ou dados fora do recorte, não proponha chamada.
             """;
     private static final String INSTRUCOES_AUTOMATICAS = """
-            Proponha uma única ferramenta financeira. Simule o desconto das Duplicatas indicadas quando o pedido
+            Antes de chamar qualquer ferramenta, confira se há uma única intenção financeira e se cada premissa
+            obrigatória está afirmada no pedido. Se faltar uma premissa, responda em texto pedindo o dado e encerre
+            sem chamada de ferramenta. Os campos obrigatórios do schema não autorizam completar lacunas.
+            Se o pedido informa Agenda, IUDs, IOF e tarifa, mas omite a taxa mensal, pergunte qual é a taxa mensal.
+            Nunca preencha taxa omitida com zero, taxa usual, exemplo ou valor aproximado. Zero só é válido quando
+            o pedido informa explicitamente que a taxa é zero ou que não há desconto.
+            Simule o desconto das Duplicatas indicadas quando o pedido
             for calcular o líquido delas. Planeje quando o pedido for compor uma seleção para uma meta líquida
             mínima em BRL. Se a ferramenta adequada não estiver disponível, não proponha outra.
             Exija Agenda, IUDs, taxa mensal e regime de IOF explícitos. Preserve IUDs como texto e converta a
             taxa percentual mensal em fração decimal textual. Exija tarifa explícita, inclusive zero. Em
             simulação, aceite tarifa nula somente se declarada desconhecida. Em planejamento, inclua apenas
             tetos informados, concentração em percentual textual e prazo individual em dias corridos inteiros.
-            Abstenha-se se faltar premissa, houver ambiguidade, mais de uma operação, prazo médio ou pedido
-            fora do escopo, inclusive consulta regulatória. Não invente premissas nem retome outros pedidos.
+            Responda somente em texto, sem chamada, se houver ambiguidade, duas operações, prazo médio,
+            ferramenta adequada indisponível ou pedido fora do escopo, inclusive consulta regulatória.
+            Se houver pedido de simular as Duplicatas indicadas e também de escolher uma composição para uma meta,
+            peça que a pessoa escolha uma operação. Se houver prazo médio, não transforme em prazo de cada item.
+            Quando todas as condições forem atendidas, proponha exatamente uma ferramenta. Use apenas o pedido atual.
             """;
     private static final List<String> CAMPOS_PREMISSAS =
             List.of("referenciaAgenda", "iuds", "taxaDescontoMensal", "enquadramentoIof", "tarifa");
@@ -346,7 +355,12 @@ public final class JornadaSimulacao {
         if (envioExterno) {
             opcoes.toolContext(ConfiguracaoOpenAi.ENVIO_AUTORIZADO, true);
         }
-        var instrucoes = automatico ? INSTRUCOES_AUTOMATICAS : contratos.containsKey(PLANEJAR)
+        boolean estruturada = automatico && envioExterno;
+        if (estruturada) {
+            opcoes.toolContext(ConfiguracaoOpenAi.DECISAO_ESTRUTURADA, true);
+        }
+        var instrucoes = estruturada ? DecisaoAutomatica.INSTRUCOES
+                : automatico ? INSTRUCOES_AUTOMATICAS : contratos.containsKey(PLANEJAR)
                 ? INSTRUCOES_PLANEJAMENTO : retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
         var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes.build());
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
@@ -354,7 +368,7 @@ public final class JornadaSimulacao {
         try {
             Thread.startVirtualThread(tarefa);
             var resposta = tarefa.get(exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong()), TimeUnit.NANOSECONDS);
-            if (resposta != null && resposta.getResults().isEmpty()) {
+            if (!estruturada && resposta != null && resposta.getResults().isEmpty()) {
                 throw new Falha(automatico ? "ESCLARECIMENTO_NECESSARIO" : "PROPOSTA_INVALIDA", "abstencao");
             }
             if (resposta == null || resposta.getResults().size() != 1) {
@@ -367,6 +381,14 @@ public final class JornadaSimulacao {
                     || ((automatico || retomada) && tokensEntrada != null
                     && tokensEntrada > JANELA_CONTEXTO - MAX_TOKENS)) {
                 throw new Falha("CONTEXTO_EXCEDIDO");
+            }
+            if (estruturada) {
+                var texto = resposta.getResult().getOutput().getText();
+                if (!chamadas.isEmpty() || texto == null || texto.getBytes(StandardCharsets.UTF_8).length > 16 * 1024
+                        || uso.getCompletionTokens() == null || uso.getCompletionTokens() > MAX_TOKENS) {
+                    throw new Falha("PROPOSTA_INVALIDA");
+                }
+                return resolverDecisao(DecisaoAutomatica.ler(objeto(texto)), contratos);
             }
             if (chamadas.isEmpty()) {
                 var codigo = automatico ? "ESCLARECIMENTO_NECESSARIO"
@@ -394,6 +416,20 @@ public final class JornadaSimulacao {
         } finally {
             tarefa.cancel(true);
         }
+    }
+
+    private static Proposta resolverDecisao(DecisaoAutomatica decisao,
+            Map<String, ClienteMcpFinanciamento.ContratoSimulacao> contratos) {
+        var ferramenta = decisao.ferramenta();
+        boolean disponivel = ferramenta != null && contratos.containsKey(ferramenta);
+        if (decisao.abstencaoValida(disponivel)) {
+            throw new Falha("ESCLARECIMENTO_NECESSARIO", "abstencao");
+        }
+        if (!disponivel || !"PROPOR".equals(decisao.decisao()) || decisao.motivo() != null || decisao.premissas() == null) {
+            throw new Falha("PROPOSTA_INVALIDA");
+        }
+        var contrato = DecisaoAutomatica.schemaEntrada(contratos.get(ferramenta).entrada());
+        return new Proposta(ferramenta, DecisaoAutomatica.argumentosMcp(decisao.premissas(), contrato));
     }
 
     private static ToolCallback somenteDescricao(ToolDefinition definicao) {

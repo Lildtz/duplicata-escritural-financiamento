@@ -86,9 +86,13 @@ sequenceDiagram
 
 ## Seleção automática de ferramenta
 
-Execute `java -jar JAR_DO_AGENTE --auto` e informe um pedido financeiro independente em texto. Confira o nome da operação, a Agenda, os IUDs, os custos e os limites exibidos antes de digitar `SIM`. A CLI oferece ao provedor selecionado somente as ferramentas habilitadas para a credencial. Um esclarecimento encerra o turno e permite reformular o pedido em outra execução. A confirmação autoriza a proposta exibida. Os cálculos são realizados pelo Banco DUP em Java.
+Execute `java -jar JAR_DO_AGENTE --auto` e informe um pedido financeiro independente em texto. Confira o nome da operação, a Agenda, os IUDs, os custos e os limites exibidos antes de digitar `SIM`. O modelo recebe a disponibilidade das operações para a credencial. Um esclarecimento encerra o turno e permite reformular o pedido em outra execução. A confirmação autoriza a proposta exibida. Os cálculos são realizados pelo Banco DUP em Java.
 
-Os contratos dos dois provedores foram exercitados com respostas simuladas. Ollama local é o padrão. Para usar OpenAI em `--auto`, selecione explicitamente o provedor e siga os controles de autorização e orçamento. Digite `ENVIAR` antes da contagem e `SIM` para autorizar a proposta exibida. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) · [Evidências de negócio](evidencias/orquestracao-financeira/README.md)
+Ollama local é o padrão e usa proposta de ferramenta. O modo `--auto` também aceita Luna e Terra com OpenAI selecionada explicitamente. Após `ENVIAR`, o modelo devolve intenção, decisão, motivo e premissas em uma geração. A CLI confere a disponibilidade da operação e a validade dos argumentos. Revise a fidelidade das premissas ao pedido antes de `SIM`. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) · [Painel consolidado](evidencias/orquestracao-financeira/terra-operacional-openai.md)
+
+A avaliação do modo automático cobre pedidos completos, ambíguos, incompletos e fora do escopo. Ela compara escolha, premissas, abstenção, tokens e tempos com catálogos de uma e duas ferramentas. A execução simulada ocorre pelo transporte MCP HTTPS de teste. O ensaio com Ollama local exige opt-in próprio e margem de RAM e paginação. [Matriz, captura e comandos](evidencias/orquestracao-financeira/avaliacao.md)
+
+O formato de premissas da OpenAI é derivado do catálogo MCP validado. No novo ensaio com Luna, seis dos nove pedidos completos tiveram operação e premissas fiéis. Três receberam esclarecimento indevido. Os cinco controles iniciais de abstenção passaram. O teto padrão por ensaio autorizado é de US$ 0,05 e o roteiro determina a quantidade de chamadas. [Comparativo OpenAI e reprodução](evidencias/orquestracao-financeira/extracao-premissas-openai.md)
 
 ## Sessão financeira interativa
 
@@ -158,7 +162,7 @@ própria, com MCP stdio e ambiente mínimo.
 | Configuração externa | Comportamento |
 | --- | --- |
 | `AGENTE_LLM_PROVEDOR` ausente ou igual a `ollama` | Inferência local. Inicie o Ollama com `OLLAMA_NO_CLOUD=1` e `OLLAMA_HOST=127.0.0.1:11434`. Disponibilize previamente `qwen2.5:1.5b` e confira a RAM livre. A CLI usa CPU e descarrega o modelo após a resposta. |
-| `AGENTE_LLM_PROVEDOR=openai` | Ensaio optativo via Responses API. Após autorização explícita para o ensaio, configure no processo `AGENTE_LLM_OPENAI_AUTORIZADO=1`, `AGENTE_LLM_OPENAI_MODELO=gpt-6-luna` e a credencial externa `OPENAI_API_KEY`. Use exclusivamente dados fictícios. |
+| `AGENTE_LLM_PROVEDOR=openai` | Responses API optativa, com dados fictícios e autorização explícita. Configure `AGENTE_LLM_OPENAI_AUTORIZADO=1`, a credencial externa `OPENAI_API_KEY` e `AGENTE_LLM_OPENAI_MODELO` com `gpt-6-luna` ou `gpt-6.1-terra`. O Terra é exclusivo de `--auto`. |
 
 A chave OpenAI por si só é inerte. Seletor vazio ou desconhecido e configuração incompleta de OpenAI encerram a CLI na inicialização. Falhas do provedor encerram a jornada sem reenvio ou troca automática.
 
@@ -166,9 +170,25 @@ Em cada turno OpenAI, a CLI informa o destino e as categorias de dados enviadas.
 
 A sessão captura o recurso MCP, o Bearer e o provedor na inicialização. Abra outra execução para mudar o recorte de identidade ou o destino. A contagem e a geração recebem o pedido atual, as instruções, a definição local da ferramenta e, quando aplicável, as premissas fictícias retomadas. O Bearer e a chave OpenAI têm destinos distintos e o fluxo bloqueia a inclusão das credenciais configuradas no pedido externo. A classificação do texto livre como fictício depende do operador. A geração mantém `store=false`, a reserva monetária e o prazo restante. O orçamento rejeita repetições por impressões locais com sal por execução. [ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#incremento-2--envio-externo-e-memória) · [Reserva OpenAI](adr/0018-ai-evals-reproduziveis.md#reserva-openai)
 
+### Piloto assistido com Terra
+
+Após autorização específica para o ensaio e com as credenciais OpenAI e MCP já provisionadas externamente, configure o processo e informe um pedido fictício.
+
+```powershell
+$env:AGENTE_LLM_PROVEDOR = 'openai'
+$env:AGENTE_LLM_OPENAI_MODELO = 'gpt-6.1-terra'
+$env:AGENTE_LLM_OPENAI_AUTORIZADO = '1'
+java -jar JAR_DO_AGENTE --auto
+```
+
+Digite `ENVIAR` para autorizar a contagem e a geração. Confira as premissas e a operação exibidas. Digite `SIM` somente para autorizar aquela operação via MCP. A seleção de Terra em modos que interpretam pedidos fora de `--auto` é recusada antes de criar o cliente OpenAI. A escolha do modelo não muda os cálculos determinísticos do Banco DUP.
+
+O perfil Terra reserva até US$ 0,008960 por posição de contagem e geração, com 3.072 tokens de entrada e 1.024 de saída. Sob o teto de US$ 0,05, o orçamento local comporta cinco posições. Cada invocação `--auto` recebe um pedido e pode gerar uma decisão. Ao planejar um ensaio com várias invocações, reserve o total do conjunto antes de iniciar. A exceção usada no complemento da avaliação Terra é exclusiva do executor histórico. [ADR 0018](adr/0018-ai-evals-reproduziveis.md#reserva-openai) · [Controles, custo e resultados do Terra](evidencias/orquestracao-financeira/terra-operacional-openai.md)
+
 ## Verificação
 
 - Os contratos HTTP simulados dos dois provedores verificam o schema, o modelo, o limite de tokens, a leitura de `tool_calls` e a ausência de reenvio. Os testes também verificam seleção, credenciais fictícias, proteção dos logs e ausência de fallback. Execute `./gradlew :duplicata-escritural-agente-financiamento:test`.
+- Os testes do piloto usam `OpenAiContratoTests` e `SelecaoProvedorTests`. Eles exercitam Luna e Terra, o bloqueio de Terra fora de `--auto`, o limite monetário antes da sexta contagem, a recusa de envio e o vínculo entre a proposta exibida e a chamada após `SIM`.
 - A regressão da jornada usa modelo, sessão MCP e relógio simulados para verificar o orçamento compartilhado, o cancelamento e a confirmação. Execute `./gradlew :duplicata-escritural-agente-financiamento:test --tests '*JornadaSimulacaoTests'`.
 - A integração HTTPS usa o endpoint real do Banco DUP, chaves efêmeras e `GatewayRde` simulado. Por padrão, o modelo também é simulado. Execute `./gradlew :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests' --tests '*ConfiguracaoMcpTests'`.
 - O ensaio com Ollama usa essa integração HTTPS e `GatewayRde` simulado. Em estação preparada conforme o ADR 0018, defina `TESTE_OLLAMA_LOCAL=1` e execute `./gradlew --offline :duplicata-escritural-financiamento-api:test --tests '*TransporteMcpHttpTests.executaDemonstracaoComOllamaLocal' --rerun` fora da CI. Consulte as medições por caso no relatório JUnit. A CI exclui a tag `modelo-real` mesmo com a opção de demonstração. [Roteiro e limites](adr/0018-ai-evals-reproduziveis.md#roteiro-optativo-do-incremento-3)

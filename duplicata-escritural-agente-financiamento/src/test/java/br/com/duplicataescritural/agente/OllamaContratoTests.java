@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.agente;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -173,35 +174,39 @@ class OllamaContratoTests {
     }
 
     @Test
-    void transmiteAsDuasFerramentasNaMesmaGeracao() {
+    void transmiteAsDuasFerramentasNaMesmaGeracao() throws Exception {
+        var json = new JsonMapper();
         var plano = ClienteMcpFinanciamento.contratoPlanejamentoLocal().entrada();
-        var original = (ToolCallingChatOptions) pedido().getOptions();
-        var planejador = new ToolCallback() {
-            @Override
-            public ToolDefinition getToolDefinition() {
-                return plano;
-            }
-
-            @Override
-            public String call(String argumentos) {
-                throw new AssertionError("A ferramenta exige confirmação local.");
-            }
-        };
-        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(original.getToolCallbacks().getFirst(), planejador)
+        JsonNode schemaSimulacao;
+        try (var recurso = ClienteMcpFinanciamento.class.getResourceAsStream("/simulacao-mcp-v1.json")) {
+            schemaSimulacao = json.readTree(recurso).path("entrada");
+        }
+        var simulacao = ToolDefinition.builder().name(TOOL).description("Simula desconto.")
+                .inputSchema(schemaSimulacao.toString()).build();
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao(simulacao), somenteDescricao(plano))
                 .maxTokens(1024).build();
+        var prefixo = "Tarifa de R$ 13. ";
+        var sufixo = " Quero receber ao menos R$ 380.";
+        var pedidoCompleto = prefixo + "r".repeat(4096 - (prefixo + sufixo).getBytes(StandardCharsets.UTF_8).length)
+                + sufixo;
         servidor.expect(requestTo(URL)).andExpect(method(HttpMethod.POST)).andExpect(requisicao -> {
-            var corpo = new JsonMapper().readTree(((MockClientHttpRequest) requisicao).getBodyAsString());
+            var corpo = json.readTree(((MockClientHttpRequest) requisicao).getBodyAsString());
             assertThat(corpo.path("options").path("num_ctx").asInt()).isEqualTo(4096);
             assertThat(corpo.path("options").path("num_predict").asInt()).isEqualTo(1024);
+            assertThat(corpo.path("messages").get(0).path("content").asString()).isEqualTo(pedidoCompleto);
+            // O Ollama 0.40.26 lê truncate na raiz de /api/chat.
+            assertThat(corpo.has("truncate")).isFalse();
             assertThat(corpo.path("tools")).extracting(tool -> tool.path("function").path("name").asString())
                     .containsExactly(TOOL, plano.name());
+            assertThat(corpo.path("tools")).extracting(tool -> tool.path("function").path("parameters"))
+                    .containsExactly(schemaSimulacao, json.readTree(plano.inputSchema()));
         }).andRespond(withSuccess("""
                 {"model":"qwen2.5:1.5b","done":true,"done_reason":"stop","prompt_eval_count":450,"eval_count":22,
                  "message":{"role":"assistant","content":"","tool_calls":[
                  {"function":{"name":"planejar_financiamento","arguments":{"valorAlvoLiquido":"380.00"}}}]}}
                 """, MediaType.APPLICATION_JSON));
 
-        var resposta = ConfiguracaoOllama.modeloLocal(cliente).call(new Prompt("Quero receber ao menos R$ 380.", opcoes));
+        var resposta = ConfiguracaoOllama.modeloLocal(cliente).call(new Prompt(pedidoCompleto, opcoes));
         assertThat(resposta.getResult().getOutput().getToolCalls()).singleElement()
                 .satisfies(chamada -> assertThat(chamada.name()).isEqualTo(plano.name()));
         assertThat(resposta.getMetadata().getUsage().getPromptTokens()).isEqualTo(450);
@@ -226,10 +231,16 @@ class OllamaContratoTests {
     }
 
     private static Prompt pedido() {
-        var tool = new ToolCallback() {
+        var definicao = ToolDefinition.builder().name(TOOL).description("Simula desconto.").inputSchema(SCHEMA).build();
+        return new Prompt("Simule o desconto com tarifa desconhecida.",
+                ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao(definicao)).maxTokens(1024).build());
+    }
+
+    private static ToolCallback somenteDescricao(ToolDefinition definicao) {
+        return new ToolCallback() {
             @Override
             public ToolDefinition getToolDefinition() {
-                return ToolDefinition.builder().name(TOOL).description("Simula desconto.").inputSchema(SCHEMA).build();
+                return definicao;
             }
 
             @Override
@@ -237,7 +248,5 @@ class OllamaContratoTests {
                 throw new AssertionError("A ferramenta exige confirmação local.");
             }
         };
-        return new Prompt("Simule o desconto com tarifa desconhecida.",
-                ToolCallingChatOptions.builder().toolCallbacks(List.of(tool)).maxTokens(1024).build());
     }
 }

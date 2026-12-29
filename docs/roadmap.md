@@ -69,6 +69,7 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite parcial do ensaio OpenAI. Aceite operacional completo pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
 | Manutenção | Recuperação da publicação no GHCR | Correção da F01 integrada no PR #58. Aceite operacional concluído com as três imagens publicadas. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 | Após 5.4 | Planejamento inteligente de financiamento | Integrado pelo PR #70 em `f32fa71`. CI pós-merge aprovada e três imagens publicadas no GHCR. Ensaios com modelos reais pendentes. [Entrega e evidências](#planejamento-inteligente-de-financiamento) |
+| Após 5.4 | Orquestração inteligente de ferramentas do Agente de Financiamento | Incremento 1 aprovado em Code Review. Integração do modo automático, avaliação com Ollama real e capturas pendentes. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) |
 
 ---
 
@@ -1233,6 +1234,8 @@ e consulta bloqueada. [Verificação local](adr/0021-planejamento-inteligente-de
 **Wiki.** Proposta preparada para **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**, com as cinco capturas versionadas no merge do PR #70. A publicação aguarda autorização própria.
 
 ## Evoluções previstas
+
+O ADR 0022 formaliza o modo financeiro optativo `--auto`. O incremento 1 oferece descoberta autenticada, proposta única com Ollama local e confirmação da operação e das premissas. A validação de autorização e consentimento é determinística. A qualidade da escolha e o comportamento do Ollama no limite da janela ainda exigem ensaio. A verificação offline aprovou 161 testes do agente e 62 regressões MCP do Banco DUP. OpenAI fica indisponível no modo automático até a aprovação do incremento 2. A consulta regulatória mantém o fluxo isolado. [Incrementos e plano de evidências](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md#incrementos-e-critérios-de-aceite)
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.
 

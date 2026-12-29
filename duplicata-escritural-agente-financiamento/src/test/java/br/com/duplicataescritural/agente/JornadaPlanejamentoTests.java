@@ -1,9 +1,15 @@
 package br.com.duplicataescritural.agente;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.modelcontextprotocol.client.McpAsyncClient;
@@ -17,11 +23,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import reactor.core.publisher.Mono;
 
 import static br.com.duplicataescritural.agente.ClienteMcpFinanciamento.PLANEJAR;
+import static br.com.duplicataescritural.agente.ClienteMcpFinanciamento.SIMULAR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -44,6 +54,98 @@ class JornadaPlanejamentoTests {
     private final JornadaSimulacao estruturada = new JornadaSimulacao(prompt -> {
         throw new AssertionError("Pedido JSON dispensa o modelo.");
     });
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void automaticoConfirmaEEnviaAEscolhaDoModelo(boolean planejamento) throws Exception {
+        var escolha = planejamento ? PLANEJAR : SIMULAR;
+        var argumentos = objeto(PEDIDO);
+        if (!planejamento) {
+            argumentos.keySet().removeAll(List.of("valorAlvoLiquido", "concentracaoNominalMaximaPorSacado",
+                    "prazoMaximoDiasCorridos"));
+        }
+        var plano = ferramenta();
+        var simulacao = ferramenta(SIMULAR);
+        configurarCatalogo(List.of(simulacao, plano), null);
+        var propostaModelo = new AssistantMessage.ToolCall("p", "function", escolha,
+                ClienteMcpFinanciamento.JSON.writeValueAsString(argumentos));
+        var inferencias = new AtomicInteger();
+        var confirmacoes = new AtomicInteger();
+        var jornada = new JornadaSimulacao(prompt -> {
+            inferencias.incrementAndGet();
+            var opcoes = (ToolCallingChatOptions) prompt.getOptions();
+            assertThat(opcoes.getToolCallbacks()).extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactly(PLANEJAR, SIMULAR);
+            assertThat(opcoes.getMaxTokens()).isEqualTo(1024);
+            return respostaModelo(3072, propostaModelo);
+        });
+        when(cliente.callTool(any(CallToolRequest.class))).thenAnswer(invocacao -> {
+            assertThat(confirmacoes.get()).isEqualTo(1);
+            CallToolRequest chamada = invocacao.getArgument(0);
+            assertThat(chamada.name()).isEqualTo(escolha);
+            assertThat(chamada.arguments()).isEqualTo(argumentos);
+            return Mono.just(CallToolResult.builder(List.of()).isError(true).structuredContent(Map.of(
+                    "estado", "FALHA", "codigo", "AGENDA_INACESSIVEL", "mensagem", "Detalhe remoto")).build());
+        });
+
+        var pedido = planejamento ? "Componha uma seleção para receber R$ 380" : "Quanto recebo com os IUDs?";
+        var saida = jornada.executarAutomatico(pedido, sessao, proposta -> {
+            var linhas = proposta.split("\n", 2);
+            assertThat(linhas[0]).isEqualTo(planejamento ? "Operação proposta — Planejar financiamento"
+                    : "Operação proposta — Simular desconto");
+            assertThat(objeto(linhas[1])).isEqualTo(argumentos);
+            var entrada = new BufferedInputStream(new ByteArrayInputStream("SIM\n".getBytes(StandardCharsets.UTF_8)));
+            var mensagens = new ByteArrayOutputStream();
+            var confirmou = AgenteFinanciamento.confirmarOperacaoAutomatica(entrada,
+                    new PrintStream(mensagens, true, StandardCharsets.UTF_8), proposta);
+            assertThat(mensagens.toString(StandardCharsets.UTF_8)).contains(proposta, "Digite SIM");
+            confirmacoes.incrementAndGet();
+            return confirmou;
+        });
+
+        assertThat(saida).contains("AGENDA_INACESSIVEL").doesNotContain("Detalhe remoto");
+        assertThat(inferencias.get()).isEqualTo(1);
+        verify(cliente).initialize();
+        verify(cliente).listTools();
+        verify(cliente).callTool(any(CallToolRequest.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abstencao", "multipla", "sem-escopo", "desconhecida", "incompleta", "excesso", "sem-contagem",
+            "cancelada", "eof"})
+    void automaticoEncerraSemExecutarQuandoNaoHaPropostaConfirmada(String caso) throws Exception {
+        var disponivel = "sem-escopo".equals(caso) ? SIMULAR : PLANEJAR;
+        configurarCatalogo(List.of(ferramenta(disponivel)), null);
+        var plano = new AssistantMessage.ToolCall("p", "function", PLANEJAR, PEDIDO);
+        var jornada = new JornadaSimulacao(prompt -> {
+            assertThat(((ToolCallingChatOptions) prompt.getOptions()).getToolCallbacks())
+                    .extracting(callback -> callback.getToolDefinition().name()).containsExactly(disponivel);
+            return switch (caso) {
+                case "abstencao" -> respostaModelo(100);
+                case "multipla" -> respostaModelo(100, plano, plano);
+                case "desconhecida" -> respostaModelo(100, new AssistantMessage.ToolCall("p", "function", "outra", PEDIDO));
+                case "incompleta" -> respostaModelo(100, new AssistantMessage.ToolCall("p", "function", PLANEJAR, "{}"));
+                case "excesso" -> respostaModelo(3073, plano);
+                case "sem-contagem" -> respostaModelo(0, plano);
+                default -> respostaModelo(100, plano);
+            };
+        });
+        var codigo = switch (caso) {
+            case "abstencao" -> "ESCLARECIMENTO_NECESSARIO";
+            case "excesso", "sem-contagem" -> "CONTEXTO_EXCEDIDO";
+            case "incompleta" -> "ARGUMENTOS_INVALIDOS";
+            case "cancelada", "eof" -> "CANCELADA";
+            default -> "PROPOSTA_INVALIDA";
+        };
+        assertThatThrownBy(() -> jornada.executarAutomatico("Quero planejar", sessao, proposta -> {
+            assertThat(caso).isIn("cancelada", "eof");
+            var linha = "eof".equals(caso) ? "" : "NAO\n";
+            var entrada = new BufferedInputStream(new ByteArrayInputStream(linha.getBytes(StandardCharsets.UTF_8)));
+            return AgenteFinanciamento.confirmarOperacaoAutomatica(entrada,
+                    new PrintStream(new ByteArrayOutputStream()), proposta);
+        })).hasMessage(codigo);
+        verify(cliente, never()).callTool(any(CallToolRequest.class));
+    }
 
     @Test
     void abstencaoSemPremissaEvitaAteDescoberta() {
@@ -85,6 +187,8 @@ class JornadaPlanejamentoTests {
             throw new AssertionError("Catálogo inválido chegou à confirmação.");
         })).isInstanceOf(ClienteMcpFinanciamento.ContratoIncompativel.class);
         verify(cliente, never()).callTool(any(CallToolRequest.class));
+        assertThatThrownBy(() -> estruturada.executarAutomatico("Quero planejar", sessao, proposta -> true))
+                .isInstanceOf(ClienteMcpFinanciamento.ContratoIncompativel.class);
     }
 
     @ParameterizedTest
@@ -221,8 +325,22 @@ class JornadaPlanejamentoTests {
     }
 
     private static Tool ferramenta() throws Exception {
-        var contrato = ClienteMcpFinanciamento.contratoPlanejamentoLocal();
-        return Tool.builder(PLANEJAR, objeto(contrato.entrada().inputSchema())).outputSchema(contrato.saida()).build();
+        return ferramenta(PLANEJAR);
+    }
+
+    private static Tool ferramenta(String nome) throws Exception {
+        var arquivo = SIMULAR.equals(nome) ? "/simulacao-mcp-v1.json" : "/planejamento-mcp-v1.json";
+        try (var recurso = JornadaPlanejamentoTests.class.getResourceAsStream(arquivo)) {
+            var schemas = ClienteMcpFinanciamento.JSON.readValue(recurso.readAllBytes(),
+                    new TypeRef<Map<String, Map<String, Object>>>() { });
+            return Tool.builder(nome, schemas.get("entrada")).outputSchema(schemas.get("saida")).build();
+        }
+    }
+
+    private static ChatResponse respostaModelo(int tokensEntrada, AssistantMessage.ToolCall... chamadas) {
+        var mensagem = AssistantMessage.builder().toolCalls(List.of(chamadas)).build();
+        var uso = ChatResponseMetadata.builder().usage(new DefaultUsage(tokensEntrada, 1)).build();
+        return new ChatResponse(List.of(new Generation(mensagem)), uso);
     }
 
     private static Map<String, Object> objeto(String json) {

@@ -12,6 +12,7 @@ import org.springframework.mock.env.MockEnvironment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SelecaoProvedorTests {
     private static final Supplier<ChatModel> OLLAMA_INESPERADO = () -> {
@@ -25,6 +26,19 @@ class SelecaoProvedorTests {
     void usaOllamaPorPadraoSemCredenciais() {
         var ambiente = new MockEnvironment();
         confirmarOllama(ambiente);
+    }
+
+    @Test
+    void automaticoUsaOllamaPorPadraoERecusaOpenAiMesmoComAutorizacao() {
+        var ambiente = new MockEnvironment().withProperty("AGENTE_LLM_OPENAI_AUTORIZADO", "1")
+                .withProperty("AGENTE_LLM_OPENAI_MODELO", OrcamentoOpenAi.MODELO)
+                .withProperty("OPENAI_API_KEY", "chave-ficticia");
+        ChatModel ollama = prompt -> null;
+        assertThat(AgenteFinanciamento.selecionarModeloAutomatico(ambiente, () -> ollama)).isSameAs(ollama);
+
+        ambiente.setProperty("AGENTE_LLM_PROVEDOR", "openai");
+        assertThatThrownBy(() -> AgenteFinanciamento.selecionarModeloAutomatico(ambiente, OLLAMA_INESPERADO))
+                .hasMessage("PROVEDOR_INDISPONIVEL_NO_AUTO");
     }
 
     @Test

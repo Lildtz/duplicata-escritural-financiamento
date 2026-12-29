@@ -20,8 +20,8 @@ flowchart TB
     banco["Banco DUP<br/>Agente Financiador e análise própria"] -->|"REST legado local · autorização e consulta"| sig
     banco -->|"REST RDE local · operações individuais"| sig
     agente["Agente de Financiamento · CLI local<br/>Sessão de simulação optativa"] -->|"MCP HTTPS · simulação e planejamento confirmados"| banco
-    agente -->|"inferência financeira local"| ollama["Ollama local"]
-    agente -->|"inferência financeira HTTPS opcional"| openai["OpenAI"]
+    agente -->|"inferência financeira local padrão"| ollama["Ollama local"]
+    agente -->|"HTTPS optativo e consentido"| openai["OpenAI<br/>Luna · Terra exclusivo de --auto"]
     agente -->|"MCP stdio · modo regulatório independente"| regulacao["Consulta regulatória local"]
     regulacao -->|"RAG optativo · embeddings e síntese"| ollama
     fontes["Fontes regulatórias oficiais"] -->|"curadoria fora da consulta"| catalogo["Catálogo local"]
@@ -185,6 +185,38 @@ com modelos reais segue pendente.
 
 As fronteiras de confiança do agente financeiro e da consulta regulatória,
 integradas à `main` pelo PR #68, estão no [diagrama do ADR 0020](adr/0020-seguranca-e-guardrails-de-ia.md#fronteiras-de-confiança).
+
+O fluxo automático OpenAI separa reconhecimento da intenção e disponibilidade
+da ferramenta em uma única geração. A CLI é responsável pelo vínculo entre a
+decisão do modelo e o catálogo MCP autenticado. A seleção explícita de Terra
+é exclusiva de `--auto` e usa a tarifa do modelo dentro do teto padrão de US$ 0,05.
+[ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md#piloto-assistido-com-terra)
+
+```mermaid
+sequenceDiagram
+    actor Pessoa
+    participant CLI as Agente de Financiamento
+    participant Banco as Banco DUP por MCP HTTPS
+    participant Modelo as OpenAI Responses · Luna ou Terra
+    Pessoa->>CLI: --auto e perfil explícito de OpenAI
+    CLI->>CLI: Seleciona a tarifa e dimensiona o orçamento de US$ 0,05
+    Pessoa->>CLI: Pedido fictício e ENVIAR
+    CLI->>Banco: tools/list com credencial autenticada
+    Banco-->>CLI: Catálogo autorizado
+    CLI->>Modelo: Contagem da entrada e do formato da decisão
+    CLI->>CLI: Verificação do uso e reserva prévia
+    CLI->>Modelo: Geração única da decisão
+    Modelo-->>CLI: Intenção, decisão, motivo e premissas
+    CLI->>CLI: Conferência da decisão, do catálogo e do contrato MCP
+    alt Proposta válida
+        CLI-->>Pessoa: Operação e premissas congeladas
+        Pessoa->>CLI: SIM
+        CLI->>Banco: tools/call com a proposta confirmada
+        Banco-->>CLI: Resultado da operação calculado em Java
+    else Abstenção ou bloqueio
+        CLI-->>Pessoa: Orientação local
+    end
+```
 
 ## Componentes internos
 

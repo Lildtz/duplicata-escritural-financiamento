@@ -31,6 +31,7 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(project(":duplicata-escritural-agente-financiamento"))
+    testImplementation("io.micrometer:micrometer-registry-prometheus")
     // Decodifica somente os spans recebidos pela fixture OTLP efêmera do teste vertical.
     testImplementation("io.opentelemetry.proto:opentelemetry-proto:1.9.0-alpha")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
@@ -40,7 +41,8 @@ dependencies {
 val emCi = providers.environmentVariable("CI").orElse("").map { it.equals("true", ignoreCase = true) }
 val noGitHubActions = providers.environmentVariable("GITHUB_ACTIONS").orElse("").map { it == "true" }
 val testeOllamaLocal = providers.environmentVariable("TESTE_OLLAMA_LOCAL").orElse("")
-val testeOpenAi = providers.environmentVariable("TESTE_OPENAI").orElse("").map { it in setOf("completo", "abstencao") }
+val testeOpenAi = providers.environmentVariable("TESTE_OPENAI").orElse("")
+    .map { it in setOf("completo", "abstencao", "orquestracao", "orquestracao-terra", "orquestracao-terra-complemento") }
 
 tasks.withType<Test> {
     useJUnitPlatform {

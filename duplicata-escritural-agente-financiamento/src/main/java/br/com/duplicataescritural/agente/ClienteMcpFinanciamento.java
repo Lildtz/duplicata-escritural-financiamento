@@ -76,8 +76,16 @@ public final class ClienteMcpFinanciamento {
 
     record Sessao(McpAsyncClient cliente) implements AutoCloseable {
         ContratoSimulacao descobrir(String nome, LongSupplier restante) {
+            var selecionado = descobrirCatalogo(restante).get(nome);
+            if (selecionado == null) {
+                throw new ContratoIncompativel("Ferramenta MCP esperada ausente.");
+            }
+            return selecionado;
+        }
+
+        Map<String, ContratoSimulacao> descobrirCatalogo(LongSupplier restante) {
             try {
-                return descobrirContrato(nome, restante);
+                return lerCatalogo(restante);
             } catch (JornadaSimulacao.Falha falha) {
                 throw falha;
             } catch (ContratoIncompativel falha) {
@@ -89,14 +97,14 @@ public final class ClienteMcpFinanciamento {
             }
         }
 
-        private ContratoSimulacao descobrirContrato(String nome, LongSupplier restante) {
+        private Map<String, ContratoSimulacao> lerCatalogo(LongSupplier restante) {
             var prazo = prazoDescoberta(restante);
             if (!REVISAO.equals(comContexto(cliente.initialize()).block(prazo).protocolVersion())) {
                 throw new ContratoIncompativel("Revisão MCP incompatível.");
             }
             prazo = prazoDescoberta(restante);
             var pagina = comContexto(cliente.listTools()).block(prazo);
-            if (pagina.nextCursor() != null) {
+            if (pagina.nextCursor() != null || pagina.tools().isEmpty()) {
                 throw new ContratoIncompativel("Catálogo MCP incompatível.");
             }
             var contratos = new HashMap<String, ContratoSimulacao>();
@@ -107,11 +115,7 @@ public final class ClienteMcpFinanciamento {
                 }
                 contratos.put(chave, contrato(chave, ferramenta.inputSchema(), ferramenta.outputSchema()));
             }
-            var selecionado = contratos.get(nome);
-            if (selecionado == null) {
-                throw new ContratoIncompativel("Ferramenta MCP esperada ausente.");
-            }
-            return selecionado;
+            return Map.copyOf(contratos);
         }
 
         private static Duration prazoDescoberta(LongSupplier restante) {

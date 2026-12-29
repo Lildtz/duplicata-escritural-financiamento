@@ -69,6 +69,7 @@ e publicação das duas imagens no GHCR concluída.
 | Após 5.4 | Múltiplos provedores de LLM | Integrado pelo PR #56, com CI pós-merge aprovada. Aceite parcial do ensaio OpenAI. Aceite operacional completo pendente. [Ollama e OpenAI selecionáveis por configuração](#múltiplos-provedores-de-llm) |
 | Manutenção | Recuperação da publicação no GHCR | Correção da F01 integrada no PR #58. Aceite operacional concluído com as três imagens publicadas. [Publicação e evidências](#recuperação-da-publicação-no-ghcr) |
 | Após 5.4 | Planejamento inteligente de financiamento | Integrado pelo PR #70 em `f32fa71`. CI pós-merge aprovada e três imagens publicadas no GHCR. Ensaios com modelos reais pendentes. [Entrega e evidências](#planejamento-inteligente-de-financiamento) |
+| Após 5.4 | Orquestração inteligente de ferramentas do Agente de Financiamento | Conclusão técnica registrada. Incrementos 1 a 3 aprovados em Code Review. Aceite operacional Terra v4 no piloto assistido `--auto` com 36/36 critérios. Luna v4 com cobertura parcial e 13/16 critérios atendidos. Ensaio com Ollama real pendente. [ADR 0022](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) |
 
 ---
 
@@ -1233,6 +1234,22 @@ e consulta bloqueada. [Verificação local](adr/0021-planejamento-inteligente-de
 **Wiki.** Proposta preparada para **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**, com as cinco capturas versionadas no merge do PR #70. A publicação aguarda autorização própria.
 
 ## Evoluções previstas
+
+O ADR 0022 formaliza o modo financeiro optativo `--auto`. O incremento 1 oferece descoberta autenticada, proposta única com Ollama local e confirmação da operação e das premissas. A validação de autorização e consentimento é determinística. A qualidade da escolha e o comportamento do Ollama no limite da janela ainda exigem ensaio. A verificação offline aprovou 161 testes do agente e 62 regressões MCP do Banco DUP. A consulta regulatória mantém o fluxo isolado. [Incrementos e plano de evidências](adr/0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md#incrementos-e-critérios-de-aceite)
+
+O incremento 2 habilita a seleção explícita de OpenAI em `--auto`, com consentimento e orçamento. Verifica a igualdade dos resultados dos modos automático e explícito por MCP HTTPS. Os contratos HTTP simulados cobrem as duas ferramentas no Ollama e a igualdade entre contagem e geração, a recusa de envio e o orçamento na OpenAI. A demonstração de negócio registra confirmações, esclarecimento, cancelamento e bloqueios. [Evidências e reprodução](evidencias/orquestracao-financeira/README.md)
+
+O incremento 3 está em Code Review com 30 observações simuladas e 30 reais no ensaio OpenAI, incluindo três amostras para cada cenário crítico de abstenção. A taxa omitida foi corrigida nas instruções e passou nas três amostras. A OpenAI atendeu a 23 de 30 critérios. O aceite de catálogo restrito e do pedido longo segue pendente. A integridade da janela no Ollama permanece condicionada à disponibilidade de memória. [Avaliação e comparativo](evidencias/orquestracao-financeira/aceite-openai.md)
+
+A decisão estruturada aprovada em Architecture Review está em Code Review. O ensaio Luna com 36 observações resolveu as abstenções do catálogo restrito e reconheceu todas as 33 intenções avaliáveis. As propostas completas ficaram pendentes por argumentos incompatíveis e esclarecimentos indevidos. Os contratos MCP e o fluxo Ollama foram verificados com simuladores. [Comparativo da decisão estruturada](evidencias/orquestracao-financeira/decisao-openai.md)
+
+A v4 recuperou a extração de premissas em seis de nove pedidos completos e preservou os cinco controles de abstenção. As três abstenções indevidas impediram a segunda etapa do ensaio. A correção usa os schemas MCP existentes para derivar o formato OpenAI e registra categorias de rejeição na avaliação. [Resultado v4 e reprodução](evidencias/orquestracao-financeira/extracao-premissas-openai.md)
+
+No recorte pareado da v4, o Terra recuperou as três propostas que haviam recebido abstenção indevida e acertou os dois controles de abstenção. Custou US$ 0,009557500 e teve mediana de jornada de 3,08 s, ante US$ 0,000863750 e 1,11 s no Luna. A configuração da aplicação foi preservada. [Resultados e reprodução](evidencias/orquestracao-financeira/luna-terra-openai.md)
+
+A avaliação Terra completou a matriz v4 com 36/36 critérios e sete cenários críticos corretos nas três amostras. O complemento custou US$ 0,047811250, com dois bloqueios locais sem rede, um bloqueio por contexto e zero execução financeira. Recomenda-se um piloto Terra explícito e assistido, com orçamento próprio e preservação do modelo padrão. [Painel consolidado](evidencias/orquestracao-financeira/terra-operacional-openai.md)
+
+O piloto assistido aceita Terra somente em `--auto` com seleção explícita de OpenAI e do modelo. Preserva Ollama como padrão, Luna como opção, teto de US$ 0,05 e confirmação humana. A adoção reutiliza a evidência operacional e foi verificada por HTTP simulado. [Configuração do piloto](agente-financiamento.md#piloto-assistido-com-terra)
 
 As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prioridade e numeração serão revisadas conforme o estado da plataforma.
 

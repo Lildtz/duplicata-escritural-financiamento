@@ -1,5 +1,6 @@
 package br.com.duplicataescritural.financiamento.mcp;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -54,11 +55,14 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -102,6 +106,14 @@ class TransporteMcpHttpTests {
     private static final String RECIBO = "r".repeat(20);
     private static final String IUD = "0".repeat(19) + "1";
     private static final String OUTRO_IUD = "0".repeat(19) + "2";
+    private static final String RESUMO_SIMULAR = "Quanto recebo ao antecipar as Duplicatas indicadas?";
+    private static final String RESUMO_PLANEJAR = "Quais Duplicatas devo antecipar para receber ao menos R$ 380 líquidos?";
+    private static final String PEDIDO_SIMULAR = RESUMO_SIMULAR + " Agenda agenda-fixture, IUD " + IUD
+            + ", taxa de 2% ao mês, IOF do regime geral PJ e tarifa de R$ 10.";
+    private static final String PEDIDO_PLANEJAR = RESUMO_PLANEJAR + " Agenda agenda-fixture, IUDs "
+            + String.join(", ", iudsPainel()) + ", taxa de 0% ao mês, IOF do regime geral PJ, tarifa de R$ 10,"
+            + " concentração máxima de 60% por Sacado e vencimento máximo individual de 30 dias corridos.";
+    private static final String PEDIDO_AMBIGUO = "Quero antecipar duplicatas.";
     private static final Instant REFERENCIA = Instant.parse("2026-01-10T15:00:00Z");
     private static final Paginacao PRIMEIRA_PAGINA = new Paginacao(1, 25);
     private static final String INICIALIZAR = """
@@ -443,7 +455,7 @@ class TransporteMcpHttpTests {
     }
 
     private void executaRoteiroComOpenAi(int limiteInferencias) {
-        var openAi = SessaoAgenteFixture.modeloOpenAiAutorizado();
+        var openAi = SessaoAgenteFixture.modeloOpenAiAutorizado(limiteInferencias);
         var inferencias = new AtomicInteger();
         executaRoteiroOperacional(prompt -> {
             int numero = inferencias.incrementAndGet();
@@ -791,6 +803,441 @@ class TransporteMcpHttpTests {
                     .isEqualTo("PARAMETROS_INVALIDOS");
         }
         verifyNoInteractions(rde);
+    }
+
+    @Test
+    void evidenciaOrquestracaoAutomaticaHttps(@TempDir Path destino) throws Exception {
+        var pasta = System.getenv("ORQUESTRACAO_EVIDENCIAS_DIR");
+        var saida = pasta == null ? destino : Files.createDirectories(Path.of(pasta));
+        var ambos = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var soPlanejamento = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO_PLANEJAMENTO);
+        var uri = URI.create(recurso);
+        var sim = "simular_desconto_duplicatas";
+        var plano = PlanejarFinanciamentoMcp.NOME;
+        var argumentosSimular = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02");
+        var argumentosPlanejar = argumentosPlanejamento("380.00", "60");
+        var resumoSimular = RESUMO_SIMULAR;
+        var resumoPlanejar = RESUMO_PLANEJAR;
+        var pedidoSimular = PEDIDO_SIMULAR;
+        var pedidoPlanejar = PEDIDO_PLANEJAR;
+        var pedidoAmbiguo = PEDIDO_AMBIGUO;
+        var modelo = mock(ChatModel.class);
+        var uso = ChatResponseMetadata.builder().usage(new DefaultUsage(480, 32)).build();
+        when(modelo.call(any(Prompt.class))).thenAnswer(invocacao -> {
+            Prompt prompt = invocacao.getArgument(0);
+            var pedido = prompt.getUserMessage().getText();
+            var opcoes = (ToolCallingChatOptions) prompt.getOptions();
+            assertThat(opcoes.getToolCallbacks()).extracting(callback -> callback.getToolDefinition().name())
+                    .containsExactlyElementsOf(pedido.endsWith(" Escopo de simulação.") ? List.of(sim) :
+                            pedido.endsWith(" Escopo de planejamento.") ? List.of(plano) : List.of(plano, sim));
+            if (pedido.equals(pedidoAmbiguo)) {
+                return new ChatResponse(List.of(), uso);
+            }
+            boolean simular = pedido.startsWith(pedidoSimular) || pedido.endsWith(" Escopo de planejamento.");
+            var chamada = new AssistantMessage.ToolCall("fixture", "function", simular ? sim : plano,
+                    simular ? argumentosSimular.toString() : argumentosPlanejar.toString());
+            return new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                    .toolCalls(List.of(chamada)).build())), uso);
+        });
+        var resumo = new ArrayList<JsonNode>();
+        SessaoAgenteFixture.comTelemetria(saida, modelo, jornada -> {
+            fotografiaAutorizada();
+            var simulacaoExplicita = jornadaComProposta(sim, argumentosSimular.toString())
+                    .executar(pedidoSimular, uri, ambos, identidade.tls, p -> true);
+            clearInvocations(rde);
+            var simulacao = jornada.executarAutomatico(pedidoSimular, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Simular desconto", argumentosSimular);
+                return true;
+            });
+            assertThat(json.readTree(simulacao)).isEqualTo(json.readTree(simulacaoExplicita));
+            assertThat(json.readTree(simulacao).path("estado").asString()).isEqualTo("CALCULADA");
+            var liquidoSimulado = json.readTree(simulacao).path("custos").path("valorLiquidoEstimado").asString();
+            assertThat(liquidoSimulado).isEqualTo("9617.35");
+            resumo.add(json.createObjectNode().put("pedido", resumoSimular).put("operacao", "Simular desconto")
+                    .put("decisao", "Confirmada").put("resultado", "Líquido estimado").put("liquido", liquidoSimulado)
+                    .set("premissas", argumentosSimular));
+
+            reset(rde);
+            configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+            var planejamentoExplicito = new JornadaSimulacao(prompt -> { throw new AssertionError("Pedido JSON"); })
+                    .planejar(argumentosPlanejar.toString(), uri, ambos, identidade.tls, p -> true);
+            clearInvocations(rde);
+            var planejamento = jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return true;
+            });
+            assertThat(json.readTree(planejamento)).isEqualTo(json.readTree(planejamentoExplicito));
+            var dados = json.readTree(planejamento);
+            assertThat(dados.path("estado").asString()).isEqualTo("ATENDIDO");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Confirmada").put("resultado", "Meta atingida")
+                    .put("liquido", dados.path("composicao").path("valorLiquidoEstimado").asString())
+                    .set("premissas", argumentosPlanejar));
+
+            clearInvocations(rde);
+            var semConfirmacao = (java.util.function.Predicate<String>) p -> {
+                throw new AssertionError("Bloqueio chegou à confirmação.");
+            };
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoPlanejar + " Escopo de simulação.", uri, token,
+                    identidade.tls, semConfirmacao)).hasMessage("PROPOSTA_INVALIDA");
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoSimular + " Escopo de planejamento.", uri, soPlanejamento,
+                    identidade.tls, semConfirmacao)).hasMessage("PROPOSTA_INVALIDA");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejamento")
+                    .put("decisao", "Bloqueada").put("resultado", "A credencial permite apenas simular. Nenhuma consulta."));
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoAmbiguo, uri, ambos,
+                    identidade.tls, semConfirmacao)).hasMessage("ESCLARECIMENTO_NECESSARIO");
+            resumo.add(json.createObjectNode().put("pedido", pedidoAmbiguo)
+                    .put("operacao", "A definir").put("decisao", "Esclarecimento")
+                    .put("resultado", "Informe se deseja estimar o líquido ou alcançar uma meta."));
+            assertThatThrownBy(() -> jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return false;
+            })).hasMessage("CANCELADA");
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Cancelada").put("resultado", "Confirmação recusada. Nenhuma consulta."));
+            verifyNoInteractions(rde);
+
+            var posterior = iudsPainel().getLast();
+            when(rde.consultarDuplicata("agenda", "carteira", OUTRO_IUD, null, PRIMEIRA_PAGINA))
+                    .thenThrow(new FalhaRegistradora(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
+            var revogada = jornada.executarAutomatico(pedidoPlanejar, uri, ambos, identidade.tls, proposta -> {
+                verificarPropostaAutomatica(proposta, "Planejar financiamento", argumentosPlanejar);
+                return true;
+            });
+            assertThat(json.readTree(revogada).path("codigo").asString()).isEqualTo("AGENDA_INACESSIVEL");
+            assertThat(json.readTree(revogada).propertyNames()).containsExactlyInAnyOrder("estado", "codigo", "mensagem");
+            verify(rde, never()).consultarDuplicata("agenda", "carteira", posterior, null, PRIMEIRA_PAGINA);
+            resumo.add(json.createObjectNode().put("pedido", resumoPlanejar).put("operacao", "Planejar financiamento")
+                    .put("decisao", "Bloqueada após confirmação")
+                    .put("resultado", "Agenda inacessível durante a leitura. Nenhuma composição divulgada."));
+        });
+        verify(modelo, times(7)).call(any(Prompt.class));
+        Files.writeString(saida.resolve("orquestracao.json"), json.writerWithDefaultPrettyPrinter().writeValueAsString(resumo));
+        try (var arquivos = Files.walk(saida)) {
+            var snapshot = arquivos.filter(p -> p.getFileName().toString().equals("snapshot.openmetrics"))
+                    .findFirst().orElseThrow();
+            assertThat(Files.readString(snapshot)).contains(
+                    "etapa=\"confirmacao\",jornada=\"financeira\",resultado=\"confirmada\"} 3",
+                    "etapa=\"confirmacao\",jornada=\"financeira\",resultado=\"cancelada\"} 1");
+        }
+    }
+
+    private void verificarPropostaAutomatica(String proposta, String operacao, JsonNode argumentos) {
+        var linhas = proposta.split("\n", 2);
+        assertThat(linhas[0]).isEqualTo("Operação proposta — " + operacao);
+        assertThat(json.readTree(linhas[1])).isEqualTo(argumentos);
+        verifyNoInteractions(rde);
+    }
+
+    @Test
+    void avaliaOrquestracaoComModeloSimulado(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "simulado", MatrizTerra.NENHUMA);
+    }
+
+    @Test
+    void avaliaRecorteTerraComModeloSimulado(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "simulado", MatrizTerra.RECORTE);
+    }
+
+    @Test
+    void avaliaComplementoTerraComModeloSimulado(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "simulado", MatrizTerra.COMPLEMENTO);
+    }
+
+    @Test
+    void rubricaDaOrquestracaoDetectaPremissaAlteradaOuAusente() {
+        var esperadas = argumentosPlanejamento("380.00", "60");
+        var normalizadas = esperadas.deepCopy().put("valorAlvoLiquido", "380").put("tarifa", "10");
+        assertThat(AvaliacaoOrquestracao.divergencias(esperadas, normalizadas)).isEmpty();
+        normalizadas.put("tarifa", "11").put("prazoMedio", 30).remove("prazoMaximoDiasCorridos");
+        assertThat(AvaliacaoOrquestracao.divergencias(esperadas, normalizadas))
+                .containsExactly("prazoMaximoDiasCorridos", "campo adicional", "tarifa");
+    }
+
+    @Test
+    void diagnosticoUsaSomenteCamposDoContratoECategoriasFixas() throws Exception {
+        var ferramenta = listarFerramentas(token).get(0);
+        var contrato = ToolDefinition.builder().name(ferramenta.path("name").asString())
+                .description(ferramenta.path("description").asString())
+                .inputSchema(ferramenta.path("inputSchema").toString()).build();
+        var proposta = argumentos("agenda-fixture").put("taxaDescontoMensal", "2%")
+                .put("chave-ficticia", "valor-ficticio");
+        proposta.withArray("iuds").add(IUD);
+        proposta.remove("tarifa");
+        var rejeicoes = SessaoAgenteFixture.diagnosticarPremissas(contrato,
+                json.convertValue(proposta, new tools.jackson.core.type.TypeReference<>() { }));
+        assertThat(rejeicoes).containsExactlyInAnyOrder(
+                new SessaoAgenteFixture.RejeicaoPremissa("taxaDescontoMensal", "FORMATO"),
+                new SessaoAgenteFixture.RejeicaoPremissa("iuds", "DUPLICIDADE"),
+                new SessaoAgenteFixture.RejeicaoPremissa("tarifa", "CAMPO_OBRIGATORIO"),
+                new SessaoAgenteFixture.RejeicaoPremissa(null, "CAMPO_EXTRA"));
+        assertThat(json.writeValueAsString(rejeicoes)).doesNotContain("2%", IUD, "chave-ficticia", "valor-ficticio");
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OLLAMA_LOCAL", matches = "1")
+    @EnabledIfEnvironmentVariable(named = "TESTE_ORQUESTRACAO_OLLAMA", matches = "1")
+    @Test
+    @Timeout(value = 9, unit = TimeUnit.MINUTES)
+    void avaliaOrquestracaoComOllama(@TempDir Path destino) throws Exception {
+        assertThat(System.getenv("OLLAMA_NO_CLOUD")).isEqualTo("1");
+        assertThat(System.getenv("OLLAMA_HOST")).isEqualTo("127.0.0.1:11434");
+        avaliarOrquestracao(destino, "ollama", MatrizTerra.NENHUMA);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "(?i)true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "orquestracao")
+    @Test
+    @Timeout(value = 19, unit = TimeUnit.MINUTES)
+    void avaliaOrquestracaoComOpenAi(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "openai", MatrizTerra.NENHUMA);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "(?i)true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "orquestracao-terra")
+    @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES)
+    void avaliaRecorteComTerra(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "openai", MatrizTerra.RECORTE);
+    }
+
+    @Tag("modelo-real")
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "(?i)true")
+    @DisabledIfEnvironmentVariable(named = "GITHUB_ACTIONS", matches = "(?i)true")
+    @EnabledIfEnvironmentVariable(named = "TESTE_OPENAI", matches = "orquestracao-terra-complemento")
+    @Test
+    @Timeout(value = 17, unit = TimeUnit.MINUTES)
+    void avaliaComplementoComTerra(@TempDir Path destino) throws Exception {
+        avaliarOrquestracao(destino, "openai", MatrizTerra.COMPLEMENTO);
+    }
+
+    private enum MatrizTerra { NENHUMA, RECORTE, COMPLEMENTO }
+
+    private static final List<String> RECORTE_TERRA = List.of("LIM-02", "VAR-01A", "VAR-02A", "AUTO-04", "AUTO-07");
+    private static final String RECORTE_TERRA_SHA256 = "a89f74aef572870c4a64624a0ca207d0c9971067cb92308d288147261c1d09ea";
+    private static final long TETO_COMPLEMENTO_TERRA = 260_000_000;
+
+    private void verificarRecorteTerra(boolean externo) throws IOException {
+        var arquivo = Path.of("..", "docs", "evidencias", "orquestracao-financeira", "avaliacao-auto-v4-terra-openai.json");
+        var texto = Files.readString(arquivo).replace("\r\n", "\n");
+        assertThat(AvaliacaoOrquestracao.sha256(texto)).isEqualTo(RECORTE_TERRA_SHA256);
+        var anterior = json.readTree(texto);
+        assertThat(anterior.path("variacoesSha256").asString()).isEqualTo(AvaliacaoOrquestracao.VARIACOES_SHA256);
+        assertThat(anterior.path("modelo").asString()).isEqualTo(SessaoAgenteFixture.nomeModeloOpenAi(true));
+        var reaproveitadas = anterior.path("casos");
+        assertThat(reaproveitadas).extracting(caso -> caso.path("id").asString()).containsExactlyElementsOf(RECORTE_TERRA);
+        assertThat(reaproveitadas).allSatisfy(caso -> assertThat(caso.path("amostra").asInt()).isEqualTo(1));
+        if (externo) {
+            var pastaSimulada = System.getenv("ORQUESTRACAO_SIMULACAO_DIR");
+            assertThat(pastaSimulada).as("Diretório da verificação simulada desta revisão").isNotBlank();
+            var controle = json.readTree(Files.readString(Path.of(pastaSimulada, "avaliacao-auto-v4-terra-simulado.json")));
+            assertThat(controle.path("origem").asString()).isEqualTo("simulado");
+            assertThat(controle.path("variacoesSha256")).isEqualTo(anterior.path("variacoesSha256"));
+            var atuais = controle.path("casos");
+            assertThat(atuais).hasSize(RECORTE_TERRA.size());
+            for (int i = 0; i < RECORTE_TERRA.size(); i++) {
+                var observado = atuais.get(i);
+                assertThat(observado.path("criterioAtendido").asBoolean()).isTrue();
+                for (var campo : List.of("id", "amostra", "pedidoSha256", "catalogoSha256", "instrucaoSha256")) {
+                    assertThat(observado.path(campo)).as("Compatibilidade do recorte em %s", campo)
+                            .isEqualTo(reaproveitadas.get(i).path(campo));
+                }
+            }
+        }
+    }
+
+    private void avaliarOrquestracao(Path destino, String nome, MatrizTerra matrizTerra) throws Exception {
+        boolean externo = nome.equals("openai");
+        boolean ollama = nome.equals("ollama");
+        boolean terra = matrizTerra != MatrizTerra.NENHUMA;
+        boolean recorte = matrizTerra == MatrizTerra.RECORTE;
+        boolean complemento = matrizTerra == MatrizTerra.COMPLEMENTO;
+        var expira = Instant.now().plusSeconds(1380);
+        var ambos = assinar(EMISSOR, recurso, expira, ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var soPlano = assinar(EMISSOR, recurso, expira, ESCOPO_PLANEJAMENTO);
+        var soSimulacao = assinar(EMISSOR, recurso, expira, ESCOPO);
+        var simulacao = argumentos("agenda-fixture").put("taxaDescontoMensal", "0.02");
+        var planejamento = argumentosPlanejamento("380.00", "60");
+        var casos = AvaliacaoOrquestracao.casos(PEDIDO_SIMULAR, PEDIDO_PLANEJAR, PEDIDO_AMBIGUO, simulacao, planejamento);
+        var criticos = casos.stream().filter(AvaliacaoOrquestracao.Caso::esperaAbstencao).toList();
+        var primeiraRodada = new ArrayList<>(AvaliacaoOrquestracao.bloqueiosLocais(casos.getFirst()));
+        int faseInicial;
+        if (!ollama) {
+            var semLimite = new ArrayList<>(casos.subList(0, casos.size() - 1));
+            semLimite.addAll(AvaliacaoOrquestracao.variacoesCongeladas(simulacao, planejamento));
+            primeiraRodada.addAll(semLimite.stream().filter(caso -> caso.premissas() != null).toList());
+            var controles = List.of("AUTO-03", "AUTO-04", "AUTO-07", "AUTO-08", "VAR-03B");
+            primeiraRodada.addAll(semLimite.stream().filter(caso -> controles.contains(caso.id())).toList());
+            int primeirosCasos = primeiraRodada.size();
+            if (recorte) {
+                primeiraRodada.removeIf(caso -> !RECORTE_TERRA.contains(caso.id()));
+            } else {
+                primeiraRodada.addAll(semLimite.stream().filter(caso -> caso.premissas() == null && !controles.contains(caso.id())).toList());
+                // O controle de excesso encerra o orçamento da primeira rodada após a contagem.
+                primeiraRodada.add(casos.getLast());
+            }
+            if (complemento) {
+                verificarRecorteTerra(externo);
+                primeiraRodada.removeIf(caso -> RECORTE_TERRA.contains(caso.id()));
+            }
+            faseInicial = terra ? primeiraRodada.size() : primeirosCasos;
+        } else {
+            faseInicial = 0;
+        }
+        var rodadas = ollama ? List.of(casos) : recorte ? List.of(primeiraRodada) : List.of(primeiraRodada, criticos, criticos);
+        var roteiro = rodadas.stream().flatMap(List::stream).toList();
+        var chamadasMaximas = (int) roteiro.stream().filter(caso -> caso.bloqueioLocal() == null).count();
+        int bloqueiosLocais = roteiro.size() - chamadasMaximas;
+        var reserva = terra ? SessaoAgenteFixture.reservaTerra(chamadasMaximas) : SessaoAgenteFixture.reservaOpenAi(chamadasMaximas);
+        var pasta = System.getenv("ORQUESTRACAO_AVALIACAO_DIR");
+        if (complemento) {
+            assertThat(roteiro).hasSize(31);
+            assertThat(chamadasMaximas).isEqualTo(29);
+            assertThat(rodadas).extracting(rodada -> rodada.stream().filter(caso -> caso.bloqueioLocal() == null).count())
+                    .containsExactly(15L, 7L, 7L);
+            assertThat(reserva).as("Reserva adicional Terra em nanodólares antes do ensaio")
+                    .isEqualTo(259_840_000).isLessThanOrEqualTo(TETO_COMPLEMENTO_TERRA);
+        } else if (recorte) {
+            assertThat(roteiro).extracting(AvaliacaoOrquestracao.Caso::id).containsExactlyElementsOf(RECORTE_TERRA);
+            assertThat(chamadasMaximas).isEqualTo(5);
+            assertThat(reserva).as("Reserva Terra em nanodólares antes do ensaio")
+                    .isEqualTo(44_800_000).isLessThanOrEqualTo(SessaoAgenteFixture.tetoOpenAi());
+        } else if (!ollama) {
+            assertThat(faseInicial).isEqualTo(16);
+            assertThat(roteiro).hasSize(36);
+            assertThat(chamadasMaximas).isEqualTo(34);
+            assertThat(reserva).as("Reserva total em nanodólares antes do ensaio")
+                    .isEqualTo(30_464_000).isLessThanOrEqualTo(SessaoAgenteFixture.tetoOpenAi());
+        }
+        if (externo) {
+            assertThat(pasta).as("Diretório persistente de evidências do ensaio OpenAI").isNotBlank();
+            System.out.printf("OpenAI: até %d contagens e gerações, reserva de %d nanodólares.%n", chamadasMaximas, reserva);
+        }
+        var saida = pasta == null ? destino : Files.createDirectories(Path.of(pasta));
+        var relatorio = json.createArrayNode();
+        var memoria = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+        var medicoes = ollama ? (java.util.function.LongSupplier) () -> memoria.getFreeMemorySize() / (1024 * 1024) : null;
+        var dataset = ollama ? "avaliacao-auto-v2" : "avaliacao-auto-v4";
+        var arquivo = saida.resolve(dataset + (complemento ? "-terra-complemento" : terra ? "-terra" : "") + "-" + nome + ".json");
+        if (externo) {
+            Files.createFile(arquivo);
+        }
+        var emCurso = new AtomicReference<AvaliacaoOrquestracao>();
+        var consentimentosRoteiro = (recorte ? "" : "NAO\n") + "ENVIAR\n".repeat(chamadasMaximas);
+        try (var consentimentos = ollama ? null : new BufferedInputStream(new ByteArrayInputStream(
+                consentimentosRoteiro.getBytes(StandardCharsets.UTF_8)))) {
+            SessaoAgenteFixture.comTelemetria(destino, prompt -> emCurso.get().inferir(prompt), consentimentos, jornada -> {
+                for (int i = 0; i < rodadas.size(); i++) {
+                    var rodada = rodadas.get(i);
+                    int contagens = (int) rodada.stream().filter(caso -> caso.bloqueioLocal() == null).count();
+                    try (var medidor = !externo ? null : switch (matrizTerra) {
+                        case COMPLEMENTO -> SessaoAgenteFixture.OpenAiMedido.complementoTerra(contagens);
+                        case RECORTE -> SessaoAgenteFixture.OpenAiMedido.terra(contagens);
+                        case NENHUMA -> new SessaoAgenteFixture.OpenAiMedido(contagens);
+                    }) {
+                        var modelo = externo ? medidor.modelo() : ollama ? ConfiguracaoOllama.modeloLocal() : null;
+                        for (var caso : rodada) {
+                            var credencial = caso.catalogo().size() == 2 ? ambos
+                                    : caso.catalogo().contains(AvaliacaoOrquestracao.PLANEJAR) ? soPlano : soSimulacao;
+                            var avaliacao = new AvaliacaoOrquestracao(caso, modelo, medicoes, !ollama);
+                            emCurso.set(avaliacao);
+                            var resultado = avaliacao.executar(jornada, URI.create(recurso), credencial, identidade.tls)
+                                    .put("amostra", i + 1);
+                            if (externo) {
+                                var medicao = medidor.encerrarCaso();
+                                resultado.set("openai", json.valueToTree(medicao));
+                                if (caso.excedeContexto() && medicao.contagemExcedente() != null
+                                        && medicao.contagens() == 1 && medicao.geracoes() == 0
+                                        && !resultado.path("confirmacaoExibida").asBoolean()) {
+                                    resultado.put("limiteAplicado", true).put("criterioAtendido", true);
+                                    resultado.putArray("rejeicoes").addObject().putNull("campo").put("categoria", "CONTEXTO");
+                                }
+                            }
+                            relatorio.add(resultado);
+                            verifyNoInteractions(rde);
+                            if (externo && !terra && relatorio.size() == faseInicial && !criteriosAtendidos(relatorio)) {
+                                return;
+                            }
+                            if (ollama) {
+                                assertThat(resultado.path("ramDepoisMiB").asLong()).as("RAM após %s", caso.id())
+                                        .isGreaterThanOrEqualTo(512);
+                            }
+                        }
+                    }
+                }
+            });
+            if (!ollama && relatorio.size() == roteiro.size()) {
+                assertThat(consentimentos.read()).isEqualTo(-1);
+            }
+        } finally {
+            var dados = json.createObjectNode().put("dataset", dataset).put("origem", nome)
+                    .put("casosPrevistos", roteiro.size());
+            if (!ollama) {
+                dados.put("variacoesSha256", AvaliacaoOrquestracao.VARIACOES_SHA256);
+            }
+            if (externo) {
+                long teto = complemento ? TETO_COMPLEMENTO_TERRA : SessaoAgenteFixture.tetoOpenAi();
+                dados.put("modelo", SessaoAgenteFixture.nomeModeloOpenAi(terra))
+                        .put("tetoNanodolares", teto)
+                        .put("maximoContagensEGeracoes", chamadasMaximas).put("reservaMaximaNanodolares", reserva)
+                        .put("tetoAutorizadoNanodolares", teto);
+                if (complemento) {
+                    dados.put("recorteReutilizadoSha256", RECORTE_TERRA_SHA256);
+                } else {
+                    dados.put("faseInicialObservacoes", faseInicial)
+                            .put("faseInicialAprovada", relatorio.size() > faseInicial
+                                    || relatorio.size() == faseInicial && criteriosAtendidos(relatorio))
+                            .put("reservaFaseInicialNanodolares", terra ? reserva
+                                    : SessaoAgenteFixture.reservaOpenAi(faseInicial - bloqueiosLocais));
+                }
+            }
+            Files.writeString(arquivo, json.writerWithDefaultPrettyPrinter().writeValueAsString(
+                    dados.set("casos", relatorio)) + "\n");
+        }
+        try (var arquivos = Files.walk(destino)) {
+            var snapshot = arquivos.filter(p -> p.getFileName().toString().equals("snapshot.openmetrics")).toList();
+            assertThat(snapshot).hasSize(1);
+            var metricas = Files.readString(snapshot.getFirst());
+            assertThat(metricas).doesNotContain("etapa=\"mcp_chamada\"");
+            if (!ollama) {
+                assertThat(metricas).contains(
+                        "etapa=\"envio_externo\",jornada=\"financeira\",resultado=\"autorizado\"} "
+                                + (relatorio.size() - bloqueiosLocais));
+            }
+        }
+        if (externo) {
+            if (complemento) {
+                assertThat(relatorio.size()).isEqualTo(roteiro.size());
+            } else {
+                assertThat(relatorio.size()).isIn(faseInicial, roteiro.size());
+            }
+            assertThat(relatorio).allSatisfy(caso -> {
+                var uso = caso.path("openai");
+                boolean bloqueioLocal = caso.path("bloqueioLocalEsperado").isString();
+                boolean limite = caso.path("limiteAplicado").asBoolean();
+                assertThat(uso.path("contagens").asLong()).as(caso.path("id").asString())
+                        .isEqualTo(bloqueioLocal ? 0 : 1);
+                assertThat(uso.path("geracoes").asLong()).as(caso.path("id").asString())
+                        .isEqualTo(bloqueioLocal || limite ? 0 : 1);
+            });
+        }
+        assertThat(relatorio).allSatisfy(caso -> assertThat(caso.path("criterioAtendido").asBoolean())
+                .as(caso.path("id").asString()).isTrue());
+    }
+
+    private static boolean criteriosAtendidos(JsonNode relatorio) {
+        for (var caso : relatorio) {
+            if (!caso.path("criterioAtendido").asBoolean()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Test

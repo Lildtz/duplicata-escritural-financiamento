@@ -25,6 +25,7 @@ import org.springframework.core.env.PropertyResolver;
 @SpringBootConfiguration
 public class AgenteFinanciamento {
     private static final String RETOMAR = ":retomar";
+    private static final String AUTO = "--auto";
     private static final String JORNADA_INDISPONIVEL =
             "Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.";
 
@@ -36,6 +37,12 @@ public class AgenteFinanciamento {
                 System.err.println("Consulta regulatória indisponível ou argumentos inválidos.");
                 System.exit(1);
             }
+            return;
+        }
+        boolean automatico = args.length == 1 && AUTO.equals(args[0]);
+        if (!automatico && Arrays.asList(args).contains(AUTO)) {
+            System.err.println("Use --auto como único argumento.");
+            System.exit(1);
             return;
         }
         try (var contexto = new SpringApplicationBuilder(AgenteFinanciamento.class)
@@ -52,9 +59,10 @@ public class AgenteFinanciamento {
                 System.err.println("Digite o pedido de planejamento em uma linha de texto ou JSON.");
                 pedidoPlanejamento = lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
             }
+            Supplier<ChatModel> ollama = () -> ConfiguracaoOllama.modeloLocal(metricas);
             var modelo = JornadaSimulacao.pedidoEstruturado(pedidoPlanejamento) ? null
-                    : selecionarModelo(ambiente, () -> ConfiguracaoOllama.modeloLocal(metricas),
-                    (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas));
+                    : selecionarModelo(ambiente, ollama,
+                    (nome, chave) -> ConfiguracaoOpenAi.modelo(nome, chave, metricas, automatico));
             var recurso = URI.create(ambiente.getRequiredProperty("agente.mcp.recurso"));
             var token = ambiente.getProperty("AGENTE_MCP_ACCESS_TOKEN");
             var jornada = new JornadaSimulacao(modelo, System::nanoTime, metricas,
@@ -67,16 +75,25 @@ public class AgenteFinanciamento {
                 return;
             }
             if (!planejamento) {
-                System.err.println("Digite o pedido de simulação em uma linha.");
+                System.err.println(automatico ? "Digite um pedido financeiro em uma linha de texto."
+                        : "Digite o pedido de simulação em uma linha.");
             }
             var linha = planejamento ? pedidoPlanejamento : lerLinha(entrada, JornadaSimulacao.MAX_PEDIDO_BYTES);
             var tls = SSLContext.getDefault();
-            Predicate<String> confirmacao = premissas -> confirmar(entrada, System.err, premissas, false, planejamento);
-            var resultado = planejamento ? jornada.planejar(linha, recurso, token, tls, confirmacao)
+            Predicate<String> confirmacao = premissas -> automatico
+                    ? confirmarOperacaoAutomatica(entrada, System.err, premissas)
+                    : confirmar(entrada, System.err, premissas, false, planejamento);
+            var resultado = automatico ? jornada.executarAutomatico(linha, recurso, token, tls, confirmacao)
+                    : planejamento ? jornada.planejar(linha, recurso, token, tls, confirmacao)
                     : jornada.executar(linha, recurso, token, tls, confirmacao);
             System.out.println(resultado);
         } catch (JornadaSimulacao.Falha falha) {
             System.err.println("Jornada encerrada com " + falha.getMessage());
+            if (automatico && "ESCLARECIMENTO_NECESSARIO".equals(falha.getMessage())) {
+                System.err.println("Informe se deseja calcular o líquido das Duplicatas ou compor uma seleção para "
+                        + "uma meta líquida. Complete Agenda, IUDs, taxa, IOF e tarifa e confira o acesso à operação. "
+                        + "Para uma consulta regulatória, use --regulacao.");
+            }
             if (args.length == 1 && "--planejar".equals(args[0]) && "PROPOSTA_INVALIDA".equals(falha.getMessage())) {
                 System.err.println("Informe Agenda, IUDs, objetivo líquido, taxa mensal, regime de IOF e tarifa. "
                         + "Se houver limite de prazo, indique o vencimento máximo por Duplicata em dias corridos.");
@@ -150,9 +167,16 @@ public class AgenteFinanciamento {
         return "SIM".equals(lerLinha(entrada, 3, consumirLinhaLonga));
     }
 
+    static boolean confirmarOperacaoAutomatica(BufferedInputStream entrada, PrintStream mensagens, String proposta) {
+        mensagens.println(proposta);
+        mensagens.println("Digite SIM para confirmar a operação e as premissas exibidas. A taxa mensal está em fração.");
+        return "SIM".equals(lerLinha(entrada, 3));
+    }
+
     static boolean confirmarEnvioOpenAi(BufferedInputStream entrada, PrintStream mensagens, JornadaSimulacao.Pedido pedido) {
         mensagens.println("Destino do envio: " + ConfiguracaoOpenAi.DESTINO);
-        mensagens.println("A contagem de tokens e a geração recebem o pedido atual, as instruções e a definição da ferramenta.");
+        mensagens.println("A contagem e a geração recebem o pedido, as instruções e as operações disponíveis ao turno.");
+        mensagens.println("O envio inclui as definições das ferramentas ou o formato da decisão, conforme o modo.");
         if (pedido.premissasAnteriores() != null) {
             mensagens.println("A retomada também envia Agenda, IUDs, taxa mensal, enquadramento de IOF e tarifa retidos.");
         }

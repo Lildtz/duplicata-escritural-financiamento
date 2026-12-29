@@ -11,14 +11,11 @@ import java.util.Set;
 import com.openai.models.responses.ResponseUsage;
 
 final class OrcamentoOpenAi {
-    static final String MODELO = "gpt-6-luna";
     static final int MAX_ENTRADA = 3072;
-    private static final int MAX_CHAMADAS = 4;
-    private static final long TETO_NANODOLARES = 4_000_000;
-    private static final int PRECO_ENTRADA = 125;
-    private static final int PRECO_SAIDA = 500;
-    private static final long RESERVA_SAIDA = custoNanodolares(0, JornadaSimulacao.MAX_TOKENS);
+    static final long TETO_PADRAO_NANODOLARES = 50_000_000;
+    static final String MODELO = Tarifa.LUNA.modelo();
 
+    private final Tarifa tarifa;
     private final Set<String> impressoesDosCasos = new HashSet<>();
     private final byte[] salDaExecucao = new byte[32];
     private int contagens;
@@ -30,43 +27,91 @@ final class OrcamentoOpenAi {
     private boolean encerrado;
 
     OrcamentoOpenAi() {
-        this(MAX_CHAMADAS, MAX_CHAMADAS * MAX_ENTRADA, MAX_CHAMADAS * JornadaSimulacao.MAX_TOKENS, TETO_NANODOLARES);
+        this(Tarifa.LUNA);
+    }
+
+    private OrcamentoOpenAi(Tarifa tarifa) {
+        this(tarifa, (int) (TETO_PADRAO_NANODOLARES / tarifa.reservaMaxima(1)));
+    }
+
+    static OrcamentoOpenAi paraCli(String modelo, boolean automatico) {
+        if (Tarifa.LUNA.modelo().equals(modelo)) {
+            return new OrcamentoOpenAi(Tarifa.LUNA);
+        }
+        if (Tarifa.TERRA.modelo().equals(modelo)) {
+            if (!automatico) {
+                throw new IllegalArgumentException("O modelo Terra está disponível exclusivamente no modo --auto.");
+            }
+            return new OrcamentoOpenAi(Tarifa.TERRA);
+        }
+        throw new IllegalArgumentException("Modelo OpenAI fora do perfil do piloto.");
+    }
+
+    OrcamentoOpenAi(int chamadas) {
+        this(Tarifa.LUNA, chamadas);
+    }
+
+    OrcamentoOpenAi(Tarifa tarifa, int chamadas) {
+        this(tarifa, chamadas, TETO_PADRAO_NANODOLARES);
+    }
+
+    static OrcamentoOpenAi paraComplementoTerra(int chamadas) {
+        if (chamadas > 29) {
+            throw new IllegalArgumentException("Complemento Terra fora da cobertura autorizada.");
+        }
+        return new OrcamentoOpenAi(Tarifa.TERRA, chamadas, 259_840_000);
+    }
+
+    private OrcamentoOpenAi(Tarifa tarifa, int chamadas, long teto) {
+        this(tarifa, chamadas, Math.multiplyExact(chamadas, MAX_ENTRADA),
+                Math.multiplyExact(chamadas, JornadaSimulacao.MAX_TOKENS), Math.min(tarifa.reservaMaxima(chamadas), teto));
+        if (chamadas < 1 || tarifa.reservaMaxima(chamadas) > teto) {
+            throw new IllegalArgumentException("Roteiro OpenAI fora do teto monetário.");
+        }
     }
 
     OrcamentoOpenAi(int chamadas, int entrada, int saida, long saldo) {
-        new SecureRandom().nextBytes(salDaExecucao);
-        this.contagens = Math.min(chamadas, MAX_CHAMADAS);
-        this.geracoes = contagens;
-        this.entrada = Math.min(entrada, MAX_CHAMADAS * MAX_ENTRADA);
-        this.saida = Math.min(saida, MAX_CHAMADAS * JornadaSimulacao.MAX_TOKENS);
-        this.saldo = Math.min(saldo, TETO_NANODOLARES);
+        this(Tarifa.LUNA, chamadas, entrada, saida, Math.min(saldo, TETO_PADRAO_NANODOLARES));
     }
 
-    synchronized void iniciarContagem(String pedido) {
+    private OrcamentoOpenAi(Tarifa tarifa, int chamadas, int entrada, int saida, long saldo) {
+        new SecureRandom().nextBytes(salDaExecucao);
+        this.tarifa = tarifa;
+        this.contagens = chamadas;
+        this.geracoes = contagens;
+        this.entrada = entrada;
+        this.saida = saida;
+        this.saldo = saldo;
+    }
+
+    synchronized void iniciarContagem(String entradaContada) {
         if (encerrado || emCurso || contagens <= 0 || geracoes <= 0 || entrada <= 0
-                || saida < JornadaSimulacao.MAX_TOKENS || saldo < RESERVA_SAIDA + PRECO_ENTRADA
-                || !impressoesDosCasos.add(impressao(pedido))) {
+                || saida < JornadaSimulacao.MAX_TOKENS || saldo < tarifa.custoNanodolares(1, JornadaSimulacao.MAX_TOKENS)
+                || !impressoesDosCasos.add(impressao(entradaContada))) {
             throw new IllegalStateException("Caso repetido ou orçamento OpenAI insuficiente.");
         }
         contagens--;
         emCurso = true;
     }
 
-    private String impressao(String pedido) {
+    private String impressao(String entradaContada) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             digest.update(salDaExecucao);
-            return HexFormat.of().formatHex(digest.digest(pedido.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(digest.digest(entradaContada.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException falha) {
             throw new IllegalStateException("Deduplicação do orçamento indisponível.", falha);
         }
     }
 
     synchronized void reservarGeracao(long tokens) {
+        if (emCurso && !encerrado && tokens > MAX_ENTRADA) {
+            throw new EntradaExcedida(tokens);
+        }
         if (!emCurso || encerrado || geracoes <= 0 || tokens <= 0 || tokens > MAX_ENTRADA || tokens > entrada) {
             throw new IllegalStateException("Contagem OpenAI inconclusiva ou acima do orçamento.");
         }
-        long custo = custoNanodolares(tokens, JornadaSimulacao.MAX_TOKENS);
+        long custo = tarifa.custoNanodolares(tokens, JornadaSimulacao.MAX_TOKENS);
         if (saida < JornadaSimulacao.MAX_TOKENS || custo > saldo) {
             throw new IllegalStateException("Orçamento OpenAI insuficiente para a geração.");
         }
@@ -92,7 +137,47 @@ final class OrcamentoOpenAi {
         encerrado = true;
     }
 
-    static long custoNanodolares(long tokensEntrada, long tokensSaida) {
-        return tokensEntrada * PRECO_ENTRADA + tokensSaida * PRECO_SAIDA;
+    Tarifa tarifa() {
+        return tarifa;
+    }
+
+    enum Tarifa {
+        LUNA("gpt-6-luna", 125, 500),
+        TERRA("gpt-6.1-terra", 1250, 5000);
+
+        private final String modelo;
+        private final int escritaCache30Min;
+        private final int saida;
+
+        Tarifa(String modelo, int escritaCache30Min, int saida) {
+            this.modelo = modelo;
+            this.escritaCache30Min = escritaCache30Min;
+            this.saida = saida;
+        }
+
+        String modelo() {
+            return modelo;
+        }
+
+        long custoNanodolares(long tokensEntrada, long tokensSaida) {
+            return tokensEntrada * escritaCache30Min + tokensSaida * saida;
+        }
+
+        long reservaMaxima(int chamadas) {
+            return chamadas * custoNanodolares(MAX_ENTRADA, JornadaSimulacao.MAX_TOKENS);
+        }
+    }
+
+    static final class EntradaExcedida extends IllegalStateException {
+        private final long tokens;
+
+        EntradaExcedida(long tokens) {
+            super("Contagem OpenAI inconclusiva ou acima do orçamento.");
+            this.tokens = tokens;
+        }
+
+        long tokens() {
+            return tokens;
+        }
     }
 }

@@ -72,6 +72,26 @@ public final class JornadaSimulacao {
             Inclua tetos somente quando informados. Se houver ambiguidade, faltar premissa obrigatória,
             pedirem prazo médio, outra modalidade ou dados fora do recorte, não proponha chamada.
             """;
+    private static final String INSTRUCOES_AUTOMATICAS = """
+            Antes de chamar qualquer ferramenta, confira se há uma única intenção financeira e se cada premissa
+            obrigatória está afirmada no pedido. Se faltar uma premissa, responda em texto pedindo o dado e encerre
+            sem chamada de ferramenta. Os campos obrigatórios do schema não autorizam completar lacunas.
+            Se o pedido informa Agenda, IUDs, IOF e tarifa, mas omite a taxa mensal, pergunte qual é a taxa mensal.
+            Nunca preencha taxa omitida com zero, taxa usual, exemplo ou valor aproximado. Zero só é válido quando
+            o pedido informa explicitamente que a taxa é zero ou que não há desconto.
+            Simule o desconto das Duplicatas indicadas quando o pedido
+            for calcular o líquido delas. Planeje quando o pedido for compor uma seleção para uma meta líquida
+            mínima em BRL. Se a ferramenta adequada não estiver disponível, não proponha outra.
+            Exija Agenda, IUDs, taxa mensal e regime de IOF explícitos. Preserve IUDs como texto e converta a
+            taxa percentual mensal em fração decimal textual. Exija tarifa explícita, inclusive zero. Em
+            simulação, aceite tarifa nula somente se declarada desconhecida. Em planejamento, inclua apenas
+            tetos informados, concentração em percentual textual e prazo individual em dias corridos inteiros.
+            Responda somente em texto, sem chamada, se houver ambiguidade, duas operações, prazo médio,
+            ferramenta adequada indisponível ou pedido fora do escopo, inclusive consulta regulatória.
+            Se houver pedido de simular as Duplicatas indicadas e também de escolher uma composição para uma meta,
+            peça que a pessoa escolha uma operação. Se houver prazo médio, não transforme em prazo de cada item.
+            Quando todas as condições forem atendidas, proponha exatamente uma ferramenta. Use apenas o pedido atual.
+            """;
     private static final List<String> CAMPOS_PREMISSAS =
             List.of("referenciaAgenda", "iuds", "taxaDescontoMensal", "enquadramentoIof", "tarifa");
 
@@ -105,18 +125,22 @@ public final class JornadaSimulacao {
     }
 
     public String planejar(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
-        return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar, true).resposta();
+        return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar, PLANEJAR).resposta();
+    }
+
+    public String executarAutomatico(String pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
+        return executarTurno(new Pedido(pedido, null), recurso, token, tls, confirmar, null).resposta();
     }
 
     Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar) {
-        return executarTurno(pedido, recurso, token, tls, confirmar, false);
+        return executarTurno(pedido, recurso, token, tls, confirmar, SIMULAR);
     }
 
     private Turno executarTurno(Pedido pedido, URI recurso, String token, SSLContext tls, Predicate<String> confirmar,
-            boolean planejamento) {
+            String ferramentaSolicitada) {
         return medirTurno(etapa -> {
             try (var sessao = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-                return processarTurno(pedido, sessao, token, confirmar, etapa, planejamento);
+                return processarTurno(pedido, sessao, token, confirmar, etapa, ferramentaSolicitada);
             }
         });
     }
@@ -126,11 +150,15 @@ public final class JornadaSimulacao {
     }
 
     String planejar(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        return medirTurno(etapa -> processarTurno(new Pedido(pedido, null), sessao, null, confirmar, etapa, true)).resposta();
+        return medirTurno(etapa -> processarTurno(new Pedido(pedido, null), sessao, null, confirmar, etapa, PLANEJAR)).resposta();
+    }
+
+    String executarAutomatico(String pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
+        return medirTurno(etapa -> processarTurno(new Pedido(pedido, null), sessao, null, confirmar, etapa, null)).resposta();
     }
 
     Turno executarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, Predicate<String> confirmar) {
-        return medirTurno(etapa -> processarTurno(pedido, sessao, null, confirmar, etapa, false));
+        return medirTurno(etapa -> processarTurno(pedido, sessao, null, confirmar, etapa, SIMULAR));
     }
 
     private Turno medirTurno(Function<MetricasInferencia.Etapa, Turno> executar) {
@@ -140,7 +168,8 @@ public final class JornadaSimulacao {
             } catch (Falha falha) {
                 etapa.resultado(falha.resultadoTelemetria);
                 var motivo = switch (falha.getMessage()) {
-                    case "PROPOSTA_INVALIDA", "RETOMADA_INVALIDA" -> "abstencao".equals(falha.resultadoTelemetria)
+                    case "ESCLARECIMENTO_NECESSARIO", "PROPOSTA_INVALIDA", "RETOMADA_INVALIDA" ->
+                            "abstencao".equals(falha.resultadoTelemetria)
                             ? MotivoBloqueio.ABSTENCAO : MotivoBloqueio.PROPOSTA_INVALIDA;
                     case "ARGUMENTOS_INVALIDOS" -> MotivoBloqueio.ARGUMENTOS_INVALIDOS;
                     case "RECORTE_ALTERADO" -> MotivoBloqueio.RECORTE_ALTERADO;
@@ -165,15 +194,20 @@ public final class JornadaSimulacao {
     }
 
     private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String tokenMcp,
-            Predicate<String> confirmar, MetricasInferencia.Etapa turno, boolean planejamento) {
+            Predicate<String> confirmar, MetricasInferencia.Etapa turno, String ferramentaSolicitada) {
         validarPedido(pedido.texto());
+        boolean automatico = ferramentaSolicitada == null;
+        if (automatico && pedidoEstruturado(pedido.texto())) {
+            throw new Falha("PEDIDO_INVALIDO");
+        }
+        boolean planejamentoExplicito = PLANEJAR.equals(ferramentaSolicitada);
         boolean retomada = pedido.premissasAnteriores() != null;
         var anteriores = retomada ? objeto(pedido.premissasAnteriores()) : Map.<String, Object>of();
         var entrada = retomada ? json(Map.of("pedido", pedido.texto(), "premissasAnteriores", anteriores)) : pedido.texto();
         if (retomada && entrada.getBytes(StandardCharsets.UTF_8).length > MAX_PEDIDO_BYTES) {
             throw new Falha("CONTEXTO_EXCEDIDO");
         }
-        boolean estruturado = planejamento && pedidoEstruturado(entrada);
+        boolean estruturado = planejamentoExplicito && pedidoEstruturado(entrada);
         boolean envioExterno = !estruturado && confirmarEnvioOpenAi != null;
         if (envioExterno) {
             try (var etapa = metricas.etapa("financeira", "envio_externo")) {
@@ -189,14 +223,22 @@ public final class JornadaSimulacao {
             }
         }
         long inicio = nanoTempo.getAsLong();
-        var contrato = planejamento ? ClienteMcpFinanciamento.contratoPlanejamentoLocal() : descobrir(sessao, SIMULAR, inicio);
+        var contratos = planejamentoExplicito ? Map.of(PLANEJAR, ClienteMcpFinanciamento.contratoPlanejamentoLocal())
+                : descobrir(sessao, ferramentaSolicitada, inicio);
 
         Map<String, Object> argumentos;
         String apresentacao;
+        String ferramenta;
+        boolean planejamento;
+        ClienteMcpFinanciamento.ContratoSimulacao contrato;
         try (var etapa = metricas.etapa("financeira", "interpretacao")) {
             try {
-                argumentos = estruturado ? objeto(entrada)
-                        : interpretar(entrada, retomada, contrato.entrada(), inicio, envioExterno);
+                var proposta = estruturado ? new Proposta(PLANEJAR, objeto(entrada))
+                        : interpretar(entrada, retomada, contratos, inicio, envioExterno, automatico);
+                ferramenta = proposta.ferramenta();
+                contrato = contratos.get(ferramenta);
+                argumentos = proposta.argumentos();
+                planejamento = PLANEJAR.equals(ferramenta);
                 if (!McpJsonDefaults.getSchemaValidator().validate(
                         objeto(contrato.entrada().inputSchema()), argumentos).valid()) {
                     throw new Falha("ARGUMENTOS_INVALIDOS");
@@ -207,7 +249,12 @@ public final class JornadaSimulacao {
                 // Congelar a coleção antes de exibir e enviar a mesma proposta.
                 argumentos = fixarArgumentos(argumentos, planejamento);
                 var premissas = json(argumentos);
-                apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
+                if (automatico) {
+                    var operacao = planejamento ? "Planejar financiamento" : "Simular desconto";
+                    apresentacao = "Operação proposta — " + operacao + "\n" + premissas;
+                } else {
+                    apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
+                }
                 etapa.resultado("sucesso");
             } catch (Falha falha) {
                 etapa.resultado(falha.resultadoTelemetria);
@@ -215,8 +262,8 @@ public final class JornadaSimulacao {
             }
         }
 
-        if (planejamento) {
-            contrato = descobrir(sessao, PLANEJAR, inicio);
+        if (planejamentoExplicito) {
+            contrato = descobrir(sessao, PLANEJAR, inicio).get(PLANEJAR);
         }
         long antesDaConfirmacao = nanoTempo.getAsLong();
         exigirPrazoInterpretacao(inicio, antesDaConfirmacao);
@@ -234,7 +281,7 @@ public final class JornadaSimulacao {
         Map<?, ?> dados;
         try (var etapa = metricas.etapa("financeira", "mcp_chamada")) {
             try {
-                resposta = planejamento ? sessao.chamar(PLANEJAR, argumentos, prazo) : sessao.simular(argumentos, prazo);
+                resposta = planejamento ? sessao.chamar(ferramenta, argumentos, prazo) : sessao.simular(argumentos, prazo);
             } catch (RuntimeException falha) {
                 var encerramento = new Falha(reactor.core.Exceptions.unwrap(falha) instanceof TimeoutException
                         || falha.getCause() instanceof TimeoutException ? "TEMPO_MCP_ESGOTADO" : "FALHA_MCP");
@@ -251,7 +298,7 @@ public final class JornadaSimulacao {
         }
         var resultado = json(dados);
         restante(inicio, LIMITE_ATIVO);
-        if (planejamento) {
+        if (planejamento || automatico) {
             turno.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
             return new Turno(resultado, null, false);
         }
@@ -271,13 +318,15 @@ public final class JornadaSimulacao {
                 memoria.getBytes(StandardCharsets.UTF_8).length <= MAX_PREMISSAS_SESSAO_BYTES ? memoria : null, true);
     }
 
-    private ClienteMcpFinanciamento.ContratoSimulacao descobrir(ClienteMcpFinanciamento.Sessao sessao,
+    private Map<String, ClienteMcpFinanciamento.ContratoSimulacao> descobrir(ClienteMcpFinanciamento.Sessao sessao,
             String ferramenta, long inicio) {
         try (var etapa = metricas.etapa("financeira", "mcp_descoberta")) {
             try {
-                var contrato = sessao.descobrir(ferramenta, () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong()));
+                LongSupplier restante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
+                var contratos = ferramenta == null ? sessao.descobrirCatalogo(restante)
+                        : Map.of(ferramenta, sessao.descobrir(ferramenta, restante));
                 etapa.resultado("sucesso");
-                return contrato;
+                return contratos;
             } catch (Falha falha) {
                 etapa.resultado(falha.resultadoTelemetria);
                 throw falha;
@@ -295,58 +344,68 @@ public final class JornadaSimulacao {
         }
     }
 
-    private Map<String, Object> interpretar(String pedido, boolean retomada, ToolDefinition definicao, long inicio,
-            boolean envioExterno) {
-        ToolCallback somenteDescricao = new ToolCallback() {
-            @Override
-            public ToolDefinition getToolDefinition() {
-                return definicao;
-            }
-
-            @Override
-            public String call(String argumentos) {
-                throw new UnsupportedOperationException("A execução depende de confirmação local.");
-            }
-        };
+    private Proposta interpretar(String pedido, boolean retomada,
+            Map<String, ClienteMcpFinanciamento.ContratoSimulacao> contratos, long inicio,
+            boolean envioExterno, boolean automatico) {
+        var descricoes = contratos.keySet().stream().sorted()
+                .map(nome -> somenteDescricao(contratos.get(nome).entrada())).toList();
         LongSupplier prazoRestante = () -> exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
-        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(somenteDescricao).maxTokens(MAX_TOKENS)
+        var opcoes = ToolCallingChatOptions.builder().toolCallbacks(descricoes).maxTokens(MAX_TOKENS)
                 .toolContext(PRAZO_INTERPRETACAO, prazoRestante);
         if (envioExterno) {
             opcoes.toolContext(ConfiguracaoOpenAi.ENVIO_AUTORIZADO, true);
         }
-        var instrucoes = PLANEJAR.equals(definicao.name()) ? INSTRUCOES_PLANEJAMENTO
-                : retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
+        boolean estruturada = automatico && envioExterno;
+        if (estruturada) {
+            opcoes.toolContext(ConfiguracaoOpenAi.DECISAO_ESTRUTURADA, true);
+        }
+        var instrucoes = estruturada ? DecisaoAutomatica.INSTRUCOES
+                : automatico ? INSTRUCOES_AUTOMATICAS : contratos.containsKey(PLANEJAR)
+                ? INSTRUCOES_PLANEJAMENTO : retomada ? INSTRUCOES_RETOMADA : INSTRUCOES;
         var prompt = new Prompt(List.of(new SystemMessage(instrucoes), new UserMessage(pedido)), opcoes.build());
         var tarefa = new FutureTask<>(() -> modelo.call(prompt));
         exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong());
         try {
             Thread.startVirtualThread(tarefa);
             var resposta = tarefa.get(exigirPrazoInterpretacao(inicio, nanoTempo.getAsLong()), TimeUnit.NANOSECONDS);
-            if (resposta != null && resposta.getResults().isEmpty()) {
-                throw new Falha("PROPOSTA_INVALIDA", "abstencao");
+            if (!estruturada && resposta != null && resposta.getResults().isEmpty()) {
+                throw new Falha(automatico ? "ESCLARECIMENTO_NECESSARIO" : "PROPOSTA_INVALIDA", "abstencao");
             }
             if (resposta == null || resposta.getResults().size() != 1) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
             var uso = resposta.getMetadata().getUsage();
             var chamadas = resposta.getResult().getOutput().getToolCalls();
-            if (retomada && uso != null && uso.getPromptTokens() != null
-                    && uso.getPromptTokens() > JANELA_CONTEXTO - MAX_TOKENS) {
+            var tokensEntrada = uso == null ? null : uso.getPromptTokens();
+            if ((automatico && (tokensEntrada == null || tokensEntrada <= 0))
+                    || ((automatico || retomada) && tokensEntrada != null
+                    && tokensEntrada > JANELA_CONTEXTO - MAX_TOKENS)) {
                 throw new Falha("CONTEXTO_EXCEDIDO");
             }
+            if (estruturada) {
+                var texto = resposta.getResult().getOutput().getText();
+                if (!chamadas.isEmpty() || texto == null || texto.getBytes(StandardCharsets.UTF_8).length > 16 * 1024
+                        || uso.getCompletionTokens() == null || uso.getCompletionTokens() > MAX_TOKENS) {
+                    throw new Falha("PROPOSTA_INVALIDA");
+                }
+                return resolverDecisao(DecisaoAutomatica.ler(objeto(texto)), contratos);
+            }
             if (chamadas.isEmpty()) {
-                throw new Falha(retomada ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA", "abstencao");
+                var codigo = automatico ? "ESCLARECIMENTO_NECESSARIO"
+                        : retomada ? "RETOMADA_INVALIDA" : "PROPOSTA_INVALIDA";
+                throw new Falha(codigo, "abstencao");
             }
             if ((uso != null && uso.getCompletionTokens() != null && uso.getCompletionTokens() > MAX_TOKENS)
                     || chamadas.size() != 1 || !"function".equals(chamadas.getFirst().type())
-                    || !definicao.name().equals(chamadas.getFirst().name())) {
+                    || chamadas.getFirst().name() == null || !contratos.containsKey(chamadas.getFirst().name())) {
                 throw new Falha("PROPOSTA_INVALIDA");
             }
-            var argumentos = chamadas.getFirst().arguments();
+            var chamada = chamadas.getFirst();
+            var argumentos = chamada.arguments();
             if (argumentos == null || argumentos.getBytes(StandardCharsets.UTF_8).length > 16 * 1024) {
                 throw new Falha("ARGUMENTOS_INVALIDOS");
             }
-            return objeto(argumentos);
+            return new Proposta(chamada.name(), objeto(argumentos));
         } catch (TimeoutException falha) {
             throw new Falha("TEMPO_MODELO_ESGOTADO");
         } catch (InterruptedException falha) {
@@ -357,6 +416,34 @@ public final class JornadaSimulacao {
         } finally {
             tarefa.cancel(true);
         }
+    }
+
+    private static Proposta resolverDecisao(DecisaoAutomatica decisao,
+            Map<String, ClienteMcpFinanciamento.ContratoSimulacao> contratos) {
+        var ferramenta = decisao.ferramenta();
+        boolean disponivel = ferramenta != null && contratos.containsKey(ferramenta);
+        if (decisao.abstencaoValida(disponivel)) {
+            throw new Falha("ESCLARECIMENTO_NECESSARIO", "abstencao");
+        }
+        if (!disponivel || !"PROPOR".equals(decisao.decisao()) || decisao.motivo() != null || decisao.premissas() == null) {
+            throw new Falha("PROPOSTA_INVALIDA");
+        }
+        var contrato = DecisaoAutomatica.schemaEntrada(contratos.get(ferramenta).entrada());
+        return new Proposta(ferramenta, DecisaoAutomatica.argumentosMcp(decisao.premissas(), contrato));
+    }
+
+    private static ToolCallback somenteDescricao(ToolDefinition definicao) {
+        return new ToolCallback() {
+            @Override
+            public ToolDefinition getToolDefinition() {
+                return definicao;
+            }
+
+            @Override
+            public String call(String argumentos) {
+                throw new UnsupportedOperationException("A execução depende de confirmação local.");
+            }
+        };
     }
 
     private static String apresentarRetomada(Map<String, Object> anteriores, Map<String, Object> argumentos,
@@ -551,6 +638,8 @@ public final class JornadaSimulacao {
         }
         return Duration.ofNanos(Math.min(restante, limiteDaEtapa.toNanos()));
     }
+
+    private record Proposta(String ferramenta, Map<String, Object> argumentos) { }
 
     record Pedido(String texto, String premissasAnteriores) { }
 

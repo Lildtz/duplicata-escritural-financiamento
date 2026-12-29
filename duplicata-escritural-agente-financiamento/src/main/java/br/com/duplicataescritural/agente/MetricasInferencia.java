@@ -235,6 +235,14 @@ final class MetricasInferencia {
         registrar(() -> registrarUso(provedor, entrada, saida));
     }
 
+    void usoOpenAi(long entrada, long saida, OrcamentoOpenAi.Tarifa tarifa) {
+        registrar(() -> {
+            registrarUso("openai", entrada, saida);
+            registro.counter("ia.custo.estimado.dolares", "provedor", "openai")
+                    .increment(tarifa.custoNanodolares(entrada, saida) / 1_000_000_000.0);
+        });
+    }
+
     void usoOllama(ChatResponse resposta) {
         registrar(() -> {
             var uso = resposta.getMetadata().getUsage();
@@ -256,10 +264,6 @@ final class MetricasInferencia {
                 .increment(entrada.longValue());
         registro.counter("ia.tokens", "provedor", provedor, "operacao", "geracao", "direcao", "saida")
                 .increment(saida.longValue());
-        if ("openai".equals(provedor)) {
-            registro.counter("ia.custo.estimado.dolares", "provedor", provedor)
-                    .increment(OrcamentoOpenAi.custoNanodolares(entrada.longValue(), saida.longValue()) / 1_000_000_000.0);
-        }
     }
 
     void bloqueio(String operacao) {

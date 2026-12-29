@@ -19,9 +19,12 @@ import com.openai.models.ReasoningEffort;
 import com.openai.models.responses.FunctionTool;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCreateParams;
+import com.openai.models.responses.ResponseFormatTextJsonSchemaConfig;
 import com.openai.models.responses.ResponseFunctionToolCall;
 import com.openai.models.responses.ResponseOutputItem;
+import com.openai.models.responses.ResponseOutputMessage;
 import com.openai.models.responses.ResponseStatus;
+import com.openai.models.responses.ResponseTextConfig;
 import com.openai.models.responses.ResponseUsage;
 import com.openai.models.responses.Tool;
 import com.openai.models.responses.ToolChoiceOptions;
@@ -37,6 +40,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -46,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class ConfiguracaoOpenAi {
     static final String DESTINO = "https://api.openai.com/v1";
     static final String ENVIO_AUTORIZADO = "envioOpenAiAutorizado";
+    static final String DECISAO_ESTRUTURADA = "decisaoFinanceiraEstruturada";
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
@@ -57,12 +62,12 @@ final class ConfiguracaoOpenAi {
 
     private ConfiguracaoOpenAi() { }
 
-    static ChatModel modelo(String nome, String chave) {
-        return modelo(nome, chave, MetricasInferencia.DESATIVADAS);
+    static ChatModel modelo(String nome, String chave, MetricasInferencia metricas, boolean automatico) {
+        return modelo(nome, chave, metricas, OrcamentoOpenAi.paraCli(nome, automatico));
     }
 
-    static ChatModel modelo(String nome, String chave, MetricasInferencia metricas) {
-        return modelo(nome, chave, DESTINO, Duration.ofSeconds(30), new OrcamentoOpenAi(), metricas);
+    static ChatModel modelo(String nome, String chave, MetricasInferencia metricas, OrcamentoOpenAi orcamento) {
+        return modelo(nome, chave, DESTINO, Duration.ofSeconds(30), orcamento, metricas);
     }
 
     static ChatModel modeloSimulado(String nome, String chave, int porta, Duration timeout, OrcamentoOpenAi orcamento) {
@@ -76,7 +81,7 @@ final class ConfiguracaoOpenAi {
 
     private static ChatModel modelo(String nome, String chave, String baseUrl, Duration timeout,
             OrcamentoOpenAi orcamento, MetricasInferencia metricas) {
-        if (!OrcamentoOpenAi.MODELO.equals(nome) || orcamento == null) {
+        if (orcamento == null || !orcamento.tarifa().modelo().equals(nome)) {
             throw new IllegalArgumentException("Modelo ou orçamento OpenAI fora do perfil do ensaio.");
         }
         var cliente = OpenAIOkHttpClient.builder().apiKey(chave).baseUrl(baseUrl).timeout(timeout)
@@ -126,18 +131,40 @@ final class ConfiguracaoOpenAi {
             metricas.bloqueio(MetricasInferencia.MotivoBloqueio.CREDENCIAL_NO_PEDIDO);
             throw new IllegalArgumentException("Credencial presente no pedido OpenAI.");
         }
-        String instrucoes = prompt.getSystemMessage().getText();
-        var funcao = ferramenta(opcoes);
-        var ferramentas = List.of(Tool.ofFunction(funcao));
-        var contagem = InputTokenCountParams.builder().model(nome).instructions(instrucoes).input(pedido)
-                .tools(ferramentas).reasoning(RACIOCINIO).toolChoice(ToolChoiceOptions.AUTO).parallelToolCalls(false)
-                .build();
-        var geracao = ResponseCreateParams.builder().model(nome).instructions(instrucoes).input(pedido)
-                .tools(ferramentas).reasoning(RACIOCINIO).toolChoice(ToolChoiceOptions.AUTO).parallelToolCalls(false)
+        boolean estruturada = Boolean.TRUE.equals(contexto.get(DECISAO_ESTRUTURADA));
+        if (orcamento.tarifa() == OrcamentoOpenAi.Tarifa.TERRA && !estruturada) {
+            throw new IllegalArgumentException("O modelo Terra exige uma decisão estruturada do modo --auto.");
+        }
+        var definicoes = opcoes.getToolCallbacks().stream().map(callback -> callback.getToolDefinition()).toList();
+        var nomes = definicoes.stream().map(ToolDefinition::name).toList();
+        if (nomes.isEmpty() || nomes.size() > FERRAMENTAS.size()
+                || nomes.stream().distinct().count() != nomes.size() || !FERRAMENTAS.containsAll(nomes)) {
+            throw new IllegalArgumentException("Catálogo fora do perfil OpenAI.");
+        }
+        String catalogo = estruturada ? "\nOperações autorizadas neste turno: " + String.join(", ", nomes.stream()
+                .map(ferramenta -> ClienteMcpFinanciamento.SIMULAR.equals(ferramenta) ? "SIMULAR" : "PLANEJAR").toList()) : "";
+        String instrucoes = prompt.getSystemMessage().getText() + catalogo;
+        var entrada = InputTokenCountParams.builder().model(nome).instructions(instrucoes).input(pedido).reasoning(RACIOCINIO);
+        var saida = ResponseCreateParams.builder().model(nome).instructions(instrucoes).input(pedido).reasoning(RACIOCINIO)
                 .maxOutputTokens(JornadaSimulacao.MAX_TOKENS).store(false)
                 .serviceTier(ResponseCreateParams.ServiceTier.DEFAULT)
                 .promptCacheOptions(ResponseCreateParams.PromptCacheOptions.builder()
-                        .ttl(ResponseCreateParams.PromptCacheOptions.Ttl._30M).build()).build();
+                        .ttl(ResponseCreateParams.PromptCacheOptions.Ttl._30M).build());
+        if (estruturada) {
+            var schema = ResponseFormatTextJsonSchemaConfig.Schema.builder();
+            DecisaoAutomatica.esquemaOpenAi(definicoes)
+                    .forEach((campo, valor) -> schema.putAdditionalProperty(campo, JsonValue.from(valor)));
+            var formato = ResponseFormatTextJsonSchemaConfig.builder()
+                    .name(DecisaoAutomatica.NOME_SCHEMA).strict(true).schema(schema.build()).build();
+            entrada.text(InputTokenCountParams.Text.builder().format(formato).build());
+            saida.text(ResponseTextConfig.builder().format(formato).build());
+        } else {
+            var ferramentas = definicoes.stream().map(ConfiguracaoOpenAi::ferramenta).map(Tool::ofFunction).toList();
+            entrada.tools(ferramentas).toolChoice(ToolChoiceOptions.AUTO).parallelToolCalls(false);
+            saida.tools(ferramentas).toolChoice(ToolChoiceOptions.AUTO).parallelToolCalls(false);
+        }
+        var contagem = entrada.build();
+        var geracao = saida.build();
         var entradaGeracao = new HashMap<>(geracao._body()._allProperties());
         entradaGeracao.keySet().removeAll(OPCOES_DE_GERACAO);
         if (!contagem._body()._allProperties().equals(entradaGeracao)) {
@@ -145,7 +172,7 @@ final class ConfiguracaoOpenAi {
         }
 
         try {
-            orcamento.iniciarContagem(pedido);
+            orcamento.iniciarContagem(JSON.writeValueAsString(List.of(instrucoes, pedido, definicoes)));
         } catch (IllegalStateException falha) {
             metricas.bloqueio("contagem");
             throw falha;
@@ -182,8 +209,8 @@ final class ConfiguracaoOpenAi {
                     metricas.uso("openai", null, null);
                     throw falha;
                 }
-                metricas.uso("openai", uso.inputTokens(), uso.outputTokens());
-                return converter(resposta, uso, funcao.name());
+                metricas.usoOpenAi(uso.inputTokens(), uso.outputTokens(), orcamento.tarifa());
+                return converter(resposta, uso, nomes, estruturada);
             });
             orcamento.concluir();
             return proposta;
@@ -212,15 +239,7 @@ final class ConfiguracaoOpenAi {
         return campo.isIntegralNumber() && campo.canConvertToInt();
     }
 
-    private static FunctionTool ferramenta(ToolCallingChatOptions opcoes) {
-        var callbacks = opcoes.getToolCallbacks();
-        if (callbacks.size() != 1) {
-            throw new IllegalArgumentException("O ensaio OpenAI exige uma ferramenta descritiva.");
-        }
-        var definicao = callbacks.getFirst().getToolDefinition();
-        if (!FERRAMENTAS.contains(definicao.name())) {
-            throw new IllegalArgumentException("Ferramenta fora do perfil OpenAI.");
-        }
+    private static FunctionTool ferramenta(ToolDefinition definicao) {
         var schema = JSON.readValue(definicao.inputSchema(), new TypeReference<Map<String, Object>>() { });
         var parametros = FunctionTool.Parameters.builder();
         schema.forEach((campo, valor) -> parametros.putAdditionalProperty(campo, JsonValue.from(valor)));
@@ -236,25 +255,39 @@ final class ConfiguracaoOpenAi {
         return RequestOptions.builder().timeout(Duration.ofNanos(nanos)).build();
     }
 
-    private static ChatResponse converter(Response resposta, ResponseUsage uso, String ferramenta) {
+    private static ChatResponse converter(Response resposta, ResponseUsage uso, List<String> ferramentas, boolean estruturada) {
         if (!ResponseStatus.COMPLETED.equals(resposta.status().orElse(null))
                 || resposta.incompleteDetails().isPresent() || resposta.error().isPresent()) {
             throw new RespostaInvalida("Resposta OpenAI incompleta ou divergente do perfil.");
         }
         var itens = resposta.output();
+        var metadados = ChatResponseMetadata.builder()
+                .usage(new DefaultUsage((int) uso.inputTokens(), (int) uso.outputTokens(), (int) uso.totalTokens())).build();
+        if (estruturada) {
+            var saida = itens.stream().filter(item -> !item.isReasoning()).toList();
+            if (saida.size() != 1 || !saida.getFirst().isMessage()) {
+                throw new RespostaInvalida("Resposta OpenAI sem decisão estruturada única.");
+            }
+            var mensagem = saida.getFirst().asMessage();
+            var conteudos = mensagem.content();
+            if (!ResponseOutputMessage.Status.COMPLETED.equals(mensagem.status()) || conteudos.size() != 1
+                    || !conteudos.getFirst().isOutputText()) {
+                throw new RespostaInvalida("Decisão estruturada OpenAI incompleta ou recusada.");
+            }
+            return new ChatResponse(List.of(new Generation(
+                    new AssistantMessage(conteudos.getFirst().asOutputText().text()))), metadados);
+        }
         var propostas = itens.stream().filter(ResponseOutputItem::isFunctionCall)
                 .map(ResponseOutputItem::asFunctionCall).toList();
         if (propostas.size() > 1 || itens.stream().anyMatch(item -> !item.isFunctionCall() && !item.isReasoning()
                 && (!item.isMessage() || !propostas.isEmpty()))) {
             throw new RespostaInvalida("Resposta OpenAI com itens incompatíveis com a proposta.");
         }
-        var metadados = ChatResponseMetadata.builder()
-                .usage(new DefaultUsage((int) uso.inputTokens(), (int) uso.outputTokens(), (int) uso.totalTokens())).build();
         if (propostas.isEmpty()) {
             return new ChatResponse(List.of(), metadados);
         }
         var proposta = propostas.getFirst();
-        if (!ferramenta.equals(proposta.name()) || proposta.callId().isBlank() || proposta.arguments().isBlank()
+        if (!ferramentas.contains(proposta.name()) || proposta.callId().isBlank() || proposta.arguments().isBlank()
                 || proposta.status().filter(status -> !ResponseFunctionToolCall.Status.COMPLETED.equals(status)).isPresent()) {
             throw new RespostaInvalida("Proposta OpenAI inválida ou incompleta.");
         }

@@ -28,6 +28,8 @@
 
 - [ADR 0021 — Planejamento inteligente de financiamento](0021-planejamento-inteligente-de-financiamento.md) — Três incrementos integrados à `main` pelo PR #70, com CI pós-merge e publicação no GHCR concluídas. Ensaios do planejador com modelos reais pendentes.
 
+- [ADR 0022 — Orquestração inteligente de ferramentas do Agente de Financiamento](0022-orquestracao-inteligente-de-ferramentas-do-agente-de-financiamento.md) — Conclusão técnica registrada e incrementos 1 a 3 aprovados em Code Review. Aceite operacional Terra v4 no piloto assistido `--auto` com 36/36 critérios. Luna v4 com cobertura parcial e 13/16 critérios atendidos. Ensaio com Ollama real pendente.
+
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 
 Os ADRs 0004 a 0007 foram formalizados no commit local `eb4153d` da branch `feat/consultas-carteira-rde` e aprovados em revisão. Seus registros preservam o contexto original. [Visões de arquitetura](../arquitetura.md)

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javax.net.ssl.SSLContext;
 
 import com.networknt.schema.SchemaRegistry;
@@ -90,6 +91,20 @@ public final class SessaoAgenteFixture {
     }
 
     public record RejeicaoPremissa(String campo, String categoria) { }
+
+    public static Saida executarAvulso(JornadaSimulacao jornada, String pedido, String ferramenta, URI recurso,
+            String token, SSLContext tls, Predicate<String> confirmar, boolean resumo) {
+        var resultados = new ByteArrayOutputStream();
+        var mensagens = new ByteArrayOutputStream();
+        try (var stdout = new PrintStream(resultados, false, StandardCharsets.UTF_8);
+                var stderr = new PrintStream(mensagens, false, StandardCharsets.UTF_8)) {
+            var turno = jornada.executarTurno(new JornadaSimulacao.Pedido(pedido, null), recurso, token, tls,
+                    confirmar, ferramenta);
+            AgenteFinanciamento.publicarResultado(turno, resumo, stdout, stderr);
+        }
+        return new Saida(resultados.toString(StandardCharsets.UTF_8).lines().toList(),
+                mensagens.toString(StandardCharsets.UTF_8));
+    }
 
     public static Saida executar(String pedidos, URI recurso, String token, SSLContext tls, ChatModel modelo,
             Consumer<String> aposResultado) {

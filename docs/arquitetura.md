@@ -150,6 +150,8 @@ confirmadas e valida a resposta estruturada. As fixtures HTTPS exportam
 o conteúdo estruturado para o relatório de negócio estático.
 [ADR 0021](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Sequência da CLI](agente-financiamento.md#planejamento-de-financiamento)
 
+O incremento 1 do ADR 0023 acrescenta `--resumo` aos modos financeiros avulsos, incluindo `--auto`. A CLI usa em Java a resposta já validada para escrever o resumo em `stderr`. A publicação do JSON em `stdout` e o caminho de autorização e cálculo do Banco DUP são preservados. [ADR 0023](adr/0023-explicabilidade-dos-resultados-financeiros.md) · [Evidências](evidencias/explicabilidade-financeira/README.md)
+
 Regras financeiras e decisões efetivas ficam no código determinístico do Banco.
 A consulta regulatória usa um catálogo revisado localmente e tem ciclo de atualização
 independente. O agente aciona a consulta por MCP stdio em modo explícito, com ambiente
@@ -216,6 +218,11 @@ sequenceDiagram
         Pessoa->>CLI: SIM
         CLI->>Banco: tools/call com a proposta confirmada
         Banco-->>CLI: Resultado da operação calculado em Java
+        CLI->>CLI: Validar resposta contra o contrato e as premissas
+        CLI-->>Pessoa: JSON validado em stdout
+        opt Com --resumo
+            CLI-->>Pessoa: Resumo Java em stderr
+        end
     else Abstenção ou bloqueio
         CLI-->>Pessoa: Orientação local
     end

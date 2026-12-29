@@ -62,7 +62,9 @@ O [PR #14](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/14)
 
 ### Evidência de portfólio — IA assistida no financiamento
 
-O painel do ADR 0022 acompanha a interpretação de pedidos fictícios, a consistência das abstenções, os bloqueios e o custo. O Terra passou nas **36 observações da matriz**. Nos **16 casos diretamente comparáveis**, atendeu a 16 critérios, ante 13 do Luna, com maior custo e latência. As propostas foram canceladas antes da confirmação financeira. O incremento 3, que inclui o piloto Terra optativo, foi aprovado em Code Review. [Resultados e reprodução](docs/evidencias/orquestracao-financeira/terra-operacional-openai.md) · [Guia do piloto](docs/agente-financiamento.md#piloto-assistido-com-terra)
+O modo automático sugere uma simulação ou um planejamento a partir do pedido e apresenta as premissas para confirmação humana. O [PR #72](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/72) integrou a entrega à `main`, com CI pós-merge aprovada e publicação no GHCR concluída.
+
+**Terra v4: 36/36 critérios atendidos na matriz completa.** Nos 16 casos em comum, o Terra apresentou três propostas adicionais com premissas fiéis. O custo estimado foi 10,35 vezes maior e a mediana de jornada, 1,91 vez mais longa. As propostas da avaliação foram canceladas antes da confirmação financeira. A cobertura do Luna ficou em 16 das 36 observações planejadas, e o ensaio com Ollama real segue pendente. [Evolução das avaliações](docs/evidencias/orquestracao-financeira/README.md#evolução-das-avaliações) · [Guia do piloto](docs/agente-financiamento.md#piloto-assistido-com-terra)
 
 [![Painel consolidado do Terra e do Luna com qualidade, consistência, bloqueios, latência e custo.](docs/evidencias/orquestracao-financeira/avaliacao-auto-v4-terra-operacional.png)](docs/evidencias/orquestracao-financeira/avaliacao-auto-v4-terra-operacional.png)
 

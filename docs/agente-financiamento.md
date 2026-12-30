@@ -83,7 +83,7 @@ sequenceDiagram
     CLI->>CLI: Conferir recorte, premissas e consistência
     CLI-->>Usuario: Publicar JSON validado em stdout
     opt Com --resumo
-        CLI-->>Usuario: Exibir resumo Java em stderr
+        CLI-->>Usuario: Exibir resumo Java ou aviso sanitizado em stderr
     end
 ```
 
@@ -97,7 +97,7 @@ A avaliação usa pedidos fictícios e cobre escolha da operação, fidelidade d
 
 ## Resumo de negócio optativo
 
-Use `--resumo` com o bootJAR que inclui o incremento 1 do ADR 0023.
+O incremento 1 do ADR 0023 foi integrado à `main` pelo PR #74. Use `--resumo` com o bootJAR do agente.
 
 ```powershell
 java -jar JAR_DO_AGENTE --resumo

@@ -51,7 +51,11 @@ Integrado à `main` pelo PR #70, o planejamento compara em Java combinações de
 
 O exemplo seleciona três das cinco Duplicatas consultadas. A Carteira da fotografia contém seis. A evidência distingue a Duplicata inelegível por vencimento da elegível que ficou fora da composição. [Cinco cenários e reprodução](docs/evidencias/planejamento-financiamento/README.md) · [Execução da CLI](docs/agente-financiamento.md#planejamento-de-financiamento)
 
-**Leitura do resultado na CLI.** O incremento 1 do ADR 0023, aprovado em Code Review com o P2 encerrado, oferece `--resumo` para simulação, planejamento e seleção automática. O texto explica o desfecho, os valores disponíveis e o alcance da consulta em linguagem de negócio. [Uso na CLI](docs/agente-financiamento.md#resumo-de-negócio-optativo) · [Quatro exemplos fictícios](docs/evidencias/explicabilidade-financeira/README.md)
+**Leitura do resultado na CLI.** O incremento 1 do ADR 0023, integrado à main pelo PR #74, oferece `--resumo` para simulação, planejamento e seleção automática. O texto explica o desfecho, os valores disponíveis e o alcance da consulta em linguagem de negócio. [Uso na CLI](docs/agente-financiamento.md#resumo-de-negócio-optativo) · [Quatro exemplos fictícios](docs/evidencias/explicabilidade-financeira/README.md)
+
+![Meta de R$ 800,00, melhor líquido admissível no recorte de R$ 486,87 e falta de R$ 313,13](docs/evidencias/explicabilidade-financeira/planejamento-insuficiente.png)
+
+O exemplo mostra quanto faltou para a meta na fotografia e nas Duplicatas consultadas. Os outros cenários mostram líquido calculado, antecipação com tarifa desconhecida e consulta bloqueada.
 
 ## Recrutadores e gestores
 
@@ -98,7 +102,7 @@ O monorepo produz o executável do Banco DUP e os executáveis API e Worker da S
 
 **Avaliações de IA.** O PR #64 integrou o ADR 0018 com avaliações determinísticas do agente e do RAG regulatório. A CI usa modelos simulados. Os ensaios reais com OpenAI e MCP HTTPS verificaram simulação confirmada, retomada e equivalência com o pedido completo. Um ensaio focado confirmou a abstenção após ajuste do prompt. OpenAI exige autorização, dados fictícios e limites prévios de chamadas, tokens e custo. O roteiro financeiro com Ollama e o aceite da busca semântica e da síntese regulatória seguem pendentes. [Resultados e política de custo](docs/adr/0018-ai-evals-reproduziveis.md)
 
-**Publicação no GHCR.** A CI pós-merge do ADR 0021 passou e as três imagens da plataforma foram publicadas. [Registro de publicação](docs/continuous-delivery.md#publicação-no-merge-do-adr-0021)
+**Publicação no GHCR.** A CI pós-merge do ADR 0023 passou e as três imagens da plataforma foram publicadas. [Registro de publicação](docs/continuous-delivery.md#publicação-no-merge-do-adr-0023)
 
 **Histórico da recuperação no GHCR.** A publicação das três imagens foi concluída no merge do ADR 0019. Nesta revisão, a API do Banco DUP e o Worker da Signatária voltaram a ser publicados, após a publicação parcial do ADR 0018. A causa das falhas anteriores permanece indeterminada. [Histórico da publicação](docs/continuous-delivery.md#recuperação-da-publicação-no-merge-do-adr-0019)
 

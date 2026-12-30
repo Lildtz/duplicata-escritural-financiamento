@@ -1245,7 +1245,9 @@ O modo optativo `--auto` sugere uma simulação ou um planejamento e mostra as p
 
 ## Explicabilidade dos resultados financeiros
 
-O ADR 0023 foi aprovado em revisão arquitetural. O incremento 1 está tecnicamente concluído, com Code Review aprovado e P2 encerrado. A integração aguarda a CI do PR. A CLI exibe resumo determinístico optativo com `--resumo` na simulação, no planejamento e em `--auto`. O texto usa o mesmo resultado validado que alimenta o JSON. As evidências cobrem líquido calculado, antecipação sem líquido, meta insuficiente com diagnóstico e consulta bloqueada. Os incrementos 2 e 3 dependem de demonstração de benefício adicional para o público de negócio em relação ao resumo Java e de nova revisão. [ADR 0023](adr/0023-explicabilidade-dos-resultados-financeiros.md) · [Capturas e reprodução](evidencias/explicabilidade-financeira/README.md)
+O ADR 0023 foi aprovado em revisão arquitetural. O incremento 1 está tecnicamente concluído, com Code Review aprovado e P2 encerrado. O [PR #74](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/74) integrou o incremento 1 à `main` no merge `20e09bd015222f0cfda0642761266bd2834012ab`. A CI pós-merge aprovou **Build e testes** e o GHCR publicou as três imagens da plataforma. A CLI exibe resumo determinístico optativo com `--resumo` na simulação, no planejamento e em `--auto`. O texto usa o mesmo resultado validado que alimenta o JSON. As evidências cobrem líquido calculado, antecipação sem líquido, meta insuficiente com diagnóstico e consulta bloqueada. Os incrementos 2 e 3 dependem de demonstração de benefício adicional para o público de negócio em relação ao resumo Java e de nova revisão. [ADR 0023](adr/0023-explicabilidade-dos-resultados-financeiros.md) · [Capturas e reprodução](evidencias/explicabilidade-financeira/README.md) · [Publicação](continuous-delivery.md#publicação-no-merge-do-adr-0023)
+
+**Wiki.** Proposta com as quatro capturas preparada para aprovação. [Texto proposto](evidencias/explicabilidade-financeira/proposta-wiki.md)
 
 ## Evoluções previstas
 

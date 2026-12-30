@@ -9,7 +9,7 @@ As capturas do incremento 1 do ADR 0023 mostram o texto publicado pela CLI em `s
 | [Planejamento insuficiente no recorte](planejamento-insuficiente.png) | Para meta de **R$ 800,00**, o melhor líquido admissível no recorte é **R$ 486,87**. Faltam **R$ 313,13**. A composição de diagnóstico usa três das quatro Duplicatas consultadas. | 1080 × 820 |
 | [Consulta bloqueada](consulta-bloqueada.png) | A segunda leitura por IUD retorna recusa simulada e encerra o lote. O texto exibe somente a mensagem sanitizada e o JSON contém `AGENDA_INACESSIVEL`. | 1080 × 340 |
 
-As evidências usam a revisão local do incremento 1 na branch `feat/adr-0023-explicabilidade`, sobre `origin/main` em `cd0ad587e660c211e5dcdd807790ad1e8dd15204`. As fotografias têm datas comerciais fictícias de 10/01/2026 e 10/06/2026. O painel, a fixture de Opt-out efetivo e os cenários completos de planejamento continuam documentados no ADR 0021. [Evidências de planejamento](../planejamento-financiamento/README.md)
+As capturas foram produzidas durante a verificação local do incremento 1. O P2 preservou o texto de origem byte a byte. As quatro imagens foram integradas pelo PR #74 no merge `20e09bd015222f0cfda0642761266bd2834012ab`. As fotografias têm datas comerciais fictícias de 10/01/2026 e 10/06/2026. O painel, a fixture de Opt-out efetivo e os cenários completos de planejamento continuam documentados no ADR 0021. [Evidências de planejamento](../planejamento-financiamento/README.md) · [Proposta da Wiki](proposta-wiki.md)
 
 ## Reprodução
 

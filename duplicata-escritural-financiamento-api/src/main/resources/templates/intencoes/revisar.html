@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{intencoes/layout :: cabecalho('Revisar composição')}"></head>
+<body>
+<header th:replace="~{intencoes/layout :: topo(true)}"></header>
+<main th:with="plano=${revisao.conteudo}, premissas=${plano.premissas}, totais=${plano.totais}">
+    <nav th:replace="~{intencoes/layout :: etapas('revisar')}"></nav>
+    <h1>Revisar composição</h1>
+    <p class="introducao">Confira os valores estimados e as Duplicatas selecionadas antes de registrar a intenção.</p>
+    <section class="resumo" aria-label="Resumo financeiro">
+        <div class="liquido">
+            <span>Líquido estimado</span>
+            <strong id="liquido" th:text="${formato.brl(totais.liquidoEstimado)}"></strong>
+            <p>Meta de <span th:text="${formato.brl(premissas.meta)}"></span> atendida no recorte consultado.</p>
+        </div>
+        <dl class="custos">
+            <div><dt>Saldo remanescente</dt><dd th:text="${formato.brl(totais.saldoRemanescente)}"></dd></div>
+            <div><dt>Desconto</dt><dd th:text="${formato.brl(totais.desconto)}"></dd></div>
+            <div><dt>IOF</dt><dd th:text="${formato.brl(totais.iof)}"></dd></div>
+            <div><dt>Tarifa</dt><dd th:text="${formato.brl(totais.tarifa)}"></dd></div>
+        </dl>
+    </section>
+    <section class="painel composicao">
+        <h2>Duplicatas selecionadas</h2>
+        <p class="contexto">
+            <strong th:text="${plano.composicao.size() + ' selecionadas de ' + plano.iudsSolicitados.size() + ' informadas'}"></strong>
+            <span th:text="${' · Agenda ' + agenda}"></span>
+            <span th:text="${' · Fotografia de ' + formato.hora(plano.fotografia.referenciaEm)}"></span>
+        </p>
+        <div class="tabela" tabindex="0" role="region" aria-label="Duplicatas selecionadas">
+            <table>
+                <thead><tr><th scope="col">IUD</th><th scope="col">Vencimento</th><th scope="col">Prazo</th><th scope="col">Saldo remanescente</th></tr></thead>
+                <tbody>
+                <tr th:each="duplicata : ${plano.composicao}">
+                    <td class="identificador" th:text="${duplicata.iud}"></td>
+                    <td th:text="${#temporals.format(duplicata.vencimento, 'dd/MM/yyyy')}"></td>
+                    <td th:text="${duplicata.prazoDias + ' dias'}"></td>
+                    <td th:text="${formato.brl(duplicata.saldoRemanescente)}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <details>
+            <summary>Ver condições do planejamento</summary>
+            <dl class="condicoes">
+                <div><dt>Taxa mensal</dt><dd th:text="${formato.taxaMensal(premissas.taxaMensal)}"></dd></div>
+                <div><dt>Regime de IOF</dt><dd th:text="${premissas.regimeIof.name() == 'REGIME_GERAL_PJ' ? 'Regime geral PJ' : 'Simples Nacional comprovado'}"></dd></div>
+                <div><dt>Teto por Sacado</dt><dd th:text="${premissas.tetoConcentracao != null ? formato.percentual(premissas.tetoConcentracao) : 'Sem teto informado'}"></dd></div>
+                <div><dt>Vencimento máximo</dt><dd th:text="${premissas.prazoMaximoDias != null ? premissas.prazoMaximoDias + ' dias' : 'Sem prazo informado'}"></dd></div>
+            </dl>
+        </details>
+    </section>
+    <div class="aviso">
+        <strong>Validade da revisão&nbsp;<span th:text="${formato.hora(revisao.expiraEm)}"></span> (Brasília)</strong>
+        <p>Referência da revisão <code id="referencia-revisao" th:text="${revisao.id}"></code>. Guarde-a para recuperar o protocolo.</p>
+        <p>O registro de interesse não representa contratação, aprovação de crédito, reserva de Duplicatas ou liberação de recursos.</p>
+    </div>
+    <div class="acoes">
+        <form id="confirmar" method="post" action="/intencoes/confirmar">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <input type="hidden" name="agenda" th:value="${agenda}">
+            <input type="hidden" name="revisao" th:value="${revisao.id}">
+            <button type="submit">Registrar interesse no financiamento <span aria-hidden="true">→</span></button>
+        </form>
+        <form method="post" action="/intencoes/cancelar">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <input type="hidden" name="agenda" th:value="${agenda}">
+            <input type="hidden" name="revisao" th:value="${revisao.id}">
+            <button type="submit" class="secundario">Cancelar revisão</button>
+        </form>
+    </div>
+</main>
+</body>
+</html>

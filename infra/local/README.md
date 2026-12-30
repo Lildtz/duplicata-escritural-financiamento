@@ -245,6 +245,49 @@ A suíte também é executada por `.\gradlew.bat clean build`.
 Veja [pré-condições, sequência e limitações](../../docs/autorizacao-consulta.md#entrega-34--validação-vertical).
 A aprovação técnica final da 3.4 foi registrada em 13/11/2026; o versionamento autorizado está em `27e950e`.
 
+## Registro de intenção de financiamento
+
+O incremento 2 do ADR 0024 foi aprovado em Code Review. Para o piloto com dados fictícios, inicie a API do Banco DUP no perfil `local`, com as duas opções de ativação abaixo. A interface usa acesso direto em `https://127.0.0.1:8080/intencoes`, com certificado cujo SAN inclui `127.0.0.1` e que o navegador reconhece como confiável.
+
+Use um PostgreSQL próprio do Banco DUP e uma role independente para a migration V1. Mantenha o token RDE do Financiador externo à interface. A conta de operador tem login e sujeito estável provisionados no Banco DUP e um hash BCrypt com custo de 10 a 14. Guarde o hash e as credenciais em configuração externa privada. O sujeito do vínculo corresponde ao da conta, enquanto os CNPJs completos e o recibo referenciam a Agenda autorizada no ambiente local.
+
+```yaml
+server:
+  address: 127.0.0.1
+  port: 8080
+  ssl:
+    enabled: true
+    key-store: ${DUP_WEB_TLS_KEY_STORE}
+    key-store-password: ${DUP_WEB_TLS_KEY_STORE_PASSWORD}
+    key-store-type: PKCS12
+spring:
+  datasource:
+    url: ${DUP_DB_URL}
+    username: ${DUP_DB_USUARIO}
+    password: ${DUP_DB_SENHA}
+financiamento:
+  signataria:
+    url-base: ${SIGNATARIA_URL_BASE}
+    token: ${SIGNATARIA_TOKEN}
+    cnpj-financiador: "${DUP_RDE_CNPJ_FINANCIADOR}"
+  intencao:
+    habilitada: true
+    interface-habilitada: true
+    contas:
+      - usuario: "${DUP_OPERADOR_LOGIN}"
+        sujeito: "${DUP_OPERADOR_SUJEITO}"
+        senha-hash: "${DUP_OPERADOR_HASH}"
+    vinculos:
+      - emissor: "urn:banco-dup:operadores-locais"
+        sujeito: "${DUP_OPERADOR_SUJEITO}"
+        referencia-agenda: Carteira-piloto
+        cnpj-financiador: "${DUP_RDE_CNPJ_FINANCIADOR}"
+        cnpj-sacador: "${DUP_CNPJ_SACADOR}"
+        id-processamento: "${DUP_RECIBO_AGENDA}"
+```
+
+Entre, informe os IUDs e as premissas e selecione **Preparar composição**. Após conferir o resultado, use **Registrar interesse no financiamento** ou **Cancelar revisão**. A sessão expira após 15 minutos de inatividade. A revisão tem vigência própria de 15 minutos. Para desativar somente a interface, defina `financiamento.intencao.interface-habilitada=false`. Para voltar a iniciar sem o datasource e o Flyway do registro, desative também `financiamento.intencao.habilitada`. [ADR 0024](../../docs/adr/0024-registro-de-intencao-de-financiamento.md) · [Fixture e capturas](../../docs/evidencias/registro-intencao-financiamento/README.md)
+
 ## OpenAPI e Swagger UI (Entrega 4.1)
 
 Com PostgreSQL ativo e o arquivo ignorado de identidades locais provisionado conforme

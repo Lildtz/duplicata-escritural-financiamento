@@ -80,6 +80,37 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
 [Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
+### Registro de intenção de financiamento
+
+O incremento 2 do ADR 0024, aprovado em Code Review, adiciona a interface optativa ao mesmo executável do Banco DUP. A sessão do operador pertence à cadeia web local e as operações financeiras usam o serviço transacional do incremento 1. O PostgreSQL do Banco DUP possui role e migrations próprias. A Signatária conserva a autoridade sobre o Opt-in e a fotografia.
+
+```mermaid
+sequenceDiagram
+    actor Operador
+    participant Banco as Banco DUP · Spring MVC e Security
+    participant RDE as Signatária · RDE
+    participant Base as PostgreSQL próprio do Banco DUP
+    Operador->>Banco: Preparar composição via HTTPS e CSRF
+    Banco->>RDE: Ler fotografia autorizada
+    Banco->>Base: Persistir revisão imutável
+    Banco-->>Operador: Exibir composição simulada
+    Operador->>Banco: Registrar interesse no financiamento da revisão exibida
+    Banco->>Base: Verificar autor, vínculo e estado
+    alt Revisão pendente
+        Banco->>RDE: Revalidar autorização e composição
+        alt Opt-out efetivo ou nova leitura recusada
+            Banco-->>Operador: Agenda indisponível
+        else Composição revalidada
+            Banco->>Base: Bloquear revisão, registrar e confirmar transação local
+            Banco-->>Operador: Protocolo
+        end
+    else Revisão já registrada
+        Banco-->>Operador: Mesmo protocolo e instante
+    end
+```
+
+A autenticação humana e a autorização do vínculo são independentes da credencial técnica RDE. As leituras externas da confirmação ocorrem antes da transação de escrita. [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md) · [Ativação local](../infra/local/README.md#registro-de-intenção-de-financiamento)
+
 ## Containers alvo
 
 Nível C4 Containers · **To-Be** · Horizonte de médio prazo. **E** marca

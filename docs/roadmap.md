@@ -1255,6 +1255,12 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Domínio de financiamento
 
+#### Registro de intenção de financiamento
+
+Os incrementos 1 e 2 do ADR 0024 foram aprovados em revisão arquitetural e em Code Review, com os respectivos P2 encerrados. A interface web local permite preparar e revisar uma composição, registrar interesse no financiamento e recuperar o protocolo após novo login. O Banco DUP verifica novamente a autorização da Agenda antes de registrar o protocolo em sua própria base. A recuperação é uma leitura autorizada no Banco DUP. OIDC e exposição via MCP dependem de revisão própria. [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md) · [Capturas e reprodução](evidencias/registro-intencao-financiamento/README.md)
+
+#### Demais evoluções previstas
+
 - Integração da análise de exposição contratada com dados de operações reais
   do Banco DUP e evidência de cobertura do universo analisado.
 - Ingestão de agendas por arquivos e enumeração online da Carteira condicionadas a contratos que comprovem cobertura.

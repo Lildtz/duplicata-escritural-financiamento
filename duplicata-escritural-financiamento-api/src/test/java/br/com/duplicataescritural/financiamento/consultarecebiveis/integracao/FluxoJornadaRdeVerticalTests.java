@@ -69,11 +69,11 @@ class FluxoJornadaRdeVerticalTests {
     @Container
     final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18-alpine");
     private static final UUID FINANCIADOR_RDE = UUID.randomUUID();
-    private static final String CNPJ_FINANCIADOR = OUTRO_CNPJ;
-    private static final String CODIGO_AUTORIZACAO = "JORNADA-RDE";
+    static final String CNPJ_FINANCIADOR = OUTRO_CNPJ;
+    static final String CODIGO_AUTORIZACAO = "JORNADA-RDE";
     private static final String IUD_AUSENTE = "00000000000000000000";
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
-    private static final Limites LIMITES = new Limites(Duration.ofSeconds(20), Duration.ofMillis(100), 60, 1);
+    static final Limites LIMITES = new Limites(Duration.ofSeconds(20), Duration.ofMillis(100), 60, 1);
     private static final String SIMULAR = "simular_desconto_duplicatas";
     private static final String PLANEJAR = "planejar_financiamento";
 
@@ -367,7 +367,7 @@ class FluxoJornadaRdeVerticalTests {
         });
     }
 
-    private static Recibo agendaConcluida(ServicoJornadaRde jornada, SolicitacaoAgenda solicitacao) {
+    static Recibo agendaConcluida(ServicoJornadaRde jornada, SolicitacaoAgenda solicitacao) {
         var recibo = jornada.solicitarAgenda(solicitacao);
         var acompanhamento = jornada.acompanharAgenda(recibo, LIMITES);
         assertThat(acompanhamento.estado()).isEqualTo(EstadoAcompanhamento.TERMINAL);
@@ -381,7 +381,7 @@ class FluxoJornadaRdeVerticalTests {
                         falha -> assertThat(falha.motivo()).isEqualTo(FalhaRegistradora.Motivo.RECURSO_NAO_ENCONTRADO));
     }
 
-    private static void aceitarComoSacador(SignatariaReal signataria, String idOptIn) throws Exception {
+    static void aceitarComoSacador(SignatariaReal signataria, String idOptIn) throws Exception {
         var resposta = signataria.enviar(TOKEN_SACADOR, "PATCH", "/sacador/v1/sacador/opt-in/" + idOptIn + "/aceite",
                 Map.of("data", Map.of("aceiteRecusaOptin", "ACEITAR")), null);
         assertThat(resposta.statusCode()).isEqualTo(202);
@@ -395,7 +395,7 @@ class FluxoJornadaRdeVerticalTests {
         });
     }
 
-    private static Escriturada escriturar(SignatariaReal signataria, String numero, String cnpjSacado, BigDecimal valor,
+    static Escriturada escriturar(SignatariaReal signataria, String numero, String cnpjSacado, BigDecimal valor,
             LocalDate vencimento) throws Exception {
         var entrada = signataria.json.readTree("""
                 {"sacado":{"cnpj":"%s","nome":"Sacado fictício",
@@ -418,7 +418,7 @@ class FluxoJornadaRdeVerticalTests {
                 Instant.parse(escriturada.path("escrituradaEm").asString()), valor);
     }
 
-    private static List<Map<String, Object>> identidadesRde() throws Exception {
+    static List<Map<String, Object>> identidadesRde() throws Exception {
         return List.of(Map.of("sha256", digest(TOKEN_SACADOR), "sacador-id", SACADOR),
                 Map.of("sha256", digest(TOKEN_FINANCIADOR), "financiador-id", FINANCIADOR_RDE,
                         "financiador-cnpj", CNPJ_FINANCIADOR),
@@ -426,7 +426,7 @@ class FluxoJornadaRdeVerticalTests {
                         "financiador-cnpj", CNPJ_SEM_TITULOS));
     }
 
-    private static Map<String, Object> configuracaoRde(LocalDate hoje, LocalDate autorizacao,
+    static Map<String, Object> configuracaoRde(LocalDate hoje, LocalDate autorizacao,
             List<Escriturada> duplicatas) {
         return Map.of(
                 "signataria.opt-in.anuencias", List.of(Map.of(
@@ -461,7 +461,7 @@ class FluxoJornadaRdeVerticalTests {
                                 Map.of("moeda", "BRL", "base", "PRINCIPAL_REMANESCENTE", "quantia", BigDecimal.ZERO)))));
     }
 
-    private static ConfigurableApplicationContext banco(String url, String token, ClientHttpRequestInterceptor... interceptores) {
+    static ConfigurableApplicationContext banco(String url, String token, ClientHttpRequestInterceptor... interceptores) {
         return new SpringApplicationBuilder(FinanciamentoApplication.class).web(WebApplicationType.NONE).profiles("local")
                 .initializers((GenericApplicationContext ctx) -> {
                     ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("vertical-rde",
@@ -618,5 +618,5 @@ class FluxoJornadaRdeVerticalTests {
         }
     }
 
-    private record Escriturada(UUID id, Instant emitidaEm, BigDecimal valor) { }
+    record Escriturada(UUID id, Instant emitidaEm, BigDecimal valor) { }
 }

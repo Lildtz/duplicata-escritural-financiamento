@@ -1,6 +1,16 @@
 spring:
   application:
     name: duplicata-escritural-financiamento-api
+  datasource:
+    hikari:
+      data-source-properties:
+        "[logServerErrorDetail]": false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration/bancodup
 
 server:
   port: 8080
@@ -37,5 +47,8 @@ logging:
       exclude: stack_trace
 
 financiamento:
+  intencao:
+    habilitada: false
+    interface-habilitada: false
   mcp:
     habilitado: false

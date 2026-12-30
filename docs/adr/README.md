@@ -32,6 +32,8 @@
 
 - [ADR 0023 — Explicabilidade dos resultados financeiros](0023-explicabilidade-dos-resultados-financeiros.md) — Aprovado em revisão arquitetural. Incremento 1 integrado pelo PR #74, com CI pós-merge aprovada e as três imagens publicadas no GHCR. Incrementos 2 e 3 condicionados à demonstração de benefício adicional para o público de negócio.
 
+- [ADR 0024 — Registro de intenção de financiamento](0024-registro-de-intencao-de-financiamento.md) — Incrementos 1 e 2 aprovados em revisão arquitetural e em Code Review, com os respectivos P2 encerrados. MCP condicionado.
+
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 
 Os ADRs 0004 a 0007 foram formalizados no commit local `eb4153d` da branch `feat/consultas-carteira-rde` e aprovados em revisão. Seus registros preservam o contexto original. [Visões de arquitetura](../arquitetura.md)

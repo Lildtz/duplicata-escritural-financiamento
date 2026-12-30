@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="cabecalho(titulo)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${titulo + ' · Banco DUP'}">Banco DUP</title>
+    <link rel="stylesheet" href="/intencoes/estilo.css">
+</head>
+<body>
+<header class="topo" th:fragment="topo(autenticado)">
+    <div class="topo-interno">
+        <a class="marca" href="/intencoes" aria-label="Banco DUP, registro de intenção">
+            <span class="monograma" aria-hidden="true">D</span><span>Banco DUP</span>
+        </a>
+        <form th:if="${autenticado}" method="post" action="/intencoes/sair">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <button type="submit" class="sair">Sair</button>
+        </form>
+    </div>
+</header>
+<nav class="etapas" th:fragment="etapas(atual)" aria-label="Etapas do registro">
+    <ol>
+        <li th:attr="aria-current=${atual == 'preparar' ? 'step' : null}">Preparar</li>
+        <li th:attr="aria-current=${atual == 'revisar' ? 'step' : null}">Revisar</li>
+        <li th:attr="aria-current=${atual == 'resultado' ? 'step' : null}">Resultado</li>
+    </ol>
+</nav>
+</body>
+</html>

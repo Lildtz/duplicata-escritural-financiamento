@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{intencoes/layout :: cabecalho('Preparar composição')}"></head>
+<body>
+<header th:replace="~{intencoes/layout :: topo(true)}"></header>
+<main>
+    <nav th:replace="~{intencoes/layout :: etapas('preparar')}"></nav>
+    <h1>Preparar composição</h1>
+    <p class="introducao">Informe as Duplicatas que deseja avaliar e as condições da simulação.</p>
+    <p th:if="${erro}" class="aviso erro" role="alert" th:text="${erro}"></p>
+    <p th:if="${agendas.isEmpty()}" class="aviso" role="status">Nenhuma Agenda está disponível para sua conta.</p>
+    <form th:unless="${agendas.isEmpty()}" method="post" action="/intencoes/preparar" class="pilha">
+        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+        <div class="grade">
+            <fieldset class="painel">
+                <legend>Agenda e Duplicatas</legend>
+                <label>Agenda autorizada
+                    <select name="agenda" required>
+                        <option value="">Selecione uma Agenda</option>
+                        <option th:each="agenda : ${agendas}" th:value="${agenda}" th:text="${agenda}"
+                                th:selected="${preenchido != null and preenchido['agenda'] == agenda}"></option>
+                    </select>
+                </label>
+                <label>Identificadores das Duplicatas (IUDs)
+                    <textarea name="iuds" rows="5" spellcheck="false" required aria-describedby="ajuda-iud"
+                              th:text="${preenchido != null ? preenchido['iuds'] : ''}"></textarea>
+                </label>
+                <small id="ajuda-iud">Informe de 1 a 10 IUDs de 20 dígitos, um por linha.</small>
+            </fieldset>
+            <fieldset class="painel">
+                <legend>Condições da simulação</legend>
+                <div class="campos">
+                    <label>Meta de líquido (R$)
+                        <input name="meta" required inputmode="decimal" placeholder="0,00"
+                               th:value="${preenchido != null ? preenchido['meta'] : ''}">
+                    </label>
+                    <label>Taxa mensal (%)
+                        <input name="taxa" required inputmode="decimal" placeholder="0,00"
+                               th:value="${preenchido != null ? preenchido['taxa'] : ''}">
+                    </label>
+                    <label>Regime de IOF
+                        <select name="regime" required>
+                            <option value="">Selecione um regime</option>
+                            <option value="REGIME_GERAL_PJ"
+                                    th:selected="${preenchido != null and preenchido['regime'] == 'REGIME_GERAL_PJ'}">Regime geral PJ</option>
+                            <option value="SIMPLES_NACIONAL_COMPROVADO"
+                                    th:selected="${preenchido != null and preenchido['regime'] == 'SIMPLES_NACIONAL_COMPROVADO'}">Simples Nacional comprovado</option>
+                        </select>
+                    </label>
+                    <label>Tarifa da operação (R$)
+                        <input name="tarifa" required inputmode="decimal" placeholder="0,00"
+                               th:value="${preenchido != null ? preenchido['tarifa'] : ''}">
+                    </label>
+                    <label>Concentração por Sacado (%) <small>Opcional</small>
+                        <input name="concentracao" inputmode="decimal"
+                               th:value="${preenchido != null ? preenchido['concentracao'] : ''}">
+                    </label>
+                    <label>Vencimento máximo (dias) <small>Opcional</small>
+                        <input name="prazo" inputmode="numeric"
+                               th:value="${preenchido != null ? preenchido['prazo'] : ''}">
+                    </label>
+                </div>
+            </fieldset>
+        </div>
+        <div class="acoes"><button type="submit">Preparar composição <span aria-hidden="true">→</span></button>
+            <a class="botao secundario" href="/intencoes/recuperar">Recuperar protocolo</a>
+        </div>
+    </form>
+</main>
+</body>
+</html>

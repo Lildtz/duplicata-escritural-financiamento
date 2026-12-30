@@ -39,6 +39,11 @@ public class ServicoRegistroIntencao {
         this.vinculos = List.copyOf(vinculos);
     }
 
+    public List<String> agendasDoOperador(Operador operador) {
+        return vinculos.stream().filter(vinculo -> vinculo.operador().equals(operador))
+                .map(VinculoIntencao::referenciaAgenda).sorted().toList();
+    }
+
     public RevisaoPreparada preparar(Operador operador, String referenciaAgenda, List<String> iuds, Pedido pedido) {
         var vinculo = autorizar(operador, referenciaAgenda);
         var conteudo = planejar(vinculo, iuds, pedido);

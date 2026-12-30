@@ -55,6 +55,10 @@ O exemplo seleciona três das cinco Duplicatas consultadas. A Carteira da fotogr
 
 ![Meta de R$ 800,00, melhor líquido admissível no recorte de R$ 486,87 e falta de R$ 313,13](docs/evidencias/explicabilidade-financeira/planejamento-insuficiente.png)
 
+**Registro de intenção de financiamento.** O incremento 2 do ADR 0024 oferece uma interface web local e optativa para preparar e revisar a composição e registrar o interesse de análise posterior. A confirmação explícita gera um protocolo no Banco DUP e pode ser repetida para recuperar o mesmo registro. O registro de interesse não representa contratação, aprovação de crédito, reserva de Duplicatas ou liberação de recursos. O incremento foi aprovado em Code Review. [ADR 0024](docs/adr/0024-registro-de-intencao-de-financiamento.md) · [Interface real e roteiro de reprodução](docs/evidencias/registro-intencao-financiamento/README.md)
+
+![Revisão de duas Duplicatas fictícias com líquido estimado de R$ 19.745,08 e a ação Registrar interesse no financiamento](docs/evidencias/registro-intencao-financiamento/revisao.png)
+
 O exemplo mostra quanto faltou para a meta na fotografia e nas Duplicatas consultadas. Os outros cenários mostram líquido calculado, antecipação com tarifa desconhecida e consulta bloqueada.
 
 ## Recrutadores e gestores

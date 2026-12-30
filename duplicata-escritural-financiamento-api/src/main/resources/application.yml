@@ -49,5 +49,6 @@ logging:
 financiamento:
   intencao:
     habilitada: false
+    interface-habilitada: false
   mcp:
     habilitado: false

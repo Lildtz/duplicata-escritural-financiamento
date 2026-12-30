@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.security.interfaces.RSAPrivateKey;
 import java.time.Instant;
 import java.util.Base64;
@@ -33,6 +34,7 @@ public final class IdentidadeMcpFixture {
     public final int porta;
     public final String origem;
     public final String recurso;
+    public final String impressaoChaveTls;
     private final RSAPrivateKey chave;
     private final Map<String, Object> propriedades;
 
@@ -49,6 +51,8 @@ public final class IdentidadeMcpFixture {
         var senha = SENHA_FIXTURE.toCharArray();
         var deposito = KeyStore.getInstance(chaves.toFile(), senha);
         var certificado = deposito.getCertificate("fixture");
+        impressaoChaveTls = Base64.getEncoder().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(certificado.getPublicKey().getEncoded()));
         chave = (RSAPrivateKey) deposito.getKey("fixture", senha);
         var publica = Files.writeString(diretorio.resolve("emissor.pem"), "-----BEGIN PUBLIC KEY-----\n"
                 + Base64.getMimeEncoder().encodeToString(certificado.getPublicKey().getEncoded())

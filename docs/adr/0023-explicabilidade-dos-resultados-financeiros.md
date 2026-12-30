@@ -1,6 +1,6 @@
 # ADR 0023 — Explicabilidade dos resultados financeiros
 
-**Status** — Aprovado em revisão arquitetural em 29/12/2026. Incremento 1 tecnicamente concluído, com Code Review aprovado e P2 encerrado. A integração aguarda a CI do PR. Os incrementos 2 e 3 permanecem condicionados à demonstração de benefício adicional para o público de negócio e a nova revisão.
+**Status** — Aprovado em revisão arquitetural em 29/12/2026. Incremento 1 tecnicamente concluído, com Code Review aprovado e P2 encerrado. O incremento 1 foi integrado pelo PR #74, com CI pós-merge aprovada e três imagens publicadas no GHCR. Os incrementos 2 e 3 permanecem condicionados à demonstração de benefício adicional para o público de negócio e a nova revisão.
 
 **Base** — `origin/main` em `cd0ad587e660c211e5dcdd807790ad1e8dd15204`.
 
@@ -76,10 +76,14 @@ A publicação do JSON precede a formatação do resumo. Se a formatação falha
 
 No bootJAR, o planejamento com a fixture HTTPS retornou código 0 e JSON idêntico com e sem `--resumo`. Entradas rejeitadas retornaram código 1 nos três modos, com os mesmos canais de saída em cada par. A CLI também rejeitou com código 1 a combinação com `--sessao`, com `--regulacao`, com ambos os modos `--auto` e `--planejar`, com opção desconhecida e a repetição de `--resumo`.
 
+## Integração e publicação
+
+O [PR #74](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/74) integrou o incremento 1 à `main` no merge `20e09bd015222f0cfda0642761266bd2834012ab`. O check **Build e testes** da CI pós-merge foi aprovado. O GHCR publicou as imagens Banco DUP API, Signatária API e Signatária Worker dessa revisão. O deployment remoto permanece postergado. [Registro de publicação](../continuous-delivery.md#publicação-no-merge-do-adr-0023)
+
 ## Impactos documentais e aprovação
 
 - O índice registra a aprovação, e o roadmap registra o incremento aprovado em Code Review com o P2 encerrado. O guia do agente documenta o uso e os diagramas da CLI mostram a saída optativa depois da validação.
 - O README aponta para o guia e para as capturas. A reprodução reutiliza a política de avaliações do ADR 0018 e a validação do ADR 0020. Os ADRs 0021 e 0022 preservam o histórico de suas entregas.
-- Após integração, preparar referências para **Capacidades e contratos**, **Arquitetura** e **Estado e roadmap** na Wiki. A publicação segue autorização própria.
+- A proposta da Wiki inclui as quatro capturas em **Capacidades e contratos** e referências em **Arquitetura** e **Estado e roadmap**. A publicação depende de aprovação e autorização próprias. [Proposta da Wiki](../evidencias/explicabilidade-financeira/proposta-wiki.md)
 
 A aprovação cobre a apresentação determinística nos três modos e seus critérios de aceite. Os incrementos 2 e 3 exigem evidência de que a composição assistida melhora a compreensão em relação ao resumo Java. A revisão deve considerar as respostas e o tempo de leitura nos mesmos cenários fictícios. A fronteira cabe na CLI e no fluxo síncrono existente.

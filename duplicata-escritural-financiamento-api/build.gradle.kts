@@ -27,7 +27,11 @@ dependencies {
     implementation("org.springframework.ai:mcp-spring-webmvc:2.0.4")
     implementation("io.modelcontextprotocol.sdk:mcp-json-jackson3:2.1.1")
     implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
+    runtimeOnly("org.postgresql:postgresql")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(project(":duplicata-escritural-agente-financiamento"))

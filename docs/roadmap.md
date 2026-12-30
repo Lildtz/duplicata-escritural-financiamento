@@ -1255,6 +1255,12 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Domínio de financiamento
 
+#### Registro de intenção de financiamento
+
+O incremento 1 do ADR 0024 foi aprovado em revisão arquitetural e em Code Review. O P2 foi encerrado com três testes focados, que verificaram a ativação do Flyway somente no perfil local e com a capacidade habilitada. O Banco DUP registra uma manifestação interna associada a planejamento autorizado, com persistência optativa, idempotência por revisão e protocolo histórico. Contratação e desembolso exigem casos de uso próprios. O incremento 2 depende de revisão do canal de confirmação humana, incluindo a adequação de OIDC à infraestrutura existente. As evidências visuais de sucesso, duplicidade e bloqueio permanecem planejadas. A avaliação de exposição via MCP é condicionada. [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md) · [Plano de evidências](adr/0024-registro-de-intencao-de-financiamento.md#evidências-de-negócio-reproduzíveis)
+
+#### Demais evoluções previstas
+
 - Integração da análise de exposição contratada com dados de operações reais
   do Banco DUP e evidência de cobertura do universo analisado.
 - Ingestão de agendas por arquivos e enumeração online da Carteira condicionadas a contratos que comprovem cobertura.

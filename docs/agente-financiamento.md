@@ -55,7 +55,7 @@ O texto passa pelo provedor escolhido e propõe uma única chamada. A abstençã
 
 O fluxo mantém os tempos e os guardrails da simulação. Texto com envio externo exige `ENVIAR` e orçamento de inferência conforme o ADR 0020. As evidências usam modelos simulados. Os ensaios de planejamento com modelos reais seguem pendentes. [Contrato e estados](adr/0021-planejamento-inteligente-de-financiamento.md#evolução-do-mcp-e-da-cli) · [Relatório e reprodução](evidencias/planejamento-financiamento/README.md)
 
-O comando `SIM` da CLI autoriza a consulta de planejamento ou simulação. Para manifestar interesse e receber um protocolo, use a interface optativa **Registro de intenção**, com a própria conta de operador. Confira a composição exibida e pressione **Registrar interesse no financiamento**. [Ativação local](../infra/local/README.md#registro-de-intenção-de-financiamento) · [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md)
+O comando `SIM` da CLI autoriza a consulta de planejamento ou simulação. Para manifestar interesse e receber um protocolo, use a interface optativa **Registro de intenção**, com a própria conta de operador. Confira a composição exibida, guarde a referência da revisão e pressione **Registrar interesse no financiamento**. Após novo login, informe a Agenda e essa referência em **Recuperar protocolo**. [Ativação local](../infra/local/README.md#registro-de-intenção-de-financiamento) · [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md)
 
 ```mermaid
 sequenceDiagram

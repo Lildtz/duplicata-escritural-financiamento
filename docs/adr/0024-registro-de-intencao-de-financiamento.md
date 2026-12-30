@@ -1,6 +1,6 @@
 # ADR 0024 — Registro de intenção de financiamento
 
-**Status** — Incremento 1 aprovado em revisão arquitetural em 30/12/2026 e em Code Review, com P2 encerrado. Incremento 2 aprovado em revisão arquitetural e em Code Review, com P2 encerrado. Incremento 3 condicionado.
+**Status** — Incrementos 1 e 2 aprovados em revisão arquitetural e em Code Review, com os respectivos P2 encerrados. Integrados à `main` pelo PR #76, com CI pós-merge aprovada e publicação das três imagens no GHCR concluída. Incremento 3 condicionado.
 
 **Base da implementação** — `origin/main` em `fb35fd25609c3be1c20be62f72ec0a25333b0fcd`.
 
@@ -139,10 +139,18 @@ A fixture vertical prepara a Agenda com a Signatária real e registra o Opt-out 
 
 O [guia de reprodução](../evidencias/registro-intencao-financiamento/README.md) associa as capturas à base Git, ao comando, às versões e às asserções da fixture. O incremento usa os sinais operacionais existentes de HTTP e RDE.
 
+## Integração e publicação
+
+O [PR #76](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/76) integrou os incrementos 1 e 2 à `main` por merge commit em `7907d58ad66ca243b77c9924a60e5af16df80abe`, preservando os dois commits incrementais. A confirmação do mantenedor para esse SHA é a fonte do aceite da CI pós-merge e da publicação no GHCR.
+
+- **CI pós-merge.** O check **Build e testes** foi aprovado para essa revisão. [CI #157](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52824574107)
+- **GHCR.** A publicação concluiu os jobs da API do Banco DUP e do par API e Worker da Signatária para a mesma revisão. [Publicar imagens #81](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52825654965) · [Continuous Delivery](../continuous-delivery.md#publicação-no-merge-do-adr-0024)
+- **Deployment remoto.** Permanece postergado. [Planejamento](../continuous-delivery.md#453--deployment-remoto-postergado)
+
 ## Impactos documentais e aprovação
 
 - O índice e o roadmap registram o estado dos incrementos. Os diagramas incluem a interface web e a base própria do Banco DUP na configuração optativa. [Índice de ADRs](README.md) · [Roadmap](../roadmap.md) · [Arquitetura](../arquitetura.md)
 - Atualizar o guia local com ativação optativa, provisionamento de identidade, banco e reprodução. Ajustar o guia do agente para diferenciar a confirmação de leitura do registro e o README para apontar às evidências após aceite. Documentar o contrato local e, em caso de alteração de métricas, suas consultas e evidências. [Ambiente local](../../infra/local/README.md) · [Guia do agente](../agente-financiamento.md) · [README do projeto](../../README.md)
-- Preparar para a Wiki **Capacidades e contratos**, **Arquitetura** e **Estado e roadmap**, com links e capturas da revisão integrada. A preparação fica pendente do aceite do fluxo. A publicação tem autorização própria.
+- A atualização da Wiki está preparada para **Capacidades e contratos**, **Arquitetura** e **Estado e roadmap**. A proposta inclui as seis capturas da revisão integrada e o guia de reprodução. A publicação aguarda autorização própria. [Proposta da Wiki](../evidencias/registro-intencao-financiamento/proposta-wiki.md)
 
 A aprovação dos incrementos 1 e 2 mantém a vigência de 15 minutos para revisão e a janela residual entre a última leitura RDE e o commit local. A exposição MCP e a retenção fora do piloto ficam para decisões próprias.

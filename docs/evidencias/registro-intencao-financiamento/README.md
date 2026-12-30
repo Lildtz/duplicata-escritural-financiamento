@@ -11,6 +11,10 @@ As imagens mostram a interface HTTPS do Banco DUP em uma execução do increment
 | [Recuperação após novo login](recuperacao.png) | O navegador encerra a sessão, autentica novamente o mesmo operador e consulta pela Agenda e pela referência exibida antes da confirmação. A resposta contém o protocolo e o horário da execução, sem novas leituras RDE ou novos registros. |
 | [Bloqueio após Opt-out](bloqueio.png) | A segunda revisão foi preparada com Opt-in ativo. A Signatária conclui o Opt-out antes do clique final. O navegador verifica o bloqueio sem protocolo ou composição e o PostgreSQL continua com apenas a primeira intenção registrada. |
 
+As seis capturas vieram da interface real. Na preparação, o operador informa a Agenda e as Duplicatas. Na revisão, confere a estimativa e guarda a referência. A confirmação emite um protocolo, a repetição devolve o mesmo protocolo e a recuperação permite consultá-lo após novo login. Se a Signatária revogar a autorização antes da confirmação, a tela informa que a Agenda está indisponível. O registro expressa interesse em análise posterior, sem contratação, aprovação de crédito, reserva de Duplicatas ou liberação de recursos.
+
+As imagens estão integradas à `main` pelo [PR #76](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/76). [Proposta de atualização da Wiki](proposta-wiki.md)
+
 ## Reprodução
 
 Use Java 21, Docker, Node.js 24 e Chrome. A execução de referência usou Java 21.0.12.1, Node.js 24.19.0 e Chrome 159.0.8154.113. O Wrapper usa as dependências Gradle em cache. O teste inicia a API e o Worker reais da Signatária, dois PostgreSQL descartáveis e o Banco DUP. O navegador usa o certificado efêmero da fixture com exceção de confiança restrita à impressão da chave da fixture. O cliente Java valida esse certificado em seu próprio truststore. O roteiro dispensa provedores de IA. [Comportamento da exceção SPKI no Chromium](https://codereview.chromium.org/2753123002)

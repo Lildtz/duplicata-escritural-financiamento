@@ -1255,6 +1255,10 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 ### Domínio de financiamento
 
+#### Interface conversacional do Agente de Financiamento
+
+O ADR 0025 aprova o modo web local do Agente. O incremento 1 foi aprovado em Code Review e cobre pedido independente, revisão de premissas, simulação e planejamento por MCP HTTPS. As capturas usam modelo simulado. A retomada web e a navegação para a interface de registro pertencem aos incrementos 2 e 3. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
+
 #### Registro de intenção de financiamento
 
 Os incrementos 1 e 2 foram integrados à `main` pelo [PR #76](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/76) no merge `7907d58ad66ca243b77c9924a60e5af16df80abe`. A CI pós-merge aprovou **Build e testes**, e os jobs de publicação no GHCR concluíram para Banco DUP API, Signatária API e Signatária Worker. O deployment remoto segue postergado. [CI #157](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52824574107) · [Publicar imagens #81](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52825654965) · [Continuous Delivery](continuous-delivery.md#publicação-no-merge-do-adr-0024)

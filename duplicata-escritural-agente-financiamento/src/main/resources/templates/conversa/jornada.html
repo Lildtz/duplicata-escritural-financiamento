@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agente de Financiamento | Banco DUP</title>
+    <link rel="stylesheet" th:href="@{/conversa/estilo.css}">
+</head>
+<body>
+<a class="atalho" href="#principal">Ir para o conteúdo</a>
+<header class="topo">
+    <div class="moldura barra">
+        <div class="marca"><span class="simbolo" aria-hidden="true">D</span> Banco DUP</div>
+        <form th:action="@{/conversa/sair}" method="post">
+            <button class="sair" type="submit">Sair da conversa</button>
+        </form>
+    </div>
+</header>
+<main id="principal" class="moldura">
+    <header class="abertura">
+        <p class="contexto" th:text="${simulado ? 'Demonstração · Modelo de IA simulado' : 'Piloto local · Ollama'}"></p>
+        <h1>Agente de Financiamento</h1>
+        <p>Estime o valor líquido das suas Duplicatas ou avalie uma composição para alcançar uma meta.</p>
+    </header>
+
+    <div class="colunas">
+        <section class="painel conversa" aria-labelledby="titulo-conversa">
+            <h2 id="titulo-conversa">Conversa</h2>
+
+            <div th:if="${referencia != null}">
+                <div class="mensagem sua">
+                    <p class="autor">Você</p>
+                    <p class="texto-pedido" th:text="${pedido}"></p>
+                </div>
+                <section class="cartao revisao" aria-labelledby="titulo-revisao">
+                    <p class="autor">Agente · Premissas para revisão</p>
+                    <h3 id="titulo-revisao" th:text="${operacao}"></h3>
+                    <p>Confira as condições extraídas do pedido antes de autorizar a consulta.</p>
+                    <dl class="premissas">
+                        <div th:each="premissa : ${premissas}">
+                            <dt th:text="${premissa.rotulo}"></dt>
+                            <dd th:each="valor : ${premissa.valores}" th:text="${valor}"></dd>
+                        </div>
+                    </dl>
+                    <form class="acoes" th:action="@{/conversa/confirmar}" method="post">
+                        <input type="hidden" name="referencia" th:value="${referencia}">
+                        <button type="submit">Confirmar e consultar</button>
+                        <button class="secundario" type="submit" th:formaction="@{/conversa/cancelar}">Cancelar proposta</button>
+                    </form>
+                </section>
+            </div>
+
+            <section class="cartao resposta" th:if="${tituloResultado != null}" th:classappend="${bloqueado ? 'bloqueio' : ''}"
+                     aria-labelledby="titulo-resultado">
+                <p class="autor">Agente · Resultado do Banco DUP</p>
+                <h3 id="titulo-resultado" th:text="${tituloResultado}"></h3>
+                <ul class="resultado">
+                    <li th:each="linha : ${resultado}" th:text="${linha}"></li>
+                </ul>
+                <div th:if="${composicao != null}">
+                    <h4>Duplicatas da composição (IUDs)</h4>
+                    <ul class="iuds"><li th:each="iud : ${composicao}" th:text="${iud}"></li></ul>
+                </div>
+            </section>
+
+            <section class="cartao" th:if="${tituloAviso != null}" th:classappend="${bloqueado ? 'bloqueio' : ''}"
+                     aria-labelledby="titulo-aviso">
+                <p class="autor">Agente</p>
+                <h3 id="titulo-aviso" th:text="${tituloAviso}"></h3>
+                <p th:text="${aviso}"></p>
+            </section>
+
+            <div class="mensagem agente" th:if="${referencia == null and tituloResultado == null and tituloAviso == null}">
+                <p class="autor">Agente</p>
+                <p>Que resultado você quer avaliar? Vou apresentar a operação e as premissas para sua revisão.</p>
+            </div>
+
+            <form class="compositor" th:if="${referencia == null}" th:action="@{/conversa/propor}" method="post">
+                <label for="pedido" th:text="${tituloResultado == null and tituloAviso == null ? 'Seu pedido' : 'Novo pedido'}"></label>
+                <textarea id="pedido" name="pedido" rows="4" maxlength="4096" required aria-describedby="ajuda-pedido"
+                          placeholder="Ex. Quero estimar quanto recebo ao antecipar as Duplicatas da Agenda…"></textarea>
+                <div class="rodape-form">
+                    <p id="ajuda-pedido">Use dados fictícios. O pedido precisa trazer todas as condições da consulta.</p>
+                    <button type="submit">Enviar pedido</button>
+                </div>
+            </form>
+        </section>
+
+        <aside class="painel guia" aria-labelledby="titulo-guia">
+            <h2 id="titulo-guia">Como pedir</h2>
+            <dl>
+                <dt>Simular desconto</dt>
+                <dd>Estime o valor líquido das Duplicatas que você indicar.</dd>
+                <dt>Planejar financiamento</dt>
+                <dd>Informe uma meta de líquido para avaliar quais Duplicatas podem compor a seleção.</dd>
+            </dl>
+            <hr>
+            <h3>Condições do pedido</h3>
+            <ul>
+                <li>Agenda e identificadores das Duplicatas (IUDs)</li>
+                <li>Taxa mensal de desconto, regime de IOF e tarifa</li>
+                <li>Meta de líquido e eventuais limites, se quiser planejar</li>
+            </ul>
+        </aside>
+    </div>
+
+    <footer>Os resultados são estimativas históricas para o recorte consultado. A aprovação de crédito segue processo próprio.</footer>
+</main>
+</body>
+</html>

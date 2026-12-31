@@ -29,6 +29,8 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,6 +39,22 @@ public final class SessaoAgenteFixture {
     private static final JsonMapper JSON = new JsonMapper();
 
     private SessaoAgenteFixture() { }
+
+    public static ConfigurableApplicationContext iniciarWeb(Map<String, Object> propriedades, ChatModel modelo, SSLContext tls) {
+        return AgenteWeb.aplicacao().initializers(ctx -> {
+            ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("agente-web-fixture", propriedades));
+            var aplicacao = (GenericApplicationContext) ctx;
+            aplicacao.registerBean(AgenteWeb.Modelo.class,
+                    () -> new AgenteWeb.Modelo(modelo, true, tls));
+            aplicacao.registerBean("metricasFixtureWeb", MetricasInferencia.class,
+                    () -> new MetricasInferencia(new PrometheusMeterRegistry(PrometheusConfig.DEFAULT)),
+                    definicao -> definicao.setPrimary(true));
+        }).run();
+    }
+
+    public static void exportarWeb(ConfigurableApplicationContext contexto, Path destino) throws IOException {
+        contexto.getBean(MetricasInferencia.class).exportar(destino, Instant.now());
+    }
 
     public static ChatModel modeloOpenAiAutorizado(int chamadas) {
         return modeloOpenAiAutorizado(MetricasInferencia.DESATIVADAS, new OrcamentoOpenAi(chamadas));

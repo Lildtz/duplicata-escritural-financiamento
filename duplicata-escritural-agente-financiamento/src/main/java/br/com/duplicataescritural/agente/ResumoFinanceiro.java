@@ -167,11 +167,11 @@ final class ResumoFinanceiro {
         }
     }
 
-    private static String reais(Object valor) {
+    static String reais(Object valor) {
         return "R$ " + numero((String) valor, 2);
     }
 
-    private static String numero(String texto, int casasMinimas) {
+    static String numero(String texto, int casasMinimas) {
         var valor = new BigDecimal(texto.strip());
         var formato = NumberFormat.getNumberInstance(BRASIL);
         formato.setMaximumFractionDigits(Math.max(casasMinimas, valor.stripTrailingZeros().scale()));

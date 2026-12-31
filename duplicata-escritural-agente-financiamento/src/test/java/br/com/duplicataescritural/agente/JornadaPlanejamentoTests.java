@@ -147,6 +147,86 @@ class JornadaPlanejamentoTests {
         verify(cliente, never()).callTool(any(CallToolRequest.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"confirmada", "catalogo", "schema", "prazo", "falha", "resposta"})
+    void webRedescobreECompartilhaPrazoSemRepetirAChamada(String caso) throws Exception {
+        var relogio = new AtomicLong();
+        var comando = new AssistantMessage.ToolCall("p", "function", PLANEJAR, PEDIDO);
+        var jornada = new JornadaSimulacao(prompt -> {
+            relogio.addAndGet(Duration.ofSeconds(29).toNanos());
+            return respostaModelo(100, comando);
+        }, relogio::get);
+        configurarCatalogo(List.of(ferramenta(), ferramenta(SIMULAR)), null);
+        var preparada = jornada.prepararWeb("Quero receber ao menos R$ 380 líquidos.", sessao, "bearer-fixture");
+        verify(cliente, never()).callTool(any(CallToolRequest.class));
+        assertThat(preparada.tempoAtivo()).isEqualTo(Duration.ofSeconds(29).toNanos());
+        relogio.addAndGet(Duration.ofMinutes(4).toNanos());
+
+        var destino = mock(McpAsyncClient.class);
+        var inicializacao = cliente.initialize();
+        when(destino.initialize()).thenReturn(inicializacao);
+        var ferramentas = switch (caso) {
+            case "catalogo" -> List.of(ferramenta());
+            case "schema" -> List.of(ferramenta(),
+                    Tool.builder(SIMULAR, Map.<String, Object>of("type", "object")).build());
+            default -> List.of(ferramenta(), ferramenta(SIMULAR));
+        };
+        when(destino.listTools()).thenReturn(Mono.fromSupplier(() -> {
+            if ("prazo".equals(caso)) {
+                relogio.addAndGet(Duration.ofSeconds(23).toNanos());
+            }
+            return new ListToolsResult(ferramentas, null);
+        }));
+        var reaberta = new ClienteMcpFinanciamento.Sessao(destino);
+        if (List.of("catalogo", "schema", "prazo").contains(caso)) {
+            assertThatThrownBy(() -> jornada.executarWeb(preparada, reaberta))
+                    .isInstanceOf("prazo".equals(caso) ? JornadaSimulacao.Falha.class
+                            : ClienteMcpFinanciamento.ContratoIncompativel.class);
+            verify(destino, never()).callTool(any(CallToolRequest.class));
+        } else {
+            var chamadas = new AtomicInteger();
+            when(destino.callTool(any(CallToolRequest.class))).thenAnswer(invocacao -> {
+                CallToolRequest chamada = invocacao.getArgument(0);
+                assertThat(chamada.name()).isEqualTo(PLANEJAR);
+                assertThat(chamada.arguments()).isEqualTo(objeto(PEDIDO));
+                chamadas.incrementAndGet();
+                return switch (caso) {
+                    case "falha" -> Mono.error(new IllegalStateException());
+                    case "resposta" -> Mono.just(CallToolResult.builder(List.of()).structuredContent(Map.of()).build());
+                    default -> Mono.just(CallToolResult.builder(List.of()).isError(true).structuredContent(Map.of(
+                            "estado", "FALHA", "codigo", "AGENDA_INACESSIVEL", "mensagem", "Detalhe remoto")).build());
+                };
+            });
+            if ("confirmada".equals(caso)) {
+                assertThat(jornada.executarWeb(preparada, reaberta).resposta())
+                        .contains("AGENDA_INACESSIVEL").doesNotContain("Detalhe remoto");
+            } else {
+                assertThatThrownBy(() -> jornada.executarWeb(preparada, reaberta))
+                        .hasMessage("falha".equals(caso) ? "FALHA_MCP" : "RESPOSTA_MCP_INVALIDA");
+            }
+            assertThat(chamadas.get()).isEqualTo(1);
+        }
+        verify(destino).initialize();
+        verify(destino).listTools();
+        verify(cliente, never()).callTool(any(CallToolRequest.class));
+    }
+
+    @Test
+    void webDescartaPropostaExpiradaESubstituida() {
+        var relogio = new AtomicLong();
+        var estado = new PaginaConversa.Estado(relogio::get);
+        var proposta = new JornadaSimulacao.Preparada(PLANEJAR, Map.of(), "", Map.of(), true, 0);
+        assertThat(estado.iniciarPedido()).isTrue();
+        var primeira = estado.publicar(proposta);
+        estado.liberar();
+        assertThat(estado.iniciarPedido()).isTrue();
+        var segunda = estado.publicar(proposta);
+        estado.liberar();
+        assertThat(estado.consumir(primeira, true)).isNull();
+        relogio.addAndGet(Duration.ofMinutes(5).toNanos());
+        assertThat(estado.consumir(segunda, true)).isNull();
+    }
+
     @Test
     void abstencaoSemPremissaEvitaAteDescoberta() {
         var jornada = new JornadaSimulacao(prompt ->

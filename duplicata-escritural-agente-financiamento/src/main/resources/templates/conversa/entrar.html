@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Entrar | Agente de Financiamento</title>
+    <link rel="stylesheet" th:href="@{/conversa/estilo.css}">
+</head>
+<body>
+<header class="topo">
+    <div class="moldura marca"><span class="simbolo" aria-hidden="true">D</span> Banco DUP</div>
+</header>
+<main class="entrada" id="principal">
+    <p class="contexto" th:text="${simulado ? 'Demonstração · Modelo de IA simulado' : 'Piloto local · Ollama'}"></p>
+    <h1>Agente de Financiamento</h1>
+    <p>Entre com a conta provisionada para a conversa financeira.</p>
+    <p class="erro" role="alert" th:if="${param.erro != null}">Usuário ou senha inválidos.</p>
+    <form th:action="@{/conversa/entrar}" method="post">
+        <label for="usuario">Usuário</label>
+        <input id="usuario" name="username" autocomplete="username" required>
+        <label for="senha">Senha</label>
+        <input id="senha" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Entrar</button>
+    </form>
+</main>
+</body>
+</html>

@@ -245,6 +245,20 @@ A suíte também é executada por `.\gradlew.bat clean build`.
 Veja [pré-condições, sequência e limitações](../../docs/autorizacao-consulta.md#entrega-34--validação-vertical).
 A aprovação técnica final da 3.4 foi registrada em 13/11/2026; o versionamento autorizado está em `27e950e`.
 
+## Interface conversacional do Agente
+
+O modo web local do ADR 0025 está em Code Review local. Execute com Java 21, Banco DUP com MCP habilitado e Ollama local. Provisione uma conta web e uma credencial de leitura próprias do Agente, com audiência do recurso MCP e os escopos das operações desejadas. O Banco DUP deve provisionar o vínculo para o sujeito dessa credencial. O ambiente do processo do Agente recebe:
+
+| Configuração | Finalidade |
+| --- | --- |
+| `AGENTE_WEB_USUARIO` e `AGENTE_WEB_SENHA_HASH` | Conta única local com hash BCrypt de custo 10 a 14. |
+| `AGENTE_WEB_MCP_ACCESS_TOKEN` | Access token de curta duração para o MCP do Banco DUP. |
+| `AGENTE_MCP_RECURSO` | Recurso fixo HTTPS em loopback, padrão `https://127.0.0.1:8080/mcp`. |
+| `SERVER_SSL_KEY_STORE` e `SERVER_SSL_KEY_STORE_PASSWORD` | Keystore da interface do Agente e sua senha, provisionados externamente. |
+| `SERVER_PORT` | Porta do Agente, padrão `8443`. |
+
+Use um certificado para `127.0.0.1` confiável no navegador. Configure o truststore da JVM do Agente para validar o certificado HTTPS do Banco DUP. Inicie `java -jar JAR_DO_AGENTE --web` e abra `https://127.0.0.1:8443/conversa`, ajustando a porta quando configurada. Para reproduzir com modelo simulado, use a fixture HTTPS e o Chrome headless do roteiro. [Guia do Agente](../../docs/agente-financiamento.md#modo-web-local) · [Roteiro de reprodução](../../docs/evidencias/interface-conversacional/README.md)
+
 ## Registro de intenção de financiamento
 
 O incremento 2 do ADR 0024 foi aprovado em Code Review. Para o piloto com dados fictícios, inicie a API do Banco DUP no perfil `local`, com as duas opções de ativação abaixo. A interface usa acesso direto em `https://127.0.0.1:8080/intencoes`, com certificado cujo SAN inclui `127.0.0.1` e que o navegador reconhece como confiável.

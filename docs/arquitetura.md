@@ -82,6 +82,21 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 [Integração legada](autorizacao-consulta.md#entrega-33--integração-http-do-banco-dup) ·
 [Agenda Online](agenda-online.md) · [ADR 0003](adr/0003-consolidacao-papeis-signataria.md)
 
+### Interface conversacional do Agente de Financiamento
+
+O incremento 1 do ADR 0025 está em Code Review local. O diagrama mostra a candidata sobre os containers atuais.
+
+```mermaid
+flowchart LR
+    operador["Navegador do operador"] -->|"HTTPS local · sessão do Agente"| agente["Agente de Financiamento · modo web"]
+    agente -->|"Inferência local"| modelo["Ollama · modelo simulado na fixture"]
+    agente -->|"MCP HTTPS · Bearer de leitura"| dup["Financiamento API · cálculo em Java"]
+    dup -->|"RDE · leitura protegida"| sig["Signatária · fotografia e Opt-in"]
+    operador -->|"HTTPS local · sessão própria de /intencoes"| dup
+```
+
+A confirmação das premissas no Agente autoriza apenas a consulta financeira. O registro de interesse segue os controles da interface própria do Banco DUP. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
+
 ### Registro de intenção de financiamento
 
 Os incrementos 1 e 2 do ADR 0024, integrados pelo PR #76, oferecem a interface optativa no próprio executável do Banco DUP. A sessão do operador pertence à cadeia web local e as operações financeiras usam o serviço transacional do incremento 1. O PostgreSQL do Banco DUP possui role e migrations próprias. A Signatária conserva a autoridade sobre o Opt-in e a fotografia.

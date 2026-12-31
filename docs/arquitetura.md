@@ -84,7 +84,7 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 
 ### Interface conversacional do Agente de Financiamento
 
-Os incrementos 1 e 2 do ADR 0025 foram aprovados em Code Review. O diagrama inclui a navegação do incremento 3, em Code Review local.
+O [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78) integrou os três incrementos do ADR 0025 à `main`, incluindo a navegação do Agente para a interface de registro independente do Banco DUP.
 
 ```mermaid
 flowchart LR

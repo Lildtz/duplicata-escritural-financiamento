@@ -1,6 +1,6 @@
 # ADR 0025 — Interface conversacional do Agente de Financiamento
 
-**Status** — Decisão arquitetural aceita. Os três incrementos estão tecnicamente concluídos e aprovados em Code Review. O aceite operacional com modelos reais segue pendente.
+**Status** — Os três incrementos foram integrados à `main` pelo [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78), com CI pós-merge aprovada e publicação no GHCR concluída. O aceite operacional com modelos reais segue pendente.
 
 **Base da decisão** — `d77fb3d0a7646a6ca25440880b2697c1ebdc243d` (`origin/main`). A candidata local parte de `06b962d93e55d5810e5c912b200ab8386b9ffaea`, com a mesma árvore.
 
@@ -44,6 +44,16 @@ A interface do Banco DUP exige sua própria autenticação e autorização. O op
 | **2. Retomada explícita** | Retomar somente as premissas da última simulação válida, preservar Agenda e ordem dos IUDs, mostrar os campos reaproveitados e exigir nova confirmação. Verificar isolamento, limite de memória e descarte conforme o ADR 0017. |
 | **3. Navegação para registro independente** | Após `ATENDIDO`, oferecer navegação sem dados financeiros para `/intencoes`. O operador usa sua sessão própria no Banco DUP, informa as premissas, confere a revisão calculada ali e confirma o registro. O fluxo verifica protocolo após commit, repetição e bloqueio após Opt-out. A redigitação evita transferência de estado entre sessões. |
 
+## Integração e publicação
+
+O [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78) integrou à `main` os três incrementos aprovados em Code Review no merge `313c4e504ff602e4a6e34ef6e909524a0ed2987d`, preservando os três commits incrementais.
+
+- **CI pós-merge.** O check **Build e testes** foi aprovado para a revisão integrada.
+- **GHCR.** A publicação das imagens da plataforma foi concluída para a revisão integrada. [Continuous Delivery](../continuous-delivery.md#publicação-no-merge-do-adr-0025)
+- **Deployment remoto.** Permanece postergado. [Planejamento](../continuous-delivery.md#453--deployment-remoto-postergado)
+
+A confirmação do mantenedor para o merge `313c4e504ff602e4a6e34ef6e909524a0ed2987d` é a fonte das evidências de aprovação da CI pós-merge e de conclusão da publicação no GHCR.
+
 ## Evidência e documentação
 
 No incremento 3, o build offline do Agente aprovou 205 testes. A seleção do Banco DUP aprovou 72 testes, incluindo a jornada integrada no Chrome com Signatária e PostgreSQL reais da fixture. A captura de navegador específica dos incrementos anteriores ficou fora desta rodada. As dez capturas do incremento 3 mostram a navegação, o registro, a recuperação do protocolo e o bloqueio após Opt-out. [Jornada integrada e reprodução](../evidencias/interface-conversacional/registro/README.md)
@@ -54,4 +64,4 @@ O roteiro liga as capturas da interface real às asserções de navegador, ao tr
 
 O build offline do Agente aprovou 205 testes. O Banco DUP aprovou 73 testes na seleção de configuração e transporte MCP, incluindo a interface HTTPS, a captura em Chrome e a jornada vertical de RDE com Opt-out. O teste PromQL passou e o replay da amostra confirmou os dois contadores no Grafana. O build integral foi interrompido após falha na rodada vertical de RDE. O cenário passou na repetição focada. O aceite com Ollama real segue pendente.
 
-O índice, o roadmap, o diagrama de containers, o guia do Agente e o ambiente local registram a entrega em revisão. A Wiki pode refletir o aceite futuro nas páginas **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap**, mediante publicação autorizada.
+A atualização das páginas **Arquitetura**, **Capacidades e contratos** e **Estado e roadmap** da Wiki está preparada sobre a revisão integrada. A publicação depende de autorização própria. [Proposta da Wiki](../evidencias/interface-conversacional/proposta-wiki.md)

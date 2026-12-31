@@ -24,6 +24,6 @@ $env:CONVERSA_REGISTRO_EVIDENCIAS_DIR = Join-Path (Get-Location) ('build/adr-002
 if ($LASTEXITCODE -ne 0) { throw 'A fixture vertical falhou.' }
 ```
 
-O [teste vertical](../../../../duplicata-escritural-financiamento-api/src/test/java/br/com/duplicataescritural/financiamento/consultarecebiveis/integracao/RegistroIntencaoVerticalTests.java) executa o [roteiro Chrome](../../registro-intencao-financiamento/capturar.mjs) e exporta as imagens de 1440 × 1100 após validar o navegador, as leituras RDE e o conteúdo no PostgreSQL. A candidata corresponde ao incremento 3 sobre `0fa12e0c2161bb83edc24f3db4a4cb543cd33afe`. IUDs, referências e instantes de protocolo variam por execução.
+O [teste vertical](../../../../duplicata-escritural-financiamento-api/src/test/java/br/com/duplicataescritural/financiamento/consultarecebiveis/integracao/RegistroIntencaoVerticalTests.java) executa o [roteiro Chrome](../../registro-intencao-financiamento/capturar.mjs) e exporta as imagens de 1440 × 1100 após validar o navegador, as leituras RDE e o conteúdo no PostgreSQL. O [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78) integrou as capturas no merge `313c4e504ff602e4a6e34ef6e909524a0ed2987d`. A execução de referência corresponde ao incremento 3 sobre `0fa12e0c2161bb83edc24f3db4a4cb543cd33afe`. IUDs, referências e instantes de protocolo variam por execução.
 
 [ADR 0025](../../../adr/0025-interface-conversacional-do-agente-financiamento.md) · [ADR 0024](../../../adr/0024-registro-de-intencao-de-financiamento.md)

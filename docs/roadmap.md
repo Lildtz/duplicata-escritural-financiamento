@@ -1257,7 +1257,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 #### Interface conversacional do Agente de Financiamento
 
-O ADR 0025 aprova o modo web local do Agente. Os três incrementos estão tecnicamente concluídos e aprovados em Code Review. A entrega cobre simulação, planejamento por MCP HTTPS, retomada explícita e navegação ao registro independente após um planejamento atendido. As capturas usam modelo simulado e mostram o registro confirmado e o bloqueio após Opt-out. O aceite operacional com modelos reais segue pendente. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Jornada integrada e reprodução](evidencias/interface-conversacional/registro/README.md)
+Os três incrementos do ADR 0025 foram integrados à `main` pelo [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78) no merge `313c4e504ff602e4a6e34ef6e909524a0ed2987d`, com CI pós-merge aprovada e publicação da plataforma no GHCR concluída. A entrega cobre simulação, planejamento por MCP HTTPS, retomada explícita e navegação ao registro independente após um planejamento atendido. As capturas usam modelo simulado e mostram o registro confirmado e o bloqueio após Opt-out. O aceite operacional com modelos reais segue pendente. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Jornada integrada e reprodução](evidencias/interface-conversacional/registro/README.md)
 
 #### Registro de intenção de financiamento
 

@@ -8,7 +8,7 @@ A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge
 
 ## Modo web local
 
-O incremento 1 do ADR 0025 foi aprovado em Code Review. Execute o mesmo bootJAR com `--web` e acesse `https://127.0.0.1:8443/conversa` após configurar TLS e a conta do Agente. A operação proposta e suas premissas são apresentadas antes de **Confirmar e consultar**. A referência vale cinco minutos. Cancelamento, expiração ou indisponibilidade encerram o pedido e permitem iniciar outro.
+Os três incrementos do modo web local do ADR 0025 foram integrados à `main` pelo [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78). O aceite operacional com modelos reais segue pendente. Execute o mesmo bootJAR com `--web` e acesse `https://127.0.0.1:8443/conversa` após configurar TLS e a conta do Agente. A operação proposta e suas premissas são apresentadas antes de **Confirmar e consultar**. A referência vale cinco minutos. Cancelamento, expiração ou indisponibilidade encerram o pedido e permitem iniciar outro.
 
 Após uma simulação válida, escreva a condição que deseja mudar e escolha **Retomar simulação**. Confira as condições reaproveitadas e confirme a nova consulta. Para trocar a Agenda ou as Duplicatas, use **Enviar pedido completo**. **Limpar premissas da sessão** descarta o contexto e qualquer proposta pendente. A explicação em português usa a resposta MCP validada em Java. A fixture de evidência identifica o modelo de IA simulado na tela. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Configuração local](../infra/local/README.md#interface-conversacional-do-agente) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
 

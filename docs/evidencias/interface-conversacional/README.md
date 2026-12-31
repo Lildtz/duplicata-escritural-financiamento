@@ -1,6 +1,6 @@
 # Jornada web do Agente de Financiamento
 
-A sequência do planejamento ao registro de interesse, com sucesso e bloqueio após Opt-out, tem roteiro próprio. [Jornada integrada](registro/README.md)
+O [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78) integrou os três incrementos e suas capturas à `main` no merge `313c4e504ff602e4a6e34ef6e909524a0ed2987d`. A sequência do planejamento ao registro de interesse, com sucesso e bloqueio após Opt-out, tem roteiro próprio. [Jornada integrada](registro/README.md)
 
 As telas foram produzidas pelo Agente web e pelos formulários reais do incremento 1. A interface identifica o **modelo de IA simulado**. O navegador acessa o Agente por HTTPS, o cliente MCP usa outro servidor HTTPS e o Banco DUP calcula em Java. A fixture simula as leituras RDE, com dados fictícios. [ADR 0025](../../adr/0025-interface-conversacional-do-agente-financiamento.md)
 

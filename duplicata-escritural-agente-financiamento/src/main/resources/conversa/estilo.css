@@ -56,6 +56,8 @@ h4 { margin-top: .7rem; }
 .premissas dt, .guia dt { color: var(--suave); font-size: .84rem; font-weight: 730; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .premissas dd, .iuds { font-variant-numeric: tabular-nums; font-size: .9rem; }
+.premissas .reaproveitada { color: var(--verde); font-size: .77rem; font-weight: 700; }
+.limpar-memoria { margin-top: .65rem; }
 .acoes, .rodape-form { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
 button.secundario { background: white; border-color: #8ea7a1; color: #294c45; }
 button.secundario:hover { background: #e3f2ec; }

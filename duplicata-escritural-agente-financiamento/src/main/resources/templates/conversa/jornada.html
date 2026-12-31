@@ -35,11 +35,13 @@
                 <section class="cartao revisao" aria-labelledby="titulo-revisao">
                     <p class="autor">Agente · Premissas para revisão</p>
                     <h3 id="titulo-revisao" th:text="${operacao}"></h3>
-                    <p>Confira as condições extraídas do pedido antes de autorizar a consulta.</p>
+                    <p th:if="${!retomada}">Confira as condições extraídas do pedido antes de autorizar a consulta.</p>
+                    <p th:if="${retomada}">Confira a mudança solicitada e as condições reaproveitadas da última simulação.</p>
                     <dl class="premissas">
                         <div th:each="premissa : ${premissas}">
                             <dt th:text="${premissa.rotulo}"></dt>
                             <dd th:each="valor : ${premissa.valores}" th:text="${valor}"></dd>
+                            <dd class="reaproveitada" th:if="${reaproveitadas.contains(premissa.campo)}">Reaproveitada</dd>
                         </div>
                     </dl>
                     <form class="acoes" th:action="@{/conversa/confirmar}" method="post">
@@ -54,6 +56,7 @@
                      aria-labelledby="titulo-resultado">
                 <p class="autor">Agente · Resultado do Banco DUP</p>
                 <h3 id="titulo-resultado" th:text="${tituloResultado}"></h3>
+                <p th:if="${taxaResultado != null}" th:text="|Taxa mensal confirmada · ${taxaResultado}|"></p>
                 <ul class="resultado">
                     <li th:each="linha : ${resultado}" th:text="${linha}"></li>
                 </ul>
@@ -80,9 +83,18 @@
                 <textarea id="pedido" name="pedido" rows="4" maxlength="4096" required aria-describedby="ajuda-pedido"
                           placeholder="Ex. Quero estimar quanto recebo ao antecipar as Duplicatas da Agenda…"></textarea>
                 <div class="rodape-form">
-                    <p id="ajuda-pedido">Use dados fictícios. O pedido precisa trazer todas as condições da consulta.</p>
-                    <button type="submit">Enviar pedido</button>
+                    <p id="ajuda-pedido" th:text="${podeRetomar == true
+                        ? 'Use dados fictícios. Para retomar, descreva só a mudança desejada, como uma nova taxa.'
+                        : 'Use dados fictícios. O pedido precisa trazer todas as condições da consulta.'}"></p>
+                    <div class="acoes">
+                        <button type="submit" th:text="${podeRetomar == true ? 'Enviar pedido completo' : 'Enviar pedido'}"></button>
+                        <button th:if="${podeRetomar}" class="secundario" id="retomar" type="submit"
+                                th:formaction="@{/conversa/retomar}">Retomar simulação</button>
+                    </div>
                 </div>
+            </form>
+            <form class="limpar-memoria" th:if="${podeRetomar}" th:action="@{/conversa/limpar}" method="post">
+                <button class="secundario" type="submit">Limpar premissas da sessão</button>
             </form>
         </section>
 

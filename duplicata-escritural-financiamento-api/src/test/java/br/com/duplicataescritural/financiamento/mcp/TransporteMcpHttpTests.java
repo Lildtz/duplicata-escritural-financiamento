@@ -118,6 +118,8 @@ class TransporteMcpHttpTests {
             + " concentração máxima de 60% por Sacado e vencimento máximo individual de 30 dias corridos.";
     private static final String PEDIDO_AMBIGUO = "Quero antecipar duplicatas.";
     private static final String PEDIDO_BLOQUEADO = PEDIDO_SIMULAR.replace("agenda-fixture", "agenda-alheia");
+    private static final String PEDIDO_RETOMAR = "Altere a taxa mensal para 1%.";
+    private static final String PEDIDO_OUTRO_RECORTE = "Troque o IUD da simulação.";
     private static final Instant REFERENCIA = Instant.parse("2026-01-10T15:00:00Z");
     private static final Paginacao PRIMEIRA_PAGINA = new Paginacao(1, 25);
     private static final String INICIALIZAR = """
@@ -1323,6 +1325,61 @@ class TransporteMcpHttpTests {
     }
 
     @Test
+    void retomadaWebIsolaEPreservaSomentePremissasConfirmadas(@TempDir Path destino) throws Exception {
+        fotografiaAutorizada();
+        var identidadeWeb = new IdentidadeMcpFixture(destino);
+        try (var agente = iniciarConversa(identidadeWeb)) {
+            var base = "https://127.0.0.1:" + agente.getEnvironment().getRequiredProperty("local.server.port");
+            var sessao = new NavegadorConversa(base, identidadeWeb.tls);
+            sessao.entrar();
+            var novaSessao = new NavegadorConversa(base, identidadeWeb.tls);
+            novaSessao.entrar();
+            var pedido = "pedido=" + NavegadorConversa.codificar(PEDIDO_RETOMAR);
+            var inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).statusCode()).isEqualTo(409);
+            verifyNoInteractions(rde);
+
+            inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).body()).contains("Retomar simulação", "2%");
+            verificarLeiturasDoPainel(List.of(IUD));
+            clearInvocations(rde);
+
+            assertThat(novaSessao.post("/retomar", pedido).body()).contains("Retomada indisponível")
+                    .doesNotContain(IUD, "agenda-fixture");
+            assertThat(sessao.post("/retomar", "pedido=" + NavegadorConversa.codificar(PEDIDO_OUTRO_RECORTE)).body())
+                    .contains("Retomada indisponível").doesNotContain("Confirmar e consultar");
+            assertThat(sessao.post("/retomar", "pedido=" + "a".repeat(4050)).statusCode()).isEqualTo(422);
+            var revista = sessao.post("/retomar", pedido);
+            assertThat(revista.body()).contains("Reaproveitada", "1%", IUD, "agenda-fixture");
+            var referencia = campoHtml(revista.body(), "referencia");
+            assertThat(sessao.post("/cancelar", "referencia=" + referencia).body()).contains("Retomar simulação");
+            assertThat(sessao.post("/confirmar", "referencia=" + referencia).statusCode()).isEqualTo(409);
+            referencia = campoHtml(sessao.post("/retomar", pedido).body(), "referencia");
+            verifyNoInteractions(rde);
+
+            var nova = sessao.post("/confirmar", "referencia=" + referencia);
+            assertThat(nova.body()).contains("Taxa mensal confirmada · 1%", "Retomar simulação")
+                    .doesNotContain("Líquido estimado de R$ 9.617,35");
+            verificarLeiturasDoPainel(List.of(IUD));
+            clearInvocations(rde);
+
+            var alheia = campoHtml(sessao.propor(PEDIDO_BLOQUEADO).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + alheia).body())
+                    .contains("Agenda indisponível").doesNotContain("Retomar simulação");
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).statusCode()).isEqualTo(200);
+            clearInvocations(rde);
+            referencia = campoHtml(sessao.post("/retomar", pedido).body(), "referencia");
+            assertThat(sessao.post("/limpar", "").body()).contains("Premissas limpas");
+            assertThat(sessao.post("/confirmar", "referencia=" + referencia).statusCode()).isEqualTo(409);
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            verifyNoInteractions(rde);
+        }
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "CONVERSA_CHROME", matches = ".+")
     @Timeout(120)
     void evidenciaConversaWeb(@TempDir Path destino) throws Exception {
@@ -1334,13 +1391,19 @@ class TransporteMcpHttpTests {
         var simulada = jornadaComProposta("simular_desconto_duplicatas", argumentosWebSimular("agenda-fixture").toString())
                 .executar(PEDIDO_SIMULAR, URI.create(recurso), token, identidade.tls, p -> true);
         var liquido = json.readTree(simulada).path("custos").path("valorLiquidoEstimado").asString();
-        assertThat(liquido).isNotBlank();
+        var simuladaComNovaTaxa = jornadaComProposta("simular_desconto_duplicatas",
+                argumentosWebSimular("agenda-fixture").put("taxaDescontoMensal", "0.01").toString())
+                .executar(PEDIDO_SIMULAR, URI.create(recurso), token, identidade.tls, p -> true);
+        var liquidoComNovaTaxa = json.readTree(simuladaComNovaTaxa).path("custos").path("valorLiquidoEstimado").asString();
+        assertThat(liquido).isEqualTo("282.16");
+        assertThat(liquidoComNovaTaxa).isNotBlank().isNotEqualTo(liquido);
         clearInvocations(rde);
         try (var agente = iniciarConversa(identidadeWeb)) {
             var base = "https://127.0.0.1:" + agente.getEnvironment().getRequiredProperty("local.server.port");
             var roteiro = Path.of("../docs/evidencias/interface-conversacional/capturar.mjs").toAbsolutePath();
             var comando = new ProcessBuilder("node", roteiro.toString(), destino.toString(), base,
-                    identidadeWeb.impressaoChaveTls, PEDIDO_SIMULAR, PEDIDO_PLANEJAR, PEDIDO_AMBIGUO, PEDIDO_BLOQUEADO, liquido)
+                    identidadeWeb.impressaoChaveTls, PEDIDO_SIMULAR, PEDIDO_PLANEJAR, PEDIDO_AMBIGUO, PEDIDO_BLOQUEADO,
+                    liquido, PEDIDO_RETOMAR, liquidoComNovaTaxa)
                     .redirectErrorStream(true).redirectOutput(destino.resolve("chrome.log").toFile());
             comando.environment().put("CONVERSA_FIXTURE_SENHA", SENHA_FIXTURE);
             var processo = comando.start();
@@ -1352,11 +1415,11 @@ class TransporteMcpHttpTests {
                     processo.destroyForcibly();
                 }
             }
-            verify(rde, times(2)).listarAgendas(PRIMEIRA_PAGINA);
-            verify(rde, times(2)).consultarAgenda("agenda", PRIMEIRA_PAGINA);
-            verify(rde, times(2)).consultarCarteira("agenda", "carteira");
+            verify(rde, times(3)).listarAgendas(PRIMEIRA_PAGINA);
+            verify(rde, times(3)).consultarAgenda("agenda", PRIMEIRA_PAGINA);
+            verify(rde, times(3)).consultarCarteira("agenda", "carteira");
             for (var item : iudsPainel()) {
-                verify(rde, times(item.equals(IUD) ? 2 : 1)).consultarDuplicata("agenda", "carteira", item, null, PRIMEIRA_PAGINA);
+                verify(rde, times(item.equals(IUD) ? 3 : 1)).consultarDuplicata("agenda", "carteira", item, null, PRIMEIRA_PAGINA);
             }
             verifyNoMoreInteractions(rde);
             SessaoAgenteFixture.exportarWeb(agente, destino);
@@ -1373,7 +1436,7 @@ class TransporteMcpHttpTests {
             Files.copy(snapshot, saida.resolve("snapshot.openmetrics"),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             for (var tela : List.of("conversa", "revisao-simulacao", "simulacao", "revisao-planejamento", "planejamento",
-                    "esclarecimento", "cancelamento", "bloqueio")) {
+                    "esclarecimento", "cancelamento", "bloqueio", "retomada-contexto", "retomada-revisao", "retomada-resultado")) {
                 Files.copy(destino.resolve(tela + ".png"), saida.resolve(tela + ".png"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
@@ -1412,8 +1475,26 @@ class TransporteMcpHttpTests {
             if (pedido.equals(PEDIDO_AMBIGUO)) {
                 return new ChatResponse(List.of(), uso);
             }
-            assertThat(pedido).isIn(PEDIDO_SIMULAR, PEDIDO_PLANEJAR, PEDIDO_BLOQUEADO);
-            var argumentos = pedido.equals(PEDIDO_SIMULAR) ? sim : pedido.equals(PEDIDO_PLANEJAR) ? plano : bloqueada;
+            var argumentos = switch (pedido) {
+                case String texto when texto.equals(PEDIDO_SIMULAR) -> sim;
+                case String texto when texto.equals(PEDIDO_PLANEJAR) -> plano;
+                case String texto when texto.equals(PEDIDO_BLOQUEADO) -> bloqueada;
+                default -> {
+                    var envelope = json.readTree(pedido);
+                    var ajuste = envelope.path("pedido").asString();
+                    assertThat(ajuste).isIn(PEDIDO_RETOMAR, PEDIDO_OUTRO_RECORTE);
+                    var anteriores = (ObjectNode) envelope.path("premissasAnteriores");
+                    assertThat(anteriores).isEqualTo(sim);
+                    assertThat(((ToolCallingChatOptions) prompt.getOptions()).getToolCallbacks())
+                            .extracting(callback -> callback.getToolDefinition().name())
+                            .containsExactly("simular_desconto_duplicatas");
+                    var novas = anteriores.deepCopy().put("taxaDescontoMensal", "0.01");
+                    if (ajuste.equals(PEDIDO_OUTRO_RECORTE)) {
+                        novas.putArray("iuds").add(OUTRO_IUD);
+                    }
+                    yield novas;
+                }
+            };
             var chamada = new AssistantMessage.ToolCall("fixture", "function",
                     argumentos == plano ? PlanejarFinanciamentoMcp.NOME : "simular_desconto_duplicatas", argumentos.toString());
             return new ChatResponse(List.of(new Generation(AssistantMessage.builder()

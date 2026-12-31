@@ -5,7 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 
-const [diretorio, origem, chaveTls, simulacao, planejamento, incompleto, bloqueado, liquido] = process.argv.slice(2);
+const [diretorio, origem, chaveTls, simulacao, planejamento, incompleto, bloqueado, liquido,
+    ajuste, liquidoComNovaTaxa] = process.argv.slice(2);
 const chrome = process.env.CONVERSA_CHROME;
 const senha = process.env.CONVERSA_FIXTURE_SENHA;
 assert(chrome && senha && diretorio && /^https:\/\/127\.0\.0\.1:\d+$/.test(origem) && /^[A-Za-z0-9+/]{43}=$/.test(chaveTls),
@@ -134,6 +135,25 @@ try {
     await texto('.resultado', 'Fotografia da Agenda em 10/06/2026');
     await capturar('simulacao');
 
+    await texto('#retomar', 'Retomar simulação');
+    await pagina(pedido => { document.querySelector('#pedido').value = pedido; }, ajuste);
+    await capturar('retomada-contexto');
+    await decidir('#retomar');
+    await texto('#titulo-revisao', 'Simular desconto');
+    await texto('.texto-pedido', ajuste);
+    await texto('.premissas', '1%');
+    assert(await pagina(() => document.querySelectorAll('.reaproveitada').length === 4
+        && !document.querySelector('#titulo-resultado')));
+    await capturar('retomada-revisao');
+    await decidir('.acoes button:first-of-type');
+    const brlRetomado = Number(liquidoComNovaTaxa).toLocaleString('pt-BR',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    assert.notEqual(brl, brlRetomado);
+    await texto('#titulo-resultado', 'Líquido estimado de R$ ' + brlRetomado);
+    await texto('.resposta', 'Taxa mensal confirmada · 1%');
+    await texto('.resultado', 'Fotografia da Agenda em 10/06/2026');
+    await capturar('retomada-resultado');
+
     await pedir(planejamento);
     await texto('#titulo-revisao', 'Planejar financiamento');
     await texto('.premissas', 'R$ 380,00');
@@ -148,7 +168,7 @@ try {
 
     await pedir(incompleto);
     await texto('#titulo-aviso', 'Preciso de mais informações');
-    assert(await pagina(() => !document.querySelector('.acoes')));
+    assert(await pagina(() => !document.querySelector('.revisao .acoes')));
     await capturar('esclarecimento');
 
     await pedir(simulacao);
@@ -161,7 +181,7 @@ try {
     await texto('#titulo-revisao', 'Simular desconto');
     await decidir('.acoes button:first-of-type');
     await texto('.resultado', 'Agenda indisponível para esta solicitação.');
-    assert(await pagina(() => !document.querySelector('.premissas, .iuds, .acoes')));
+    assert(await pagina(() => !document.querySelector('.premissas, .iuds, .revisao .acoes, #retomar')));
     await capturar('bloqueio');
 } finally {
     socket?.close();

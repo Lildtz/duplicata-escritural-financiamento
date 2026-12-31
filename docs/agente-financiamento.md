@@ -8,9 +8,9 @@ A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge
 
 ## Modo web local
 
-O incremento 1 do ADR 0025 está em Code Review local. Execute o mesmo bootJAR com `--web` e acesse `https://127.0.0.1:8443/conversa` após configurar TLS e a conta do Agente. A operação proposta e suas premissas são apresentadas antes de **Confirmar e consultar**. A referência vale cinco minutos. Cancelamento, expiração ou indisponibilidade encerram o pedido e permitem iniciar outro.
+O incremento 1 do ADR 0025 foi aprovado em Code Review. Execute o mesmo bootJAR com `--web` e acesse `https://127.0.0.1:8443/conversa` após configurar TLS e a conta do Agente. A operação proposta e suas premissas são apresentadas antes de **Confirmar e consultar**. A referência vale cinco minutos. Cancelamento, expiração ou indisponibilidade encerram o pedido e permitem iniciar outro.
 
-Cada pedido web é independente. A explicação em português é gerada em Java a partir da resposta MCP validada. A confirmação autoriza uma simulação ou planejamento. O registro de interesse pertence à sessão própria do Banco DUP. A fixture de evidência usa modelo de IA simulado e indica essa condição na tela. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Configuração local](../infra/local/README.md#interface-conversacional-do-agente) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
+No incremento 2, em Code Review local, após uma simulação válida, escreva a condição que deseja mudar e escolha **Retomar simulação**. Confira as condições reaproveitadas e confirme a nova consulta. Para trocar a Agenda ou as Duplicatas, use **Enviar pedido completo**. **Limpar premissas da sessão** descarta o contexto e qualquer proposta pendente. A explicação em português usa a resposta MCP validada em Java. A fixture de evidência identifica o modelo de IA simulado na tela. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Configuração local](../infra/local/README.md#interface-conversacional-do-agente) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
 
 ## Execução
 

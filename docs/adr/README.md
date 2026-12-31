@@ -34,7 +34,7 @@
 
 - [ADR 0024 — Registro de intenção de financiamento](0024-registro-de-intencao-de-financiamento.md) — Incrementos 1 e 2 integrados pelo PR #76, com CI pós-merge aprovada e três imagens publicadas no GHCR. Incremento 3 condicionado. [Integração e publicação](0024-registro-de-intencao-de-financiamento.md#integração-e-publicação)
 
-- [ADR 0025 — Interface conversacional do Agente de Financiamento](0025-interface-conversacional-do-agente-financiamento.md) — Aprovado em revisão arquitetural. Incremento 1 aprovado em Code Review com evidências de modelo simulado. Incrementos 2 e 3 pendentes.
+- [ADR 0025 — Interface conversacional do Agente de Financiamento](0025-interface-conversacional-do-agente-financiamento.md) — Aprovado em revisão arquitetural. Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review com evidências de modelo simulado. Incremento 3 pendente.
 
 Os ADRs registram decisões no contexto em que foram tomadas, com nomes e diagramas históricos preservados. O estado de implementação está resumido neste índice e segue o [roadmap](../roadmap.md#estado-atual).
 

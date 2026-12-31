@@ -163,12 +163,12 @@ public final class JornadaSimulacao {
         return medirJornada("turno", etapa -> processarTurno(pedido, sessao, null, confirmar, etapa, SIMULAR));
     }
 
-    Preparada prepararWeb(String texto, ClienteMcpFinanciamento.Sessao sessao, String token) {
+    Preparada prepararWeb(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String token) {
         return medirJornada("preparacao_web", etapa -> {
-            if (texto.contains(token)) {
+            if (pedido.texto().contains(token)) {
                 throw new Falha("CREDENCIAL_NO_PEDIDO");
             }
-            var preparada = preparar(new Pedido(texto, null), sessao, token, null);
+            var preparada = preparar(pedido, sessao, token, null, true);
             etapa.resultado("sucesso");
             return preparada;
         });
@@ -187,7 +187,7 @@ public final class JornadaSimulacao {
             if (!preparada.contratos().keySet().equals(redescobertos.keySet())) {
                 throw new ClienteMcpFinanciamento.ContratoIncompativel("O catálogo MCP mudou após a revisão.");
             }
-            return consultar(preparada, sessao, etapa, inicio, prazoMcpWeb(limiteMcp));
+            return consultar(preparada, sessao, etapa, inicio, prazoMcpWeb(limiteMcp), true);
         });
     }
 
@@ -240,21 +240,21 @@ public final class JornadaSimulacao {
 
     private Turno processarTurno(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String tokenMcp,
             Predicate<String> confirmar, MetricasInferencia.Etapa turno, String ferramentaSolicitada) {
-        var preparada = preparar(pedido, sessao, tokenMcp, ferramentaSolicitada);
+        var preparada = preparar(pedido, sessao, tokenMcp, ferramentaSolicitada, false);
         confirmar(preparada, confirmar);
         long inicio = nanoTempo.getAsLong() - preparada.tempoAtivo();
-        return consultar(preparada, sessao, turno, inicio, restante(inicio, LIMITE_MCP));
+        return consultar(preparada, sessao, turno, inicio, restante(inicio, LIMITE_MCP), !preparada.automatico());
     }
 
     private Preparada preparar(Pedido pedido, ClienteMcpFinanciamento.Sessao sessao, String tokenMcp,
-            String ferramentaSolicitada) {
+            String ferramentaSolicitada, boolean web) {
         validarPedido(pedido.texto());
-        boolean automatico = ferramentaSolicitada == null;
+        boolean retomada = pedido.premissasAnteriores() != null;
+        boolean automatico = ferramentaSolicitada == null && !retomada;
         if (automatico && pedidoEstruturado(pedido.texto())) {
             throw new Falha("PEDIDO_INVALIDO");
         }
         boolean planejamentoExplicito = PLANEJAR.equals(ferramentaSolicitada);
-        boolean retomada = pedido.premissasAnteriores() != null;
         var anteriores = retomada ? objeto(pedido.premissasAnteriores()) : Map.<String, Object>of();
         var entrada = retomada ? json(Map.of("pedido", pedido.texto(), "premissasAnteriores", anteriores)) : pedido.texto();
         if (retomada && entrada.getBytes(StandardCharsets.UTF_8).length > MAX_PEDIDO_BYTES) {
@@ -278,15 +278,23 @@ public final class JornadaSimulacao {
         long inicio = nanoTempo.getAsLong();
         var contratos = planejamentoExplicito ? Map.of(PLANEJAR, ClienteMcpFinanciamento.contratoPlanejamentoLocal())
                 : descobrir(sessao, ferramentaSolicitada, inicio);
+        var contratosModelo = contratos;
+        if (web && retomada) {
+            if (!contratos.containsKey(SIMULAR)) {
+                throw new ClienteMcpFinanciamento.ContratoIncompativel("Simulação indisponível na retomada.");
+            }
+            contratosModelo = Map.of(SIMULAR, contratos.get(SIMULAR));
+        }
 
         Map<String, Object> argumentos;
         String apresentacao;
         String ferramenta;
         boolean planejamento;
+        List<String> reaproveitadas = List.of();
         try (var etapa = metricas.etapa("financeira", "interpretacao")) {
             try {
                 var proposta = estruturado ? new Proposta(PLANEJAR, objeto(entrada))
-                        : interpretar(entrada, retomada, contratos, inicio, envioExterno, automatico);
+                        : interpretar(entrada, retomada, contratosModelo, inicio, envioExterno, automatico);
                 ferramenta = proposta.ferramenta();
                 var contrato = contratos.get(ferramenta);
                 argumentos = proposta.argumentos();
@@ -301,11 +309,14 @@ public final class JornadaSimulacao {
                 // Congelar a coleção antes de exibir e enviar a mesma proposta.
                 argumentos = fixarArgumentos(argumentos, planejamento);
                 var premissas = json(argumentos);
-                if (automatico) {
+                if (retomada) {
+                    reaproveitadas = camposReaproveitados(anteriores, argumentos);
+                    apresentacao = premissas + "\nPremissas reaproveitadas: " + String.join(", ", reaproveitadas) + ".";
+                } else if (automatico) {
                     var operacao = planejamento ? "Planejar financiamento" : "Simular desconto";
                     apresentacao = "Operação proposta — " + operacao + "\n" + premissas;
                 } else {
-                    apresentacao = retomada ? apresentarRetomada(anteriores, argumentos, premissas) : premissas;
+                    apresentacao = premissas;
                 }
                 etapa.resultado("sucesso");
             } catch (Falha falha) {
@@ -319,7 +330,8 @@ public final class JornadaSimulacao {
         }
         long concluida = nanoTempo.getAsLong();
         exigirPrazoInterpretacao(inicio, concluida);
-        return new Preparada(ferramenta, argumentos, apresentacao, Map.copyOf(contratos), automatico, concluida - inicio);
+        return new Preparada(ferramenta, argumentos, apresentacao, Map.copyOf(contratos), automatico, concluida - inicio,
+                reaproveitadas);
     }
 
     private void confirmar(Preparada preparada, Predicate<String> confirmar) {
@@ -333,7 +345,7 @@ public final class JornadaSimulacao {
     }
 
     private Turno consultar(Preparada preparada, ClienteMcpFinanciamento.Sessao sessao,
-            MetricasInferencia.Etapa turno, long inicio, Duration prazo) {
+            MetricasInferencia.Etapa turno, long inicio, Duration prazo, boolean reterSimulacao) {
         var ferramenta = preparada.ferramenta();
         var argumentos = preparada.argumentos();
         var contrato = preparada.contratos().get(ferramenta);
@@ -359,7 +371,7 @@ public final class JornadaSimulacao {
         }
         var resultado = json(dados);
         restante(inicio, LIMITE_ATIVO);
-        if (planejamento || preparada.automatico()) {
+        if (planejamento || !reterSimulacao) {
             turno.resultado(Boolean.TRUE.equals(resposta.isError()) ? "rejeitada" : "sucesso");
             return new Turno(resultado, null, false, dados);
         }
@@ -507,18 +519,16 @@ public final class JornadaSimulacao {
         };
     }
 
-    private static String apresentarRetomada(Map<String, Object> anteriores, Map<String, Object> argumentos,
-            String premissas) {
+    private static List<String> camposReaproveitados(Map<String, Object> anteriores, Map<String, Object> argumentos) {
         if (anteriores.get("referenciaAgenda") == null || anteriores.get("iuds") == null
                 || !Objects.equals(anteriores.get("referenciaAgenda"), argumentos.get("referenciaAgenda"))
                 || !Objects.equals(anteriores.get("iuds"), argumentos.get("iuds"))) {
             throw new Falha("RECORTE_ALTERADO");
         }
-        var reaproveitadas = CAMPOS_PREMISSAS.stream()
+        return CAMPOS_PREMISSAS.stream()
                 .filter(campo -> anteriores.containsKey(campo) && argumentos.containsKey(campo)
                         && Objects.equals(anteriores.get(campo), argumentos.get(campo)))
                 .toList();
-        return premissas + "\nPremissas reaproveitadas: " + String.join(", ", reaproveitadas) + ".";
     }
 
     private static Map<String, Object> fixarArgumentos(Map<String, Object> argumentos, boolean planejamento) {
@@ -704,7 +714,7 @@ public final class JornadaSimulacao {
 
     record Preparada(String ferramenta, Map<String, Object> argumentos, String apresentacao,
                      Map<String, ClienteMcpFinanciamento.ContratoSimulacao> contratos, boolean automatico,
-                     long tempoAtivo) { }
+                     long tempoAtivo, List<String> reaproveitadas) { }
 
     record Pedido(String texto, String premissasAnteriores) { }
 
@@ -732,7 +742,8 @@ public final class JornadaSimulacao {
             return switch (getMessage()) {
                 case "PEDIDO_INVALIDO", "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "CANCELADA",
                         "TEMPO_MODELO_ESGOTADO", "FALHA_MODELO", "FALHA_MODELO_RETOMADA",
-                        "RETOMADA_SEM_CONTEXTO", "RETOMADA_INVALIDA", "RECORTE_ALTERADO", "CONTEXTO_EXCEDIDO" -> false;
+                        "RETOMADA_SEM_CONTEXTO", "RETOMADA_INVALIDA", "RECORTE_ALTERADO", "CONTEXTO_EXCEDIDO",
+                        "ESCLARECIMENTO_NECESSARIO" -> false;
                 default -> true;
             };
         }

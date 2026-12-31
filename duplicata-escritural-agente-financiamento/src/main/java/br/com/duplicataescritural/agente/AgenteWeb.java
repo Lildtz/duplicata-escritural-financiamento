@@ -165,7 +165,8 @@ class AgenteWeb {
                         .requestMatchers(HttpMethod.GET, LOGIN, RAIZ + "/estilo.css").permitAll()
                         .requestMatchers(HttpMethod.POST, LOGIN).permitAll()
                         .requestMatchers(HttpMethod.GET, RAIZ).hasAuthority("USAR_CONVERSA")
-                        .requestMatchers(HttpMethod.POST, RAIZ + "/propor", RAIZ + "/confirmar", RAIZ + "/cancelar")
+                        .requestMatchers(HttpMethod.POST, RAIZ + "/propor", RAIZ + "/confirmar", RAIZ + "/cancelar",
+                                RAIZ + "/retomar", RAIZ + "/limpar")
                         .hasAuthority("USAR_CONVERSA")
                         .anyRequest().denyAll())
                 .build();

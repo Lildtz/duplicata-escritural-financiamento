@@ -63,31 +63,53 @@ final class PaginaConversa {
     }
 
     @GetMapping
-    String conversa() {
+    String conversa(HttpSession sessao, Model pagina) {
+        mostrarMemoria(pagina, estado(sessao));
         return PAGINA;
     }
 
     @PostMapping("/propor")
     String propor(HttpServletRequest req, HttpSession sessao, Model pagina, HttpServletResponse resp) {
+        return preparar(req, estado(sessao), pagina, resp, false);
+    }
+
+    @PostMapping("/retomar")
+    String retomar(HttpServletRequest req, HttpSession sessao, Model pagina, HttpServletResponse resp) {
+        return preparar(req, estado(sessao), pagina, resp, true);
+    }
+
+    private String preparar(HttpServletRequest req, Estado estado, Model pagina, HttpServletResponse resp,
+            boolean retomar) {
         var pedido = campo(req, "pedido");
+        mostrarMemoria(pagina, estado);
         if (pedido == null) {
             return aviso(pagina, resp, 400, "Pedido inválido", "Envie um único pedido de financiamento.");
         }
-        var estado = estado(sessao);
         if (!estado.iniciarPedido()) {
             return ocupada(pagina, resp);
         }
-        try (var mcp = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-            var preparada = jornada.prepararWeb(pedido, mcp, token);
+        try {
+            var anteriores = retomar ? estado.memoria() : null;
+            if (retomar && anteriores == null) {
+                throw new JornadaSimulacao.Falha("RETOMADA_SEM_CONTEXTO");
+            }
+            JornadaSimulacao.Preparada preparada;
+            try (var mcp = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
+                preparada = jornada.prepararWeb(new JornadaSimulacao.Pedido(pedido, anteriores), mcp, token);
+            }
             pagina.addAttribute("operacao", ClienteMcpFinanciamento.PLANEJAR.equals(preparada.ferramenta())
                     ? "Planejar financiamento" : "Simular desconto");
             pagina.addAttribute("premissas", premissas(preparada.argumentos()));
+            pagina.addAttribute("reaproveitadas", preparada.reaproveitadas());
+            pagina.addAttribute("retomada", retomar);
             pagina.addAttribute("pedido", pedido);
             pagina.addAttribute("referencia", estado.publicar(preparada));
             return PAGINA;
         } catch (RuntimeException falha) {
+            limparSeNecessario(estado, falha);
             return falha(pagina, resp, falha);
         } finally {
+            mostrarMemoria(pagina, estado);
             estado.liberar();
         }
     }
@@ -97,14 +119,24 @@ final class PaginaConversa {
         var estado = estado(sessao);
         var preparada = estado.consumir(campo(req, "referencia"), true);
         if (preparada == null) {
+            mostrarMemoria(pagina, estado);
             return indisponivel(pagina, resp);
         }
         try (var mcp = new ClienteMcpFinanciamento().abrir(recurso, token, tls)) {
-            var dados = jornada.executarWeb(preparada, mcp).dados();
+            var turno = jornada.executarWeb(preparada, mcp);
+            var dados = turno.dados();
+            if (turno.atualizarMemoria()) {
+                estado.atualizarMemoria(turno.premissas());
+            } else if ("FALHA".equals(dados.get("estado")) && !"PARAMETROS_INVALIDOS".equals(dados.get("codigo"))) {
+                estado.atualizarMemoria(null);
+            }
             var linhas = ResumoFinanceiro.formatar(dados).lines().toList();
             pagina.addAttribute("tituloResultado", linhas.getFirst());
             pagina.addAttribute("resultado", linhas.subList(1, linhas.size()));
             pagina.addAttribute("bloqueado", "FALHA".equals(dados.get("estado")));
+            if (ClienteMcpFinanciamento.SIMULAR.equals(preparada.ferramenta()) && !"FALHA".equals(dados.get("estado"))) {
+                pagina.addAttribute("taxaResultado", taxaMensal(preparada.argumentos()));
+            }
             var composicao = dados.get("diagnostico") instanceof Map<?, ?> diagnostico
                     ? diagnostico.get("melhorComposicao") : dados.get("composicao");
             if (composicao instanceof Map<?, ?> selecao && selecao.get("duplicatas") instanceof List<?> itens) {
@@ -112,19 +144,45 @@ final class PaginaConversa {
             }
             return PAGINA;
         } catch (RuntimeException falha) {
+            limparSeNecessario(estado, falha);
             return falha(pagina, resp, falha);
         } finally {
+            mostrarMemoria(pagina, estado);
             estado.liberar();
         }
     }
 
     @PostMapping("/cancelar")
     String cancelar(HttpServletRequest req, HttpSession sessao, Model pagina, HttpServletResponse resp) {
-        if (estado(sessao).consumir(campo(req, "referencia"), false) == null) {
+        var estado = estado(sessao);
+        mostrarMemoria(pagina, estado);
+        if (estado.consumir(campo(req, "referencia"), false) == null) {
             return indisponivel(pagina, resp);
         }
         jornada.cancelarWeb();
         return aviso(pagina, resp, 200, "Consulta cancelada", "Você pode iniciar outro pedido.");
+    }
+
+    @PostMapping("/limpar")
+    String limpar(HttpServletRequest req, HttpSession sessao, Model pagina, HttpServletResponse resp) {
+        var estado = estado(sessao);
+        if (!req.getParameterMap().keySet().equals(Set.of("_csrf")) || req.getParameterValues("_csrf").length != 1) {
+            return aviso(pagina, resp, 400, "Solicitação inválida", "Use a ação de limpar premissas da conversa.");
+        }
+        if (!estado.limpar()) {
+            return ocupada(pagina, resp);
+        }
+        return aviso(pagina, resp, 200, "Premissas limpas", "Envie um pedido completo para iniciar outra simulação.");
+    }
+
+    private static void mostrarMemoria(Model pagina, Estado estado) {
+        pagina.addAttribute("podeRetomar", estado.memoria() != null);
+    }
+
+    private static void limparSeNecessario(Estado estado, RuntimeException falha) {
+        if (!(falha instanceof JornadaSimulacao.Falha conhecida) || conhecida.limparMemoria()) {
+            estado.atualizarMemoria(null);
+        }
     }
 
     private static String campo(HttpServletRequest req, String nome) {
@@ -145,7 +203,6 @@ final class PaginaConversa {
     }
 
     private static List<Premissa> premissas(Map<String, Object> argumentos) {
-        var taxa = new BigDecimal((String) argumentos.get("taxaDescontoMensal")).movePointRight(2);
         var regime = switch ((String) argumentos.get("enquadramentoIof")) {
             case "REGIME_GERAL_PJ" -> "Regime geral PJ";
             case "SIMPLES_NACIONAL_COMPROVADO" -> "Simples Nacional comprovado";
@@ -154,19 +211,26 @@ final class PaginaConversa {
             default -> "Desconhecido";
         };
         return Arrays.asList(
-                new Premissa("Agenda", List.of((String) argumentos.get("referenciaAgenda"))),
-                new Premissa("Duplicatas (IUDs)", ((List<?>) argumentos.get("iuds")).stream().map(Object::toString).toList()),
-                new Premissa("Taxa mensal", List.of(ResumoFinanceiro.numero(taxa.toPlainString(), 0) + "%")),
-                new Premissa("Regime de IOF", List.of(regime)),
-                new Premissa("Tarifa", List.of(argumentos.get("tarifa") == null ? "Desconhecida"
+                new Premissa("referenciaAgenda", "Agenda", List.of((String) argumentos.get("referenciaAgenda"))),
+                new Premissa("iuds", "Duplicatas (IUDs)", ((List<?>) argumentos.get("iuds")).stream().map(Object::toString).toList()),
+                new Premissa("taxaDescontoMensal", "Taxa mensal", List.of(taxaMensal(argumentos))),
+                new Premissa("enquadramentoIof", "Regime de IOF", List.of(regime)),
+                new Premissa("tarifa", "Tarifa", List.of(argumentos.get("tarifa") == null ? "Desconhecida"
                         : ResumoFinanceiro.reais(argumentos.get("tarifa")))),
                 argumentos.get("valorAlvoLiquido") == null ? null
-                        : new Premissa("Meta de líquido", List.of(ResumoFinanceiro.reais(argumentos.get("valorAlvoLiquido")))),
+                        : new Premissa("valorAlvoLiquido", "Meta de líquido", List.of(ResumoFinanceiro.reais(argumentos.get("valorAlvoLiquido")))),
                 argumentos.get("concentracaoNominalMaximaPorSacado") instanceof String teto
-                        ? new Premissa("Teto por Sacado", List.of(ResumoFinanceiro.numero(teto, 0) + "% do nominal")) : null,
+                        ? new Premissa("concentracaoNominalMaximaPorSacado", "Teto por Sacado",
+                                List.of(ResumoFinanceiro.numero(teto, 0) + "% do nominal")) : null,
                 argumentos.get("prazoMaximoDiasCorridos") instanceof Number prazo
-                        ? new Premissa("Prazo máximo por Duplicata", List.of(prazo + " dias corridos")) : null)
+                        ? new Premissa("prazoMaximoDiasCorridos", "Prazo máximo por Duplicata",
+                                List.of(prazo + " dias corridos")) : null)
                 .stream().filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static String taxaMensal(Map<String, Object> argumentos) {
+        var percentual = new BigDecimal((String) argumentos.get("taxaDescontoMensal")).movePointRight(2);
+        return ResumoFinanceiro.numero(percentual.toPlainString(), 0) + "%";
     }
 
     private static String falha(Model pagina, HttpServletResponse resp, RuntimeException falha) {
@@ -178,6 +242,9 @@ final class PaginaConversa {
             return switch (erro.getMessage()) {
                 case "ESCLARECIMENTO_NECESSARIO" -> aviso(pagina, resp, 422, "Preciso de mais informações",
                         "Indique se quer estimar o líquido ou atingir uma meta. Confira Agenda, IUDs, taxa mensal, IOF e tarifa.");
+                case "RETOMADA_SEM_CONTEXTO", "RETOMADA_INVALIDA", "RECORTE_ALTERADO" ->
+                        aviso(pagina, resp, 422, "Retomada indisponível",
+                                "Envie um pedido completo com a Agenda, os IUDs e as condições da simulação.");
                 case "PROPOSTA_INVALIDA", "ARGUMENTOS_INVALIDOS", "PEDIDO_INVALIDO", "CONTEXTO_EXCEDIDO", "CREDENCIAL_NO_PEDIDO" ->
                         aviso(pagina, resp, 422, "Pedido não aceito", "Revise as condições e envie um pedido com dados fictícios.");
                 case "TEMPO_MODELO_ESGOTADO", "TEMPO_MCP_ESGOTADO", "TEMPO_TOTAL_ESGOTADO" ->
@@ -204,12 +271,13 @@ final class PaginaConversa {
         return PAGINA;
     }
 
-    record Premissa(String rotulo, List<String> valores) { }
+    record Premissa(String campo, String rotulo, List<String> valores) { }
 
     static final class Estado {
         private static final long VIGENCIA = Duration.ofMinutes(5).toNanos();
         private final LongSupplier nanoTempo;
         private Pendente pendente;
+        private String memoria;
         private boolean ocupada;
 
         Estado(LongSupplier nanoTempo) {
@@ -246,6 +314,23 @@ final class PaginaConversa {
 
         synchronized void liberar() {
             ocupada = false;
+        }
+
+        synchronized String memoria() {
+            return memoria;
+        }
+
+        synchronized void atualizarMemoria(String premissas) {
+            memoria = premissas;
+        }
+
+        synchronized boolean limpar() {
+            if (ocupada) {
+                return false;
+            }
+            memoria = null;
+            pendente = null;
+            return true;
         }
 
         private record Pendente(String referencia, JornadaSimulacao.Preparada proposta, long criada) { }

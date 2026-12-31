@@ -157,7 +157,8 @@ class JornadaPlanejamentoTests {
             return respostaModelo(100, comando);
         }, relogio::get);
         configurarCatalogo(List.of(ferramenta(), ferramenta(SIMULAR)), null);
-        var preparada = jornada.prepararWeb("Quero receber ao menos R$ 380 líquidos.", sessao, "bearer-fixture");
+        var preparada = jornada.prepararWeb(new JornadaSimulacao.Pedido("Quero receber ao menos R$ 380 líquidos.", null),
+                sessao, "bearer-fixture");
         verify(cliente, never()).callTool(any(CallToolRequest.class));
         assertThat(preparada.tempoAtivo()).isEqualTo(Duration.ofSeconds(29).toNanos());
         relogio.addAndGet(Duration.ofMinutes(4).toNanos());
@@ -215,7 +216,7 @@ class JornadaPlanejamentoTests {
     void webDescartaPropostaExpiradaESubstituida() {
         var relogio = new AtomicLong();
         var estado = new PaginaConversa.Estado(relogio::get);
-        var proposta = new JornadaSimulacao.Preparada(PLANEJAR, Map.of(), "", Map.of(), true, 0);
+        var proposta = new JornadaSimulacao.Preparada(PLANEJAR, Map.of(), "", Map.of(), true, 0, List.of());
         assertThat(estado.iniciarPedido()).isTrue();
         var primeira = estado.publicar(proposta);
         estado.liberar();

@@ -64,6 +64,10 @@
                     <h4>Duplicatas da composição (IUDs)</h4>
                     <ul class="iuds"><li th:each="iud : ${composicao}" th:text="${iud}"></li></ul>
                 </div>
+                <div class="resposta-intencao" th:if="${destinoIntencao != null}">
+                    <a id="abrir-intencoes" th:href="${destinoIntencao}" referrerpolicy="no-referrer">Abrir registro de interesse no Banco DUP</a>
+                    <p>Confira e informe as premissas no Banco DUP para revisar a composição antes de registrar interesse.</p>
+                </div>
             </section>
 
             <section class="cartao" th:if="${tituloAviso != null}" th:classappend="${bloqueado ? 'bloqueio' : ''}"

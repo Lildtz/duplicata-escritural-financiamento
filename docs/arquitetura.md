@@ -84,7 +84,7 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 
 ### Interface conversacional do Agente de Financiamento
 
-O incremento 1 do ADR 0025 está em Code Review local. O diagrama mostra a candidata sobre os containers atuais.
+Os incrementos 1 e 2 do ADR 0025 foram aprovados em Code Review. O diagrama inclui a navegação do incremento 3, em Code Review local.
 
 ```mermaid
 flowchart LR
@@ -92,7 +92,7 @@ flowchart LR
     agente -->|"Inferência local"| modelo["Ollama · modelo simulado na fixture"]
     agente -->|"MCP HTTPS · Bearer de leitura"| dup["Financiamento API · cálculo em Java"]
     dup -->|"RDE · leitura protegida"| sig["Signatária · fotografia e Opt-in"]
-    operador -->|"HTTPS local · sessão própria de /intencoes"| dup
+    operador -->|"Após meta atingida · GET /intencoes · sessão própria do Banco DUP"| dup
 ```
 
 A confirmação das premissas no Agente autoriza apenas a consulta financeira. O registro de interesse segue os controles da interface própria do Banco DUP. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
@@ -104,9 +104,19 @@ Os incrementos 1 e 2 do ADR 0024, integrados pelo PR #76, oferecem a interface o
 ```mermaid
 sequenceDiagram
     actor Operador
+    participant Agente as Agente · sessão conversacional
     participant Banco as Banco DUP · Spring MVC e Security
     participant RDE as Signatária · RDE
     participant Base as PostgreSQL próprio do Banco DUP
+    opt Navegação a partir do Agente
+        Operador->>Agente: Confirmar premissas do planejamento
+        Agente->>Banco: Planejar via MCP HTTPS de leitura
+        Banco->>RDE: Ler fotografia autorizada
+        Banco-->>Agente: Resultado do planejamento
+        Agente-->>Operador: Link fixo após meta atingida no recorte
+        Operador->>Banco: Abrir /intencoes por GET
+        Banco-->>Operador: Exigir sessão própria do Banco DUP
+    end
     Operador->>Banco: Preparar composição via HTTPS e CSRF
     Banco->>RDE: Ler fotografia autorizada
     Banco->>Base: Persistir revisão imutável

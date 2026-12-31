@@ -1291,7 +1291,8 @@ class TransporteMcpHttpTests {
             var respostas = List.of(primeira.get(30, TimeUnit.SECONDS), segunda.get(30, TimeUnit.SECONDS));
             assertThat(respostas).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 409);
             assertThat(respostas.stream().filter(r -> r.statusCode() == 200).findFirst().orElseThrow().body())
-                    .contains("Líquido estimado de R$ 9.617,35", "Fotografia da Agenda em 10/01/2026");
+                    .contains("Líquido estimado de R$ 9.617,35", "Fotografia da Agenda em 10/01/2026")
+                    .doesNotContain("abrir-intencoes");
             verificarLeiturasDoPainel(List.of(IUD));
 
             clearInvocations(rde);
@@ -1311,15 +1312,18 @@ class TransporteMcpHttpTests {
 
             configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
             var plano = novaSessao.propor(PEDIDO_PLANEJAR);
-            assertThat(plano.body()).contains("Planejar financiamento", "R$ 380,00", "60% do nominal", "30 dias corridos");
+            assertThat(plano.body()).contains("Planejar financiamento", "R$ 380,00", "60% do nominal", "30 dias corridos")
+                    .doesNotContain("abrir-intencoes");
             var planejada = novaSessao.post("/confirmar", "referencia=" + campoHtml(plano.body(), "referencia"));
-            assertThat(planejada.body()).contains("Meta atingida no recorte", "Duplicatas da composição", "R$ 387,50");
+            assertThat(planejada.body()).contains("Meta atingida no recorte", "Duplicatas da composição", "R$ 387,50",
+                    "href=\"" + origem + "/intencoes\"", "referrerpolicy=\"no-referrer\"");
             verificarLeiturasDoPainel(iudsPainel());
             clearInvocations(rde);
 
             var alheia = campoHtml(novaSessao.propor(PEDIDO_BLOQUEADO).body(), "referencia");
             assertThat(novaSessao.post("/confirmar", "referencia=" + alheia).body())
-                    .contains("Agenda indisponível para esta solicitação").doesNotContain("Líquido estimado de", "agenda-alheia");
+                    .contains("Agenda indisponível para esta solicitação")
+                    .doesNotContain("Líquido estimado de", "agenda-alheia", "abrir-intencoes");
             verifyNoInteractions(rde);
         }
     }

@@ -1257,7 +1257,7 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 #### Interface conversacional do Agente de Financiamento
 
-O ADR 0025 aprova o modo web local do Agente. O incremento 1 foi aprovado em Code Review e cobre pedido independente, revisão de premissas, simulação e planejamento por MCP HTTPS. O incremento 2 foi aprovado em Code Review e acrescenta a retomada explícita da última simulação com confirmação a cada consulta. As capturas usam modelo simulado. A navegação para a interface de registro pertence ao incremento 3. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
+O ADR 0025 aprova o modo web local do Agente. Os três incrementos estão tecnicamente concluídos e aprovados em Code Review. A entrega cobre simulação, planejamento por MCP HTTPS, retomada explícita e navegação ao registro independente após um planejamento atendido. As capturas usam modelo simulado e mostram o registro confirmado e o bloqueio após Opt-out. O aceite operacional com modelos reais segue pendente. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Jornada integrada e reprodução](evidencias/interface-conversacional/registro/README.md)
 
 #### Registro de intenção de financiamento
 

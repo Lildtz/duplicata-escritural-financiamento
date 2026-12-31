@@ -259,6 +259,8 @@ O modo web local do ADR 0025 está em Code Review local. Execute com Java 21, Ba
 
 Use um certificado para `127.0.0.1` confiável no navegador. Configure o truststore da JVM do Agente para validar o certificado HTTPS do Banco DUP. Inicie `java -jar JAR_DO_AGENTE --web` e abra `https://127.0.0.1:8443/conversa`, ajustando a porta quando configurada. Para reproduzir com modelo simulado, use a fixture HTTPS e o Chrome headless do roteiro. [Guia do Agente](../../docs/agente-financiamento.md#modo-web-local) · [Roteiro de reprodução](../../docs/evidencias/interface-conversacional/README.md)
 
+Para usar a navegação após um planejamento atendido, habilite a interface de registro na mesma origem HTTPS configurada em `AGENTE_MCP_RECURSO`. Provisione a conta própria do Banco DUP conforme a seção abaixo. O link do Agente abre o caminho fixo `/intencoes`. [Jornada integrada](../../docs/evidencias/interface-conversacional/registro/README.md)
+
 ## Registro de intenção de financiamento
 
 O incremento 2 do ADR 0024 foi aprovado em Code Review. Para o piloto com dados fictícios, inicie a API do Banco DUP no perfil `local`, com as duas opções de ativação abaixo. A interface usa acesso direto em `https://127.0.0.1:8080/intencoes`, com certificado cujo SAN inclui `127.0.0.1` e que o navegador reconhece como confiável.

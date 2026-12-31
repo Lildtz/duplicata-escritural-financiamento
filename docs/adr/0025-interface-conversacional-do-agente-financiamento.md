@@ -1,6 +1,6 @@
 # ADR 0025 — Interface conversacional do Agente de Financiamento
 
-**Status** — Decisão arquitetural aceita. Incremento 1 aprovado em Code Review. Incremento 2 aprovado em Code Review sobre `65e191ed61ca66722ff275cd4b604d54aa61b485`. Incremento 3 pendente.
+**Status** — Decisão arquitetural aceita. Os três incrementos estão tecnicamente concluídos e aprovados em Code Review. O aceite operacional com modelos reais segue pendente.
 
 **Base da decisão** — `d77fb3d0a7646a6ca25440880b2697c1ebdc243d` (`origin/main`). A candidata local parte de `06b962d93e55d5810e5c912b200ab8386b9ffaea`, com a mesma árvore.
 
@@ -30,15 +30,23 @@ A sessão web retém as premissas da última simulação confirmada com resposta
 
 Um pedido completo continua independente. Planejamento não alimenta a memória de simulação. Cancelamento e falhas reconhecidamente locais preservam as premissas anteriores. Recusa de acesso e falha incerta descartam a memória. **Limpar premissas da sessão** descarta também a proposta pendente. A expiração e o logout invalidam a sessão. O servidor retém somente as premissas autorizadas. A comparação financeira documenta duas respostas calculadas e validadas na mesma sessão da fixture, sem alimentar o modelo com resultados ou transcrições. [ADR 0017](0017-memoria-conversacional-do-agente-financiamento.md) · [Capturas e reprodução](../evidencias/interface-conversacional/README.md#retomada-da-simulação)
 
+## Incremento 3 — Navegação para registro independente
+
+Quando o resultado MCP validado do planejamento é `ATENDIDO`, o Agente exibe **Abrir registro de interesse no Banco DUP**. O destino tem o caminho fixo `/intencoes` na origem HTTPS já configurada para o MCP. O navegador segue o link por GET, sem parâmetros, fragmento, Referer ou transferência de sessão. A origem do destino é provisionada pela configuração do Agente.
+
+A interface do Banco DUP exige sua própria autenticação e autorização. O operador informa as premissas no formulário e confere a composição calculada na revisão do Banco DUP. Somente o clique **Registrar interesse no financiamento** confirma a revisão exibida. O caso de uso do ADR 0024 revalida a autorização na Signatária e emite o protocolo após o commit. Se o Opt-out já estiver efetivo na revalidação, o Banco DUP bloqueia a confirmação. A repetição de uma revisão registrada recupera o mesmo protocolo. [ADR 0024](0024-registro-de-intencao-de-financiamento.md) · [Jornada integrada e reprodução](../evidencias/interface-conversacional/registro/README.md)
+
 ## Incrementos e critérios de aceite
 
 | Incremento | Critérios |
 | --- | --- |
 | **1. Conversa, revisão e resultado** | Verificar as duas operações e seus valores em MCP HTTPS. Confirmar correspondência entre premissas exibidas e argumentos usados, recusa por CSRF, sessão, credencial e origem, consumo atômico sob concorrência, prazo cumulativo, redescoberta e ausência de reenvio. Abstenção e cancelamento deixam zero consultas financeiras. Resposta incompatível é sanitizada. Verificar regressões da CLI e capturas reais dos resultados e bloqueios. |
 | **2. Retomada explícita** | Retomar somente as premissas da última simulação válida, preservar Agenda e ordem dos IUDs, mostrar os campos reaproveitados e exigir nova confirmação. Verificar isolamento, limite de memória e descarte conforme o ADR 0017. |
-| **3. Navegação para registro independente** | Proposta aceita com implementação pendente. Após `ATENDIDO`, oferecer navegação sem dados financeiros para `/intencoes`. O operador usa sua sessão própria no Banco DUP, informa as premissas, confere a revisão calculada ali e confirma o registro. O fluxo verifica protocolo após commit, repetição e bloqueio após Opt-out. A redigitação evita transferência de estado entre sessões. |
+| **3. Navegação para registro independente** | Após `ATENDIDO`, oferecer navegação sem dados financeiros para `/intencoes`. O operador usa sua sessão própria no Banco DUP, informa as premissas, confere a revisão calculada ali e confirma o registro. O fluxo verifica protocolo após commit, repetição e bloqueio após Opt-out. A redigitação evita transferência de estado entre sessões. |
 
 ## Evidência e documentação
+
+No incremento 3, o build offline do Agente aprovou 205 testes. A seleção do Banco DUP aprovou 72 testes, incluindo a jornada integrada no Chrome com Signatária e PostgreSQL reais da fixture. A captura de navegador específica dos incrementos anteriores ficou fora desta rodada. As dez capturas do incremento 3 mostram a navegação, o registro, a recuperação do protocolo e o bloqueio após Opt-out. [Jornada integrada e reprodução](../evidencias/interface-conversacional/registro/README.md)
 
 Na verificação do incremento 2, o build offline do Agente aprovou 205 testes. As suítes focadas de configuração e transporte MCP do Banco DUP aprovaram 72 testes, incluindo a retomada HTTPS e as três capturas reais com Chrome. A fixture confirmou os valores de ambas as simulações com as execuções equivalentes da CLI. [Evidência da retomada](../evidencias/interface-conversacional/README.md#retomada-da-simulação)
 

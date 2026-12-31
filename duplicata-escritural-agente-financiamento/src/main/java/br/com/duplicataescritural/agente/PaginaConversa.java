@@ -134,6 +134,9 @@ final class PaginaConversa {
             pagina.addAttribute("tituloResultado", linhas.getFirst());
             pagina.addAttribute("resultado", linhas.subList(1, linhas.size()));
             pagina.addAttribute("bloqueado", "FALHA".equals(dados.get("estado")));
+            if (ClienteMcpFinanciamento.PLANEJAR.equals(preparada.ferramenta()) && "ATENDIDO".equals(dados.get("estado"))) {
+                pagina.addAttribute("destinoIntencao", recurso.resolve("/intencoes"));
+            }
             if (ClienteMcpFinanciamento.SIMULAR.equals(preparada.ferramenta()) && !"FALHA".equals(dados.get("estado"))) {
                 pagina.addAttribute("taxaResultado", taxaMensal(preparada.argumentos()));
             }

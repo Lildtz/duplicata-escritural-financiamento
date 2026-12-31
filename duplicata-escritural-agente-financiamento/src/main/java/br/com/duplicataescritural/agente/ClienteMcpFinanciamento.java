@@ -41,11 +41,7 @@ public final class ClienteMcpFinanciamento {
     }
 
     Sessao abrir(URI recurso, String token, SSLContext tls) {
-        if (!"https".equals(recurso.getScheme()) || !"127.0.0.1".equals(recurso.getHost())
-                || recurso.getPort() == 0 || !"/mcp".equals(recurso.getRawPath())
-                || recurso.getRawUserInfo() != null || recurso.getRawQuery() != null || recurso.getRawFragment() != null) {
-            throw new IllegalArgumentException("Configure o recurso HTTPS local /mcp.");
-        }
+        validarRecurso(recurso);
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("Forneça o access token MCP.");
         }
@@ -53,6 +49,7 @@ public final class ClienteMcpFinanciamento {
         var transporte = HttpClientStreamableHttpTransport.builder("https://" + recurso.getRawAuthority())
                 .endpoint("/mcp")
                 .clientBuilder(HttpClient.newBuilder().sslContext(tls)
+                        .proxy(HttpClient.Builder.NO_PROXY)
                         .followRedirects(HttpClient.Redirect.NEVER).version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(2)))
                 .jsonMapper(JSON)
@@ -72,6 +69,14 @@ public final class ClienteMcpFinanciamento {
                 .initializationTimeout(Duration.ofSeconds(5))
                 .requestTimeout(Duration.ofSeconds(23))
                 .build());
+    }
+
+    static void validarRecurso(URI recurso) {
+        if (!"https".equals(recurso.getScheme()) || !"127.0.0.1".equals(recurso.getHost())
+                || recurso.getPort() == 0 || recurso.getPort() > 65535 || !"/mcp".equals(recurso.getRawPath())
+                || recurso.getRawUserInfo() != null || recurso.getRawQuery() != null || recurso.getRawFragment() != null) {
+            throw new IllegalArgumentException("Configure o recurso HTTPS local /mcp.");
+        }
     }
 
     record Sessao(McpAsyncClient cliente) implements AutoCloseable {
@@ -188,7 +193,7 @@ public final class ClienteMcpFinanciamento {
     public record ContratoSimulacao(ToolDefinition entrada, Map<String, Object> saida) { }
 
     static final class ContratoIncompativel extends IllegalStateException {
-        private ContratoIncompativel(String mensagem) {
+        ContratoIncompativel(String mensagem) {
             super(mensagem);
         }
     }

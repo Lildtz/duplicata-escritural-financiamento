@@ -31,6 +31,10 @@ public class AgenteFinanciamento {
             "Jornada indisponível. Confira o provedor LLM selecionado e a configuração do MCP.";
 
     public static void main(String[] args) {
+        if (args.length > 0 && "--web".equals(args[0])) {
+            AgenteWeb.iniciar(Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
         var modos = new ArrayList<>(Arrays.asList(args));
         boolean resumo = modos.remove("--resumo");
         if (resumo) {

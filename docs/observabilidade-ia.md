@@ -6,6 +6,8 @@ As métricas são totais da JVM desde o início da execução. Selecione uma jan
 
 O dashboard original foi integrado à `main` pelo [PR #66](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/66). O [PR #68](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/68) acrescentou a tabela de motivos de bloqueio do ADR 0020. Consulte as [capturas do ensaio simulado](evidencias/observabilidade/README.md), a [correlação sanitizada](evidencias/observabilidade/correlacao.md) e a [semântica dos sinais](adr/0019-observabilidade-de-ia.md).
 
+No modo web do ADR 0025, a preparação e a execução ocorrem em requisições distintas. As etapas `preparacao_web` e `execucao_web` medem cada requisição ativa. `confirmacao` registra a decisão recebida pelo servidor web. A espera entre os POSTs fica fora dessas durações. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md)
+
 [Glossário do projeto](glossario.md)
 
 ## Motivos de bloqueio

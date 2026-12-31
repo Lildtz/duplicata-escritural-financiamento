@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -27,6 +28,7 @@ import java.util.stream.IntStream;
 
 import javax.sql.DataSource;
 
+import br.com.duplicataescritural.agente.SessaoAgenteFixture;
 import br.com.duplicataescritural.financiamento.FinanciamentoApplication;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde;
 import br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.InformeOptIn;
@@ -37,6 +39,11 @@ import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.restclient.RestClientCustomizer;
@@ -50,6 +57,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.aplicacao.ServicoJornadaRde.EstadoAcompanhamento.TERMINAL;
 import static br.com.duplicataescritural.financiamento.consultarecebiveis.dominio.GatewayRde.EstadoComandoOptIn.CONCLUIDO;
@@ -111,14 +119,55 @@ class RegistroIntencaoVerticalTests {
                         assertThat(optOut.processamento().estado()).isEqualTo(CONCLUIDO);
                     };
                     var saida = System.getenv("INTENCAO_EVIDENCIAS_DIR");
-                    if (saida == null || saida.isBlank()) {
+                    var integrada = System.getenv("CONVERSA_REGISTRO_EVIDENCIAS_DIR");
+                    if (integrada != null && !integrada.isBlank()) {
+                        var identidadeAgente = new IdentidadeMcpFixture(temporario.resolve("tls-agente"));
+                        var senhaAgente = UUID.randomUUID().toString();
+                        var pedido = "Planeje R$ 18.500 líquidos na Agenda " + AGENDA + " com os IUDs "
+                                + String.join(", ", iuds) + ", taxa de 1,35% ao mês, IOF do regime geral PJ, "
+                                + "tarifa de R$ 20, teto de 65% por Sacado e prazo de até 30 dias por Duplicata.";
+                        try (var agente = abrirAgente(identidade, identidadeAgente, senhaAgente, pedido, iuds)) {
+                            var origemAgente = "https://127.0.0.1:"
+                                    + agente.getEnvironment().getRequiredProperty("local.server.port");
+                            capturar(Path.of(integrada), identidade, iuds, banco, revogar,
+                                    List.of(origemAgente, identidadeAgente.impressaoChaveTls, pedido), senhaAgente);
+                        }
+                    } else if (saida == null || saida.isBlank()) {
                         verificarJornada(cliente, identidade, iuds, banco, revogar);
                     } else {
-                        capturar(Path.of(saida), identidade, iuds, banco, revogar);
+                        capturar(Path.of(saida), identidade, iuds, banco, revogar, List.of(), null);
                     }
                 }
             }
         }
+    }
+
+    private ConfigurableApplicationContext abrirAgente(IdentidadeMcpFixture identidade, IdentidadeMcpFixture https,
+            String senhaAgente, String pedido, List<String> iuds) throws Exception {
+        var propriedades = new HashMap<String, Object>();
+        https.propriedades().forEach((chave, valor) -> {
+            if (chave.startsWith("server.")) {
+                propriedades.put(chave, valor);
+            }
+        });
+        propriedades.putAll(Map.of(
+                "server.port", 0,
+                "spring.autoconfigure.exclude", "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
+                "agente.mcp.recurso", identidade.recurso,
+                "AGENTE_WEB_MCP_ACCESS_TOKEN", identidade.assinar(IdentidadeMcpFixture.EMISSOR, identidade.recurso,
+                        Instant.now().plusSeconds(600), "financiamento.planejar_financiamento", "financiador-fixture"),
+                "AGENTE_WEB_USUARIO", "operador-conversa",
+                "AGENTE_WEB_SENHA_HASH", new BCryptPasswordEncoder(10).encode(senhaAgente)));
+        var argumentos = new JsonMapper().writeValueAsString(Map.of(
+                "referenciaAgenda", AGENDA, "iuds", iuds, "valorAlvoLiquido", "18500.00", "taxaDescontoMensal", "0.0135",
+                "enquadramentoIof", "REGIME_GERAL_PJ", "tarifa", "20.00",
+                "concentracaoNominalMaximaPorSacado", "65", "prazoMaximoDiasCorridos", 30));
+        var chamada = new AssistantMessage.ToolCall("fixture", "function", "planejar_financiamento", argumentos);
+        return SessaoAgenteFixture.iniciarWeb(propriedades, prompt -> {
+            assertThat(prompt.getUserMessage().getText()).isEqualTo(pedido);
+            return new ChatResponse(List.of(new Generation(AssistantMessage.builder().toolCalls(List.of(chamada)).build())),
+                    ChatResponseMetadata.builder().usage(new DefaultUsage(480, 32)).build());
+        }, identidade.tls);
     }
 
     private ConfigurableApplicationContext abrirInterface(IdentidadeMcpFixture identidade, String url, String recibo) {
@@ -301,15 +350,31 @@ class RegistroIntencaoVerticalTests {
     }
 
     private void capturar(Path saida, IdentidadeMcpFixture identidade, List<String> iuds, JdbcTemplate banco,
-            Runnable revogar) throws Exception {
+            Runnable revogar, List<String> argumentosAgente, String senhaAgente) throws Exception {
         var diretorio = Files.createDirectory(temporario.resolve("navegador"));
         var script = Path.of("..", "docs", "evidencias", "registro-intencao-financiamento", "capturar.mjs").toAbsolutePath();
         var builder = new ProcessBuilder("node", script.toString(), diretorio.toString(), identidade.origem,
                 identidade.impressaoChaveTls, String.join(",", iuds), LIQUIDO).redirectErrorStream(true)
                 .redirectOutput(diretorio.resolve("navegador.log").toFile());
         builder.environment().put("INTENCAO_FIXTURE_SENHA", senha);
+        if (!argumentosAgente.isEmpty()) {
+            builder.command().addAll(argumentosAgente);
+            builder.environment().put("CONVERSA_FIXTURE_SENHA", senhaAgente);
+        }
         var processo = builder.start();
         try {
+            if (!argumentosAgente.isEmpty()) {
+                esperarEtapa(diretorio, processo, "planejada");
+                assertThat(registradas(banco)).isZero();
+                assertThat(revisoes(banco)).isZero();
+                var aposPlanejamento = leituras.get();
+                Files.createFile(diretorio.resolve("planejada-ok"));
+                esperarEtapa(diretorio, processo, "chegada");
+                assertThat(registradas(banco)).isZero();
+                assertThat(revisoes(banco)).isZero();
+                assertThat(leituras).hasValue(aposPlanejamento);
+                Files.createFile(diretorio.resolve("chegada-ok"));
+            }
             esperarEtapa(diretorio, processo, "revisao");
             assertThat(registradas(banco)).isZero();
             assertThat(revisoes(banco)).isEqualTo(1);
@@ -340,6 +405,12 @@ class RegistroIntencaoVerticalTests {
             Files.createDirectories(saida);
             for (var nome : List.of("preparacao.png", "revisao.png", "confirmada.png", "duplicidade.png", "bloqueio.png", "recuperacao.png")) {
                 Files.copy(diretorio.resolve(nome), saida.resolve(nome));
+            }
+            if (!argumentosAgente.isEmpty()) {
+                for (var nome : List.of("pedido-conversacional.png", "planejamento-conversacional.png", "login-banco.png",
+                        "revisao-antes-opt-out.png")) {
+                    Files.copy(diretorio.resolve(nome), saida.resolve(nome));
+                }
             }
         } finally {
             if (processo.isAlive()) {

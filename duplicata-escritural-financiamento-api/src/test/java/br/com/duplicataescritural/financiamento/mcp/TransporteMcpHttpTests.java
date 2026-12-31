@@ -5,7 +5,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.math.BigDecimal;
+import java.net.CookieManager;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -114,6 +117,9 @@ class TransporteMcpHttpTests {
             + String.join(", ", iudsPainel()) + ", taxa de 0% ao mês, IOF do regime geral PJ, tarifa de R$ 10,"
             + " concentração máxima de 60% por Sacado e vencimento máximo individual de 30 dias corridos.";
     private static final String PEDIDO_AMBIGUO = "Quero antecipar duplicatas.";
+    private static final String PEDIDO_BLOQUEADO = PEDIDO_SIMULAR.replace("agenda-fixture", "agenda-alheia");
+    private static final String PEDIDO_RETOMAR = "Altere a taxa mensal para 1%.";
+    private static final String PEDIDO_OUTRO_RECORTE = "Troque o IUD da simulação.";
     private static final Instant REFERENCIA = Instant.parse("2026-01-10T15:00:00Z");
     private static final Paginacao PRIMEIRA_PAGINA = new Paginacao(1, 25);
     private static final String INICIALIZAR = """
@@ -1242,6 +1248,324 @@ class TransporteMcpHttpTests {
             }
         }
         return true;
+    }
+
+    @Test
+    void conversaWebHttpsIsolaSessaoEConsomeUmaVez(@TempDir Path destino) throws Exception {
+        fotografiaAutorizada();
+        var identidadeWeb = new IdentidadeMcpFixture(destino);
+        try (var agente = iniciarConversa(identidadeWeb)) {
+            var base = "https://127.0.0.1:" + agente.getEnvironment().getRequiredProperty("local.server.port");
+            var navegador = new NavegadorConversa(base, identidadeWeb.tls);
+            var entrada = navegador.entrar();
+            assertThat(navegador.paginaInicial).contains("Modelo de IA simulado");
+            var cookie = entrada.headers().firstValue("set-cookie").orElseThrow();
+            assertThat(cookie).contains("DUPCONVERSA=", "Path=/conversa", "Secure", "HttpOnly", "SameSite=Strict")
+                    .doesNotContain("Domain=");
+            var chave = cookie.split(";", 2)[0];
+            var mcpComCookie = http.send(HttpRequest.newBuilder(URI.create(recurso))
+                    .header("Cookie", chave).POST(HttpRequest.BodyPublishers.ofString(INICIALIZAR)).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            assertThat(mcpComCookie.statusCode()).isEqualTo(401);
+            var webComBearer = navegador.http.send(HttpRequest.newBuilder(URI.create(base + "/conversa"))
+                    .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.discarding());
+            assertThat(webComBearer.statusCode()).isEqualTo(403);
+
+            var proposta = navegador.propor(PEDIDO_SIMULAR);
+            assertThat(proposta.body()).contains("Simular desconto", "agenda-fixture", IUD, "2%", "Regime geral PJ", "R$ 10,00")
+                    .doesNotContain(token, "valorLiquidoEstimado");
+            var valor = campoHtml(proposta.body(), "referencia");
+            var novaSessao = new NavegadorConversa(base, identidadeWeb.tls);
+            novaSessao.entrar();
+            assertThat(novaSessao.post("/confirmar", "referencia=" + valor).statusCode()).isEqualTo(409);
+            assertThat(navegador.post("/confirmar", "referencia=" + valor + "&tarifa=0").statusCode()).isEqualTo(409);
+            assertThat(navegador.enviar(navegador.formulario("/confirmar", "referencia=" + valor)
+                    .header("Origin", origem).build()).statusCode()).isEqualTo(403);
+            assertThat(navegador.enviar(navegador.formulario("/confirmar", "referencia=" + valor)
+                    .build()).statusCode()).isEqualTo(403);
+            verifyNoInteractions(rde);
+
+            var confirmacao = navegador.formulario("/confirmar", navegador.comCsrf("referencia=" + valor)).build();
+            var primeira = navegador.http.sendAsync(confirmacao, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var segunda = navegador.http.sendAsync(confirmacao, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var respostas = List.of(primeira.get(30, TimeUnit.SECONDS), segunda.get(30, TimeUnit.SECONDS));
+            assertThat(respostas).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 409);
+            assertThat(respostas.stream().filter(r -> r.statusCode() == 200).findFirst().orElseThrow().body())
+                    .contains("Líquido estimado de R$ 9.617,35", "Fotografia da Agenda em 10/01/2026")
+                    .doesNotContain("abrir-intencoes");
+            verificarLeiturasDoPainel(List.of(IUD));
+
+            clearInvocations(rde);
+            assertThat(navegador.propor(PEDIDO_AMBIGUO).body()).contains("Preciso de mais informações")
+                    .doesNotContain("Confirmar e consultar");
+            var cancelada = campoHtml(navegador.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(navegador.post("/cancelar", "referencia=" + cancelada).body()).contains("Consulta cancelada");
+            assertThat(navegador.post("/confirmar", "referencia=" + cancelada).statusCode()).isEqualTo(409);
+            var antesDeSair = campoHtml(navegador.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(navegador.post("/sair", "").statusCode()).isEqualTo(302);
+            var semSessao = navegador.post("/confirmar", "referencia=" + antesDeSair);
+            assertThat(semSessao.statusCode()).isEqualTo(302);
+            assertThat(semSessao.headers().firstValue("location").orElseThrow()).endsWith("/conversa/entrar");
+            navegador.entrar();
+            assertThat(navegador.post("/confirmar", "referencia=" + antesDeSair).statusCode()).isEqualTo(409);
+            verifyNoInteractions(rde);
+
+            configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+            var plano = novaSessao.propor(PEDIDO_PLANEJAR);
+            assertThat(plano.body()).contains("Planejar financiamento", "R$ 380,00", "60% do nominal", "30 dias corridos")
+                    .doesNotContain("abrir-intencoes");
+            var planejada = novaSessao.post("/confirmar", "referencia=" + campoHtml(plano.body(), "referencia"));
+            assertThat(planejada.body()).contains("Meta atingida no recorte", "Duplicatas da composição", "R$ 387,50",
+                    "href=\"" + origem + "/intencoes\"", "referrerpolicy=\"no-referrer\"");
+            verificarLeiturasDoPainel(iudsPainel());
+            clearInvocations(rde);
+
+            var alheia = campoHtml(novaSessao.propor(PEDIDO_BLOQUEADO).body(), "referencia");
+            assertThat(novaSessao.post("/confirmar", "referencia=" + alheia).body())
+                    .contains("Agenda indisponível para esta solicitação")
+                    .doesNotContain("Líquido estimado de", "agenda-alheia", "abrir-intencoes");
+            verifyNoInteractions(rde);
+        }
+    }
+
+    @Test
+    void retomadaWebIsolaEPreservaSomentePremissasConfirmadas(@TempDir Path destino) throws Exception {
+        fotografiaAutorizada();
+        var identidadeWeb = new IdentidadeMcpFixture(destino);
+        try (var agente = iniciarConversa(identidadeWeb)) {
+            var base = "https://127.0.0.1:" + agente.getEnvironment().getRequiredProperty("local.server.port");
+            var sessao = new NavegadorConversa(base, identidadeWeb.tls);
+            sessao.entrar();
+            var novaSessao = new NavegadorConversa(base, identidadeWeb.tls);
+            novaSessao.entrar();
+            var pedido = "pedido=" + NavegadorConversa.codificar(PEDIDO_RETOMAR);
+            var inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).statusCode()).isEqualTo(409);
+            verifyNoInteractions(rde);
+
+            inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).body()).contains("Retomar simulação", "2%");
+            verificarLeiturasDoPainel(List.of(IUD));
+            clearInvocations(rde);
+
+            assertThat(novaSessao.post("/retomar", pedido).body()).contains("Retomada indisponível")
+                    .doesNotContain(IUD, "agenda-fixture");
+            assertThat(sessao.post("/retomar", "pedido=" + NavegadorConversa.codificar(PEDIDO_OUTRO_RECORTE)).body())
+                    .contains("Retomada indisponível").doesNotContain("Confirmar e consultar");
+            assertThat(sessao.post("/retomar", "pedido=" + "a".repeat(4050)).statusCode()).isEqualTo(422);
+            var revista = sessao.post("/retomar", pedido);
+            assertThat(revista.body()).contains("Reaproveitada", "1%", IUD, "agenda-fixture");
+            var referencia = campoHtml(revista.body(), "referencia");
+            assertThat(sessao.post("/cancelar", "referencia=" + referencia).body()).contains("Retomar simulação");
+            assertThat(sessao.post("/confirmar", "referencia=" + referencia).statusCode()).isEqualTo(409);
+            referencia = campoHtml(sessao.post("/retomar", pedido).body(), "referencia");
+            verifyNoInteractions(rde);
+
+            var nova = sessao.post("/confirmar", "referencia=" + referencia);
+            assertThat(nova.body()).contains("Taxa mensal confirmada · 1%", "Retomar simulação")
+                    .doesNotContain("Líquido estimado de R$ 9.617,35");
+            verificarLeiturasDoPainel(List.of(IUD));
+            clearInvocations(rde);
+
+            var alheia = campoHtml(sessao.propor(PEDIDO_BLOQUEADO).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + alheia).body())
+                    .contains("Agenda indisponível").doesNotContain("Retomar simulação");
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            inicial = campoHtml(sessao.propor(PEDIDO_SIMULAR).body(), "referencia");
+            assertThat(sessao.post("/confirmar", "referencia=" + inicial).statusCode()).isEqualTo(200);
+            clearInvocations(rde);
+            referencia = campoHtml(sessao.post("/retomar", pedido).body(), "referencia");
+            assertThat(sessao.post("/limpar", "").body()).contains("Premissas limpas");
+            assertThat(sessao.post("/confirmar", "referencia=" + referencia).statusCode()).isEqualTo(409);
+            assertThat(sessao.post("/retomar", pedido).statusCode()).isEqualTo(422);
+            verifyNoInteractions(rde);
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CONVERSA_CHROME", matches = ".+")
+    @Timeout(120)
+    void evidenciaConversaWeb(@TempDir Path destino) throws Exception {
+        var pasta = System.getenv("CONVERSA_EVIDENCIAS_DIR");
+        assertThat(pasta).isNotBlank();
+        var saida = Files.createDirectories(Path.of(pasta)).toAbsolutePath();
+        var identidadeWeb = new IdentidadeMcpFixture(destino.resolve("tls"));
+        configurarPainel(rde, RECIBO, CNPJ_SACADOR, false);
+        var simulada = jornadaComProposta("simular_desconto_duplicatas", argumentosWebSimular("agenda-fixture").toString())
+                .executar(PEDIDO_SIMULAR, URI.create(recurso), token, identidade.tls, p -> true);
+        var liquido = json.readTree(simulada).path("custos").path("valorLiquidoEstimado").asString();
+        var simuladaComNovaTaxa = jornadaComProposta("simular_desconto_duplicatas",
+                argumentosWebSimular("agenda-fixture").put("taxaDescontoMensal", "0.01").toString())
+                .executar(PEDIDO_SIMULAR, URI.create(recurso), token, identidade.tls, p -> true);
+        var liquidoComNovaTaxa = json.readTree(simuladaComNovaTaxa).path("custos").path("valorLiquidoEstimado").asString();
+        assertThat(liquido).isEqualTo("282.16");
+        assertThat(liquidoComNovaTaxa).isNotBlank().isNotEqualTo(liquido);
+        clearInvocations(rde);
+        try (var agente = iniciarConversa(identidadeWeb)) {
+            var base = "https://127.0.0.1:" + agente.getEnvironment().getRequiredProperty("local.server.port");
+            var roteiro = Path.of("../docs/evidencias/interface-conversacional/capturar.mjs").toAbsolutePath();
+            var comando = new ProcessBuilder("node", roteiro.toString(), destino.toString(), base,
+                    identidadeWeb.impressaoChaveTls, PEDIDO_SIMULAR, PEDIDO_PLANEJAR, PEDIDO_AMBIGUO, PEDIDO_BLOQUEADO,
+                    liquido, PEDIDO_RETOMAR, liquidoComNovaTaxa)
+                    .redirectErrorStream(true).redirectOutput(destino.resolve("chrome.log").toFile());
+            comando.environment().put("CONVERSA_FIXTURE_SENHA", SENHA_FIXTURE);
+            var processo = comando.start();
+            try {
+                assertThat(processo.waitFor(90, TimeUnit.SECONDS)).isTrue();
+                assertThat(processo.exitValue()).withFailMessage(() -> lerSaidaChrome(destino)).isZero();
+            } finally {
+                if (processo.isAlive()) {
+                    processo.destroyForcibly();
+                }
+            }
+            verify(rde, times(3)).listarAgendas(PRIMEIRA_PAGINA);
+            verify(rde, times(3)).consultarAgenda("agenda", PRIMEIRA_PAGINA);
+            verify(rde, times(3)).consultarCarteira("agenda", "carteira");
+            for (var item : iudsPainel()) {
+                verify(rde, times(item.equals(IUD) ? 3 : 1)).consultarDuplicata("agenda", "carteira", item, null, PRIMEIRA_PAGINA);
+            }
+            verifyNoMoreInteractions(rde);
+            SessaoAgenteFixture.exportarWeb(agente, destino);
+            Path snapshot;
+            try (var arquivos = Files.find(destino, 2, (arquivo, atributos) ->
+                    atributos.isRegularFile() && arquivo.getFileName().toString().equals("snapshot.openmetrics"))) {
+                snapshot = arquivos.findFirst().orElseThrow();
+            }
+            var metricas = Files.readAllLines(snapshot);
+            assertThat(metricas).anyMatch(linha -> linha.startsWith(
+                    "ia_guardrails_bloqueios_total{jornada=\"financeira\",motivo=\"abstencao\"} 1"));
+            assertThat(metricas).anyMatch(linha -> linha.startsWith(
+                    "ia_guardrails_bloqueios_total{jornada=\"financeira\",motivo=\"confirmacao_cancelada\"} 1"));
+            Files.copy(snapshot, saida.resolve("snapshot.openmetrics"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            for (var tela : List.of("conversa", "revisao-simulacao", "simulacao", "revisao-planejamento", "planejamento",
+                    "esclarecimento", "cancelamento", "bloqueio", "retomada-contexto", "retomada-revisao", "retomada-resultado")) {
+                Files.copy(destino.resolve(tela + ".png"), saida.resolve(tela + ".png"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    private static String lerSaidaChrome(Path destino) {
+        try {
+            return Files.readString(destino.resolve("chrome.log"));
+        } catch (IOException falha) {
+            return "Log da captura indisponível.";
+        }
+    }
+
+    private ConfigurableApplicationContext iniciarConversa(IdentidadeMcpFixture identidadeWeb) throws JOSEException {
+        var credencial = assinar(EMISSOR, recurso, Instant.now().plusSeconds(600), ESCOPO + " " + ESCOPO_PLANEJAMENTO);
+        var propriedades = new java.util.HashMap<String, Object>();
+        identidadeWeb.propriedades().forEach((chave, valor) -> {
+            if (chave.startsWith("server.")) {
+                propriedades.put(chave, valor);
+            }
+        });
+        propriedades.put("server.port", 0);
+        propriedades.put("spring.autoconfigure.exclude", "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration");
+        propriedades.put("agente.mcp.recurso", recurso);
+        propriedades.put("AGENTE_WEB_MCP_ACCESS_TOKEN", credencial);
+        propriedades.put("AGENTE_WEB_USUARIO", "analista-web");
+        propriedades.put("AGENTE_WEB_SENHA_HASH", new BCryptPasswordEncoder(10).encode(SENHA_FIXTURE));
+        var sim = argumentosWebSimular("agenda-fixture");
+        var bloqueada = argumentosWebSimular("agenda-alheia");
+        var plano = argumentosPlanejamento("380.00", "60");
+        var uso = ChatResponseMetadata.builder().usage(new DefaultUsage(480, 32)).build();
+        return SessaoAgenteFixture.iniciarWeb(propriedades, prompt -> {
+            var pedido = prompt.getUserMessage().getText();
+            assertThat(pedido).doesNotContain(credencial);
+            if (pedido.equals(PEDIDO_AMBIGUO)) {
+                return new ChatResponse(List.of(), uso);
+            }
+            var argumentos = switch (pedido) {
+                case String texto when texto.equals(PEDIDO_SIMULAR) -> sim;
+                case String texto when texto.equals(PEDIDO_PLANEJAR) -> plano;
+                case String texto when texto.equals(PEDIDO_BLOQUEADO) -> bloqueada;
+                default -> {
+                    var envelope = json.readTree(pedido);
+                    var ajuste = envelope.path("pedido").asString();
+                    assertThat(ajuste).isIn(PEDIDO_RETOMAR, PEDIDO_OUTRO_RECORTE);
+                    var anteriores = (ObjectNode) envelope.path("premissasAnteriores");
+                    assertThat(anteriores).isEqualTo(sim);
+                    assertThat(((ToolCallingChatOptions) prompt.getOptions()).getToolCallbacks())
+                            .extracting(callback -> callback.getToolDefinition().name())
+                            .containsExactly("simular_desconto_duplicatas");
+                    var novas = anteriores.deepCopy().put("taxaDescontoMensal", "0.01");
+                    if (ajuste.equals(PEDIDO_OUTRO_RECORTE)) {
+                        novas.putArray("iuds").add(OUTRO_IUD);
+                    }
+                    yield novas;
+                }
+            };
+            var chamada = new AssistantMessage.ToolCall("fixture", "function",
+                    argumentos == plano ? PlanejarFinanciamentoMcp.NOME : "simular_desconto_duplicatas", argumentos.toString());
+            return new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                    .toolCalls(List.of(chamada)).build())), uso);
+        }, identidade.tls);
+    }
+
+    private ObjectNode argumentosWebSimular(String agenda) {
+        return argumentos(agenda).put("taxaDescontoMensal", "0.02").put("tarifa", "10.00");
+    }
+
+    private static String campoHtml(String html, String nome) {
+        var campo = Pattern.compile("name=\"" + nome + "\" value=\"([^\"]+)\"").matcher(html);
+        assertThat(campo.find()).as("campo %s presente na interface", nome).isTrue();
+        return campo.group(1);
+    }
+
+    private static final class NavegadorConversa {
+        private final String base;
+        private final HttpClient http;
+        private String csrf;
+        private String paginaInicial;
+
+        NavegadorConversa(String base, SSLContext tls) {
+            this.base = base;
+            http = HttpClient.newBuilder().sslContext(tls).cookieHandler(new CookieManager())
+                    .connectTimeout(Duration.ofSeconds(5)).build();
+        }
+
+        HttpResponse<String> entrar() throws Exception {
+            var login = enviar(HttpRequest.newBuilder(URI.create(base + "/conversa/entrar")).GET().build());
+            csrf = campoHtml(login.body(), "_csrf");
+            var entrada = post("/entrar", "username=analista-web&password=" + codificar(SENHA_FIXTURE));
+            assertThat(entrada.statusCode()).isEqualTo(302);
+            var portal = enviar(HttpRequest.newBuilder(URI.create(base + "/conversa")).GET().build());
+            assertThat(portal.statusCode()).isEqualTo(200);
+            assertThat(portal.headers().firstValue("cache-control").orElseThrow()).contains("no-store");
+            csrf = campoHtml(portal.body(), "_csrf");
+            paginaInicial = portal.body();
+            return entrada;
+        }
+
+        HttpResponse<String> propor(String pedido) throws Exception {
+            return post("/propor", "pedido=" + codificar(pedido));
+        }
+
+        HttpResponse<String> post(String rota, String campos) throws Exception {
+            return enviar(formulario(rota, comCsrf(campos)).build());
+        }
+
+        String comCsrf(String campos) {
+            return "_csrf=" + codificar(csrf) + (campos.isEmpty() ? "" : "&" + campos);
+        }
+
+        HttpRequest.Builder formulario(String rota, String corpo) {
+            return HttpRequest.newBuilder(URI.create(base + "/conversa" + rota)).timeout(Duration.ofSeconds(40))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(corpo));
+        }
+
+        HttpResponse<String> enviar(HttpRequest req) throws Exception {
+            return http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+
+        private static String codificar(String valor) {
+            return URLEncoder.encode(valor, StandardCharsets.UTF_8);
+        }
     }
 
     @Test

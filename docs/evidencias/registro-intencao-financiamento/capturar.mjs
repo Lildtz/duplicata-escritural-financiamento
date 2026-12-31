@@ -5,19 +5,26 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 
-const [diretorio, origem, chaveTls, iudsCsv, liquido] = process.argv.slice(2);
+const [diretorio, origem, chaveTls, iudsCsv, liquido, origemAgente, chaveAgente, pedido] = process.argv.slice(2);
 const chrome = process.env.INTENCAO_CHROME;
 const senha = process.env.INTENCAO_FIXTURE_SENHA;
+const senhaAgente = process.env.CONVERSA_FIXTURE_SENHA;
 assert(chrome && senha && diretorio && /^https:\/\/127\.0\.0\.1:\d+$/.test(origem) && /^[A-Za-z0-9+/]{43}=$/.test(chaveTls),
     'Execute a captura pela fixture vertical, com INTENCAO_CHROME definido.');
+if (origemAgente) {
+    assert(/^https:\/\/127\.0\.0\.1:\d+$/.test(origemAgente) && origemAgente !== origem
+        && /^[A-Za-z0-9+/]{43}=$/.test(chaveAgente) && senhaAgente && pedido);
+}
 
 const processo = spawn(chrome, [
     '--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
     '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--user-data-dir=' + join(diretorio, 'chrome'),
-    '--ignore-certificate-errors-spki-list=' + chaveTls,
+    '--ignore-certificate-errors-spki-list=' + [chaveTls, chaveAgente].filter(Boolean).join(','),
     'about:blank',
-], { stdio: 'ignore', windowsHide: true, env: { ...process.env, INTENCAO_FIXTURE_SENHA: '' } });
+], { stdio: 'ignore', windowsHide: true, env: {
+    ...process.env, INTENCAO_FIXTURE_SENHA: '', CONVERSA_FIXTURE_SENHA: '',
+} });
 const encerrado = once(processo, 'exit');
 let socket;
 
@@ -89,12 +96,12 @@ try {
     }
 
     const navegar = caminho => cdp('Page.navigate', { url: origem + caminho });
-    async function h1(titulo) {
+    async function h1(titulo, baseEsperada = origem) {
         try {
             await esperar(titulo, () => pagina((esperado, base) =>
                 location.origin === base && document.readyState === 'complete'
                 && document.querySelector('h1')?.textContent === esperado && document.styleSheets.length === 1,
-            titulo, origem));
+            titulo, baseEsperada));
         } catch (falha) {
             const paginaAtual = await pagina(() => ({
                 rota: location.pathname, titulo: document.querySelector('h1')?.textContent,
@@ -122,21 +129,77 @@ try {
 
     const preparar = () => pagina(() => document.querySelector('form[action="/intencoes/preparar"] button').click());
     const confirmar = () => pagina(() => document.querySelector('#confirmar button').click());
-    await dimensoes(1440, 900);
-    async function entrar() {
-        await h1('Registro de intenção');
+    await dimensoes(1440, origemAgente ? 1100 : 900);
+    async function autenticar(usuario, credencial) {
         await pagina((usuario, senhaFixture) => {
             document.querySelector('[name=username]').value = usuario;
             document.querySelector('[name=password]').value = senhaFixture;
             document.querySelector('button[type=submit]').click();
-        }, 'analista', senha);
+        }, usuario, credencial);
+    }
+    async function entrar() {
+        await h1('Registro de intenção');
+        await autenticar('analista', senha);
         await h1('Preparar composição');
     }
-    await navegar('/intencoes/entrar');
+
+    async function planejarNoAgente(primeiraVez) {
+        await cdp('Page.navigate', { url: origemAgente + '/conversa' });
+        if (primeiraVez) {
+            await esperar('Login próprio do Agente', () => pagina(base =>
+                location.origin === base && location.pathname === '/conversa/entrar' && !!document.querySelector('[name=password]'),
+            origemAgente));
+            await autenticar('operador-conversa', senhaAgente);
+        }
+        await h1('Agente de Financiamento', origemAgente);
+        await esperar('Conversa autenticada', () => pagina(() => !!document.querySelector('#pedido')));
+        await pagina(texto => {
+            const entrada = document.querySelector('#pedido');
+            entrada.value = texto;
+            entrada.form.requestSubmit();
+        }, pedido);
+        await esperar('Revisão do planejamento', () => pagina(() =>
+            document.querySelector('#titulo-revisao')?.textContent === 'Planejar financiamento'));
+        assert(await pagina(() => !document.querySelector('#abrir-intencoes')));
+        if (primeiraVez) await capturar('pedido-conversacional');
+        await pagina(() => document.querySelector('.revisao button[type=submit]').click());
+        await esperar('Meta atingida no recorte', () => pagina(() =>
+            document.querySelector('#titulo-resultado')?.textContent.includes('Meta atingida no recorte')));
+        assert(await pagina((destino, valor) => {
+            const link = document.querySelector('#abrir-intencoes');
+            return link?.getAttribute('href') === destino && link.referrerPolicy === 'no-referrer'
+                && document.querySelector('.resultado').textContent.includes(valor)
+                && document.querySelector('.contexto').textContent.includes('Modelo de IA simulado');
+        }, origem + '/intencoes', liquido));
+        if (primeiraVez) {
+            await capturar('planejamento-conversacional');
+            await sinalizar('planejada', 'planejada-ok');
+        }
+        await pagina(() => document.querySelector('#abrir-intencoes').click());
+        await h1('Registro de intenção');
+        assert(await pagina(() => location.pathname === '/intencoes/entrar'
+            && !location.search && !location.hash && !document.referrer));
+        if (primeiraVez) {
+            await capturar('login-banco');
+            await sinalizar('chegada', 'chegada-ok');
+        }
+    }
+
+    if (origemAgente) {
+        await planejarNoAgente(true);
+    } else {
+        await navegar('/intencoes/entrar');
+    }
     await entrar();
+    if (origemAgente) {
+        assert(await pagina(() => {
+            const formulario = document.querySelector('form[action="/intencoes/preparar"]');
+            return !formulario.elements.iuds.value && !formulario.elements.meta.value;
+        }));
+    }
     await dimensoes(390, 844);
     assert(await pagina(() => document.documentElement.scrollWidth <= innerWidth), 'Preparação responsiva em 390 px.');
-    await dimensoes(1440, 900);
+    await dimensoes(1440, origemAgente ? 1100 : 900);
     await preencher();
     await capturar('preparacao');
     await preparar();
@@ -195,12 +258,20 @@ try {
     await capturar('recuperacao');
     await sinalizar('recuperacao', 'recuperacao-ok');
 
-    await navegar('/intencoes');
+    if (origemAgente) {
+        await pagina(() => document.querySelector('form[action="/intencoes/sair"] button').click());
+        await h1('Registro de intenção');
+        await planejarNoAgente(false);
+        await entrar();
+    } else {
+        await navegar('/intencoes');
+    }
     await h1('Preparar composição');
     await preencher();
     await preparar();
     await h1('Revisar composição');
     assert.notEqual(await pagina(() => document.querySelector('#confirmar [name=revisao]').value), recibo[0]);
+    if (origemAgente) await capturar('revisao-antes-opt-out');
     await sinalizar('revogar', 'revogado');
     await confirmar();
     await h1('Agenda indisponível para esta solicitação');

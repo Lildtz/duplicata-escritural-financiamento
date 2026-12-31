@@ -6,6 +6,14 @@ A seleção de provedores foi integrada à `main` pelo PR #56, com CI pós-merge
 
 [Glossário do projeto](glossario.md)
 
+## Modo web local
+
+O incremento 1 do ADR 0025 foi aprovado em Code Review. Execute o mesmo bootJAR com `--web` e acesse `https://127.0.0.1:8443/conversa` após configurar TLS e a conta do Agente. A operação proposta e suas premissas são apresentadas antes de **Confirmar e consultar**. A referência vale cinco minutos. Cancelamento, expiração ou indisponibilidade encerram o pedido e permitem iniciar outro.
+
+Após uma simulação válida, escreva a condição que deseja mudar e escolha **Retomar simulação**. Confira as condições reaproveitadas e confirme a nova consulta. Para trocar a Agenda ou as Duplicatas, use **Enviar pedido completo**. **Limpar premissas da sessão** descarta o contexto e qualquer proposta pendente. A explicação em português usa a resposta MCP validada em Java. A fixture de evidência identifica o modelo de IA simulado na tela. [ADR 0025](adr/0025-interface-conversacional-do-agente-financiamento.md) · [Configuração local](../infra/local/README.md#interface-conversacional-do-agente) · [Capturas e reprodução](evidencias/interface-conversacional/README.md)
+
+Quando o planejamento atinge a meta, use **Abrir registro de interesse no Banco DUP** para continuar na interface do Banco DUP. Use a conta própria do banco, informe as premissas e confirme a revisão calculada ali para receber um protocolo. A confirmação do planejamento no Agente autoriza apenas a consulta. [Jornada integrada e reprodução](evidencias/interface-conversacional/registro/README.md)
+
 ## Execução
 
 1. Habilite o MCP do Banco DUP no perfil `local` conforme a [configuração do ADR 0013](adr/0013-transporte-e-seguranca-do-mcp-de-financiamento.md#configuração-local).

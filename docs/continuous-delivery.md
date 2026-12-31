@@ -1445,6 +1445,10 @@ O [PR #72](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/72)
 
 O [PR #74](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/74) integrou o incremento 1 à `main` no merge `20e09bd015222f0cfda0642761266bd2834012ab`. O check **Build e testes** da CI pós-merge foi aprovado. As três imagens dessa revisão foram publicadas no GHCR: Banco DUP API e o par Signatária API e Worker. A confirmação do mantenedor para esse SHA é a fonte das evidências de CI pós-merge e publicação. [Integração e publicação](adr/0023-explicabilidade-dos-resultados-financeiros.md#integração-e-publicação)
 
+### Publicação no merge do ADR 0024
+
+O [PR #76](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/76) integrou os incrementos 1 e 2 à `main` no merge `7907d58ad66ca243b77c9924a60e5af16df80abe`. A CI pós-merge aprovou **Build e testes**. A publicação no GHCR da mesma revisão concluiu os jobs para `ghcr.io/lildtz/duplicata-escritural-financiamento-api`, `ghcr.io/lildtz/duplicata-escritural-signataria-api` e `ghcr.io/lildtz/duplicata-escritural-signataria-worker`. A publicação do par da Signatária preserva a revisão comum. A confirmação do mantenedor para esse SHA é a fonte do aceite da CI pós-merge e da publicação no GHCR. [CI #157](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52824574107) · [Publicar imagens #81](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52825654965) · [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md#integração-e-publicação)
+
 ## 4.5.3 — Deployment remoto postergado
 
 Antes de escolher provedor, definir orçamento mensal (compute, PostgreSQL,

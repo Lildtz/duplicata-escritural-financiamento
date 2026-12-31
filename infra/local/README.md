@@ -286,7 +286,7 @@ financiamento:
         id-processamento: "${DUP_RECIBO_AGENDA}"
 ```
 
-Entre, informe os IUDs e as premissas e selecione **Preparar composição**. Após conferir o resultado, use **Registrar interesse no financiamento** ou **Cancelar revisão**. A sessão expira após 15 minutos de inatividade. A revisão tem vigência própria de 15 minutos. Para desativar somente a interface, defina `financiamento.intencao.interface-habilitada=false`. Para voltar a iniciar sem o datasource e o Flyway do registro, desative também `financiamento.intencao.habilitada`. [ADR 0024](../../docs/adr/0024-registro-de-intencao-de-financiamento.md) · [Fixture e capturas](../../docs/evidencias/registro-intencao-financiamento/README.md)
+Entre, informe os IUDs e as premissas e selecione **Preparar composição**. Após conferir o resultado, guarde a referência da revisão e use **Registrar interesse no financiamento** ou **Cancelar revisão**. Para localizar um registro anterior após novo login, use **Recuperar protocolo** com a mesma Agenda e referência. A sessão expira após 15 minutos de inatividade. A revisão tem vigência própria de 15 minutos. Para desativar somente a interface, defina `financiamento.intencao.interface-habilitada=false`. Para voltar a iniciar sem o datasource e o Flyway do registro, desative também `financiamento.intencao.habilitada`. [ADR 0024](../../docs/adr/0024-registro-de-intencao-de-financiamento.md) · [Fixture e capturas](../../docs/evidencias/registro-intencao-financiamento/README.md)
 
 ## OpenAPI e Swagger UI (Entrega 4.1)
 

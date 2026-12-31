@@ -50,6 +50,8 @@ flowchart TB
         dup["Financiamento API<br/>Spring Boot · JAR<br/>Simulação e planejamento em Java"]
         cli["Agente de Financiamento<br/>CLI local · bootJAR<br/>Premissas em memória na sessão de simulação"]
         cli -->|"MCP HTTPS local · simulação e planejamento após confirmação"| dup
+        navegador["Navegador do operador"] -->|"HTTPS local · sessão nominal · interface optativa"| dup
+        dup -->|"JPA · registro e recuperação optativos"| pgdup[("PostgreSQL próprio do Banco DUP")]
     end
     subgraph signataria["Signatária simulada"]
         sig["Signatária API<br/>Spring Boot · HTTP de negócio"]
@@ -82,7 +84,7 @@ A 5.4.8 compõe essas chamadas no serviço interno da jornada. [Adapter RDE](ada
 
 ### Registro de intenção de financiamento
 
-O incremento 2 do ADR 0024, aprovado em Code Review, adiciona a interface optativa ao mesmo executável do Banco DUP. A sessão do operador pertence à cadeia web local e as operações financeiras usam o serviço transacional do incremento 1. O PostgreSQL do Banco DUP possui role e migrations próprias. A Signatária conserva a autoridade sobre o Opt-in e a fotografia.
+Os incrementos 1 e 2 do ADR 0024, integrados pelo PR #76, oferecem a interface optativa no próprio executável do Banco DUP. A sessão do operador pertence à cadeia web local e as operações financeiras usam o serviço transacional do incremento 1. O PostgreSQL do Banco DUP possui role e migrations próprias. A Signatária conserva a autoridade sobre o Opt-in e a fotografia.
 
 ```mermaid
 sequenceDiagram
@@ -107,6 +109,11 @@ sequenceDiagram
     else Revisão já registrada
         Banco-->>Operador: Mesmo protocolo e instante
     end
+    opt Recuperar após novo login
+        Operador->>Banco: Informar Agenda e referência da revisão
+        Banco->>Base: Ler protocolo registrado no vínculo do operador
+        Banco-->>Operador: Protocolo e instante, se autorizado
+    end
 ```
 
 A autenticação humana e a autorização do vínculo são independentes da credencial técnica RDE. As leituras externas da confirmação ocorrem antes da transação de escrita. [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md) · [Ativação local](../infra/local/README.md#registro-de-intenção-de-financiamento)
@@ -126,7 +133,7 @@ flowchart TB
         ba["E · Banco DUP API<br/>MCP · Simulação e planejamento por escopo"]
         bw["C · Papel Worker"]
         br["E · Adapter RDE<br/>componente interno"]
-        bp[("C · PostgreSQL próprio")]
+        bp[("E · PostgreSQL próprio · registro optativo")]
         bk[("C · Kafka próprio")]
         ba -->|"chamada interna"| br
         bw -->|"chamada interna"| br
@@ -167,9 +174,9 @@ flowchart TB
 ```
 
 A Outbox é armazenamento transacional no PostgreSQL da Signatária.
-O relay publica no Kafka da Signatária. O PostgreSQL e o Kafka próprios
-do Banco DUP estão planejados sob a condição de uma jornada financeira
-durável. O transporte MCP stateless e a cadeia de segurança dedicada do
+O relay publica no Kafka da Signatária. O Banco DUP usa PostgreSQL próprio
+no registro optativo de intenção. Kafka no Banco DUP depende de caso de uso
+próprio. O transporte MCP stateless e a cadeia de segurança dedicada do
 mesmo processo do Banco DUP foram integrados à `main`. A ferramenta
 de simulação resolve o vínculo de negócio antes de chamar
 o caso de uso diretamente em Java.
@@ -443,8 +450,8 @@ flowchart LR
 
 Nível C4 Deployment · **To-Be** · As redes são fronteiras conceituais, ainda
 sem provisionamento. A API e o Worker da Signatária têm imagens próprias.
-O PostgreSQL e o Kafka próprios do Banco DUP ficam condicionados a um caso
-de uso durável.
+O PostgreSQL da interface optativa faz parte da topologia local do Banco DUP.
+Seu provisionamento remoto e a adoção de Kafka continuam condicionados.
 
 ```mermaid
 flowchart TB

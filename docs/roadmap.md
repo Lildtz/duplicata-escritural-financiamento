@@ -1257,6 +1257,8 @@ As capacidades abaixo sucedem os incrementos planejados da Entrega 5.4. Sua prio
 
 #### Registro de intenção de financiamento
 
+Os incrementos 1 e 2 foram integrados à `main` pelo [PR #76](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/76) no merge `7907d58ad66ca243b77c9924a60e5af16df80abe`. A CI pós-merge aprovou **Build e testes**, e os jobs de publicação no GHCR concluíram para Banco DUP API, Signatária API e Signatária Worker. O deployment remoto segue postergado. [CI #157](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52824574107) · [Publicar imagens #81](https://github.com/Lildtz/duplicata-escritural-financiamento/actions/runs/52825654965) · [Continuous Delivery](continuous-delivery.md#publicação-no-merge-do-adr-0024)
+
 Os incrementos 1 e 2 do ADR 0024 foram aprovados em revisão arquitetural e em Code Review, com os respectivos P2 encerrados. A interface web local permite preparar e revisar uma composição, registrar interesse no financiamento e recuperar o protocolo após novo login. O Banco DUP verifica novamente a autorização da Agenda antes de registrar o protocolo em sua própria base. A recuperação é uma leitura autorizada no Banco DUP. OIDC e exposição via MCP dependem de revisão própria. [ADR 0024](adr/0024-registro-de-intencao-de-financiamento.md) · [Capturas e reprodução](evidencias/registro-intencao-financiamento/README.md)
 
 #### Demais evoluções previstas

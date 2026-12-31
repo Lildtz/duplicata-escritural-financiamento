@@ -247,7 +247,7 @@ A aprovação técnica final da 3.4 foi registrada em 13/11/2026; o versionament
 
 ## Interface conversacional do Agente
 
-O modo web local do ADR 0025 está em Code Review local. Execute com Java 21, Banco DUP com MCP habilitado e Ollama local. Provisione uma conta web e uma credencial de leitura próprias do Agente, com audiência do recurso MCP e os escopos das operações desejadas. O Banco DUP deve provisionar o vínculo para o sujeito dessa credencial. O ambiente do processo do Agente recebe:
+O modo web local do ADR 0025 foi integrado à `main` pelo [PR #78](https://github.com/Lildtz/duplicata-escritural-financiamento/pull/78). O aceite operacional com modelos reais segue pendente. Execute com Java 21, Banco DUP com MCP habilitado e Ollama local. Provisione uma conta web e uma credencial de leitura próprias do Agente, com audiência do recurso MCP e os escopos das operações desejadas. O Banco DUP deve provisionar o vínculo para o sujeito dessa credencial. O ambiente do processo do Agente recebe:
 
 | Configuração | Finalidade |
 | --- | --- |
